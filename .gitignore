@@ -1,0 +1,12 @@
+.superpowers/
+.idea/
+.vscode/
+.DS_Store
+node_modules/
+dist/
+build/
+.gradle/
+*.iml
+.env
+.env.*
+!.env.example
