@@ -20,6 +20,9 @@ public class AuthService {
 
     @Transactional
     public User signup(String email, String password) {
+        if (password == null || password.length() < 12) {
+            throw new IllegalArgumentException("Password must be at least 12 characters");
+        }
         String normalizedEmail = normalizeEmail(email);
         if (users.existsByEmail(normalizedEmail)) {
             throw new EmailAlreadyExistsException();

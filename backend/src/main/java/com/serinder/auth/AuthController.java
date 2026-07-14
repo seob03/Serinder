@@ -18,6 +18,7 @@ import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.web.context.SecurityContextRepository;
 import org.springframework.security.web.csrf.CsrfToken;
 import org.springframework.security.web.csrf.CookieCsrfTokenRepository;
+import org.springframework.security.web.authentication.session.SessionAuthenticationStrategy;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -32,16 +33,19 @@ class AuthController {
     private final SecurityContextRepository securityContextRepository;
     private final AuthenticationManager authenticationManager;
     private final CookieCsrfTokenRepository csrfTokenRepository;
+    private final SessionAuthenticationStrategy sessionAuthenticationStrategy;
 
     AuthController(
             AuthService authService,
             SecurityContextRepository securityContextRepository,
             AuthenticationManager authenticationManager,
-            CookieCsrfTokenRepository csrfTokenRepository) {
+            CookieCsrfTokenRepository csrfTokenRepository,
+            SessionAuthenticationStrategy sessionAuthenticationStrategy) {
         this.authService = authService;
         this.securityContextRepository = securityContextRepository;
         this.authenticationManager = authenticationManager;
         this.csrfTokenRepository = csrfTokenRepository;
+        this.sessionAuthenticationStrategy = sessionAuthenticationStrategy;
     }
 
     @PostMapping("/signup")
@@ -52,8 +56,10 @@ class AuthController {
             HttpServletResponse response) {
         User user = authService.signup(body.email(), body.password());
         SecurityContext context = SecurityContextHolder.createEmptyContext();
-        context.setAuthentication(UsernamePasswordAuthenticationToken.authenticated(
-                user.getEmail(), null, java.util.List.of()));
+        Authentication authentication = UsernamePasswordAuthenticationToken.authenticated(
+                user.getEmail(), null, java.util.List.of());
+        context.setAuthentication(authentication);
+        sessionAuthenticationStrategy.onAuthentication(authentication, request, response);
         securityContextRepository.saveContext(context, request, response);
         addSessionCookie(request, response);
         return new CurrentUserResponse(user.getId(), user.getEmail());
@@ -74,6 +80,7 @@ class AuthController {
         }
         SecurityContext context = SecurityContextHolder.createEmptyContext();
         context.setAuthentication(result);
+        sessionAuthenticationStrategy.onAuthentication(result, request, response);
         securityContextRepository.saveContext(context, request, response);
         addSessionCookie(request, response);
         User user = authService.requireByEmail(result.getName());

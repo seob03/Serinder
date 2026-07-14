@@ -17,6 +17,8 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.mock.web.MockHttpSession;
+import jakarta.servlet.http.Cookie;
+import org.springframework.test.annotation.DirtiesContext;
 
 @SpringBootTest
 @AutoConfigureMockMvc
@@ -73,13 +75,18 @@ class AuthControllerTest {
     void loginCreatesAuthenticatedSession() throws Exception {
         signup("student@example.com", "strong-pass-123");
 
-        mvc.perform(post("/api/auth/login")
+        MvcResult login = mvc.perform(post("/api/auth/login")
                         .with(csrf())
                         .contentType(APPLICATION_JSON)
                         .content("{\"email\":\" STUDENT@example.com \",\"password\":\"strong-pass-123\"}"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.email").value("student@example.com"))
-                .andExpect(cookie().httpOnly("JSESSIONID", true));
+                .andExpect(cookie().httpOnly("JSESSIONID", true))
+                .andReturn();
+
+        mvc.perform(get("/api/auth/me").session((MockHttpSession) login.getRequest().getSession(false)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.email").value("student@example.com"));
     }
 
     @Test
@@ -134,6 +141,57 @@ class AuthControllerTest {
                         .content("{\"email\":\"student@example.com\",\"password\":\"strong-pass-123\"}"))
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.code").value("CSRF_INVALID"));
+    }
+
+    @Test
+    // Spring Security Test's csrf() post-processor replaces the singleton CsrfFilter
+    // repository without restoring it; use a fresh context for the real SPA round trip.
+    @DirtiesContext(methodMode = DirtiesContext.MethodMode.BEFORE_METHOD)
+    void csrfCookieAndHeaderAuthorizeMutation() throws Exception {
+        MvcResult csrfBootstrap = mvc.perform(get("/api/auth/csrf"))
+                .andExpect(status().isOk())
+                .andReturn();
+        Cookie csrfCookie = csrfBootstrap.getResponse().getCookie("XSRF-TOKEN");
+
+        mvc.perform(post("/api/auth/signup")
+                        .cookie(csrfCookie)
+                        .header("X-XSRF-TOKEN", csrfCookie.getValue())
+                        .contentType(APPLICATION_JSON)
+                        .content("{\"email\":\"student@example.com\",\"password\":\"strong-pass-123\"}"))
+                .andExpect(status().isCreated());
+    }
+
+    @Test
+    void loginRotatesExistingSessionAndSavesNewContext() throws Exception {
+        signup("student@example.com", "strong-pass-123");
+        MockHttpSession existingSession = new MockHttpSession();
+        String originalSessionId = existingSession.getId();
+
+        MvcResult login = mvc.perform(post("/api/auth/login")
+                        .session(existingSession)
+                        .with(csrf())
+                        .contentType(APPLICATION_JSON)
+                        .content("{\"email\":\"student@example.com\",\"password\":\"strong-pass-123\"}"))
+                .andExpect(status().isOk())
+                .andReturn();
+        MockHttpSession rotatedSession = (MockHttpSession) login.getRequest().getSession(false);
+
+        assertThat(rotatedSession.getId()).isNotEqualTo(originalSessionId);
+        mvc.perform(get("/api/auth/me").session(rotatedSession))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.email").value("student@example.com"));
+    }
+
+    @Test
+    void staleSessionReturnsStandardJsonUnauthorized() throws Exception {
+        MvcResult signup = signup("student@example.com", "strong-pass-123");
+        MockHttpSession session = (MockHttpSession) signup.getRequest().getSession(false);
+        users.deleteAll();
+
+        mvc.perform(get("/api/auth/me").session(session))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.code").value("UNAUTHORIZED"))
+                .andExpect(jsonPath("$.traceId").isNotEmpty());
     }
 
     private MvcResult signup(String email, String password) throws Exception {
