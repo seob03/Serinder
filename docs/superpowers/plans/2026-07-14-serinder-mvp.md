@@ -84,7 +84,11 @@ Each Java package owns its controller, service, persistence, and request/respons
 ```java
 @SpringBootTest
 class SerinderApplicationTest {
-    @Test void contextLoads() {}
+    @Autowired ApplicationContext context;
+
+    @Test void createsApplicationContext() {
+        assertThat(context).isNotNull();
+    }
 }
 ```
 
