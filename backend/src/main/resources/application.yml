@@ -1,0 +1,13 @@
+server:
+  port: 8080
+
+spring:
+  datasource:
+    url: ${DB_URL:jdbc:postgresql://localhost:5432/serinder}
+    username: ${DB_USER:serinder}
+    password: ${DB_PASSWORD:serinder}
+  jpa:
+    hibernate:
+      ddl-auto: validate
+  flyway:
+    enabled: true
