@@ -9,6 +9,7 @@ import jakarta.persistence.Table;
 import jakarta.persistence.UniqueConstraint;
 import java.time.Instant;
 import java.util.UUID;
+import java.util.Objects;
 
 @Entity
 @Table(name = "imported_events", uniqueConstraints =
@@ -88,6 +89,41 @@ public class ImportedEvent {
         this.sourceStatus = sourceStatus;
         this.lastSeenImportId = lastSeenImportId;
         this.createdAt = now;
+        this.updatedAt = now;
+    }
+
+    public boolean applySource(
+            UUID courseId,
+            String summary,
+            String description,
+            Instant startsAt,
+            Instant endsAt,
+            boolean allDay,
+            Instant sourceLastModified,
+            UUID importId,
+            Instant now) {
+        boolean changed = !Objects.equals(this.courseId, courseId)
+                || !Objects.equals(this.summary, summary)
+                || !Objects.equals(this.description, description)
+                || !Objects.equals(this.startsAt, startsAt)
+                || !Objects.equals(this.endsAt, endsAt)
+                || this.allDay != allDay
+                || !Objects.equals(this.sourceLastModified, sourceLastModified);
+        this.courseId = courseId;
+        this.summary = summary;
+        this.description = description;
+        this.startsAt = startsAt;
+        this.endsAt = endsAt;
+        this.allDay = allDay;
+        this.sourceLastModified = sourceLastModified;
+        this.sourceStatus = SourceStatus.ACTIVE;
+        this.lastSeenImportId = importId;
+        this.updatedAt = now;
+        return changed;
+    }
+
+    public void archive(Instant now) {
+        this.sourceStatus = SourceStatus.ARCHIVED;
         this.updatedAt = now;
     }
 

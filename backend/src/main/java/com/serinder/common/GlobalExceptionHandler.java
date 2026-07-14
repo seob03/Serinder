@@ -12,6 +12,11 @@ import org.springframework.web.bind.MethodArgumentNotValidException;
 import java.util.LinkedHashMap;
 import java.util.UUID;
 import org.springframework.http.converter.HttpMessageNotReadableException;
+import com.serinder.calendarimport.CalendarImportFailedException;
+import com.serinder.calendarimport.ConcurrentImportException;
+import com.serinder.calendarimport.ImportTooLargeException;
+import com.serinder.calendarimport.InvalidCalendarException;
+import org.springframework.web.multipart.MaxUploadSizeExceededException;
 
 @RestControllerAdvice
 public class GlobalExceptionHandler {
@@ -40,6 +45,30 @@ public class GlobalExceptionHandler {
     ResponseEntity<ApiError> malformedJson(HttpServletRequest request) {
         return ResponseEntity.badRequest().body(error(
                 "MALFORMED_JSON", "Request body is not valid JSON", Map.of(), request));
+    }
+
+    @ExceptionHandler(InvalidCalendarException.class)
+    ResponseEntity<ApiError> invalidCalendar(InvalidCalendarException exception, HttpServletRequest request) {
+        return ResponseEntity.badRequest().body(error(
+                exception.getCode(), "Calendar file is invalid", Map.of(), request));
+    }
+
+    @ExceptionHandler({ImportTooLargeException.class, MaxUploadSizeExceededException.class})
+    ResponseEntity<ApiError> importTooLarge(HttpServletRequest request) {
+        return ResponseEntity.status(HttpStatus.PAYLOAD_TOO_LARGE).body(error(
+                "IMPORT_TOO_LARGE", "Calendar file exceeds the 5 MB limit", Map.of(), request));
+    }
+
+    @ExceptionHandler(ConcurrentImportException.class)
+    ResponseEntity<ApiError> concurrentImport(HttpServletRequest request) {
+        return ResponseEntity.status(HttpStatus.CONFLICT).body(error(
+                "IMPORT_IN_PROGRESS", "Another calendar import is in progress", Map.of(), request));
+    }
+
+    @ExceptionHandler(CalendarImportFailedException.class)
+    ResponseEntity<ApiError> importFailed(HttpServletRequest request) {
+        return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).body(error(
+                "IMPORT_FAILED", "Calendar import failed", Map.of(), request));
     }
 
     private ApiError error(String code, String message, Map<String, String> fieldErrors, HttpServletRequest request) {

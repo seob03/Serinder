@@ -55,6 +55,20 @@ public class ImportHistory {
         this.importedAt = importedAt;
     }
 
+    public void succeed(int created, int updated, int archived, int skipped) {
+        this.status = Status.SUCCEEDED;
+        this.createdCount = created;
+        this.updatedCount = updated;
+        this.archivedCount = archived;
+        this.skippedCount = skipped;
+        this.errorSummary = null;
+    }
+
+    public void fail(String errorCode) {
+        this.status = Status.FAILED;
+        this.errorSummary = errorCode;
+    }
+
     public UUID getId() { return id; }
     public UUID getUserId() { return userId; }
     public String getOriginalFilename() { return originalFilename; }

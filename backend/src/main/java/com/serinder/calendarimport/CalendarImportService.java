@@ -1,0 +1,64 @@
+package com.serinder.calendarimport;
+
+import com.serinder.calendarimport.model.ImportResult;
+import java.io.IOException;
+import java.io.InputStream;
+import java.util.UUID;
+import org.springframework.stereotype.Service;
+import org.springframework.util.StringUtils;
+import org.springframework.web.multipart.MultipartFile;
+
+@Service
+public class CalendarImportService {
+    static final long MAX_FILE_BYTES = 5L * 1024 * 1024;
+
+    private final ImportHistoryService histories;
+    private final CalendarImportTransactionService transactions;
+
+    CalendarImportService(ImportHistoryService histories, CalendarImportTransactionService transactions) {
+        this.histories = histories;
+        this.transactions = transactions;
+    }
+
+    public ImportResult importCalendar(UUID userId, MultipartFile file) {
+        if (file.getSize() > MAX_FILE_BYTES) {
+            throw new ImportTooLargeException();
+        }
+        String filename = safeFilename(file.getOriginalFilename());
+        ImportHistory history = histories.start(userId, filename);
+        try (InputStream input = file.getInputStream()) {
+            ImportResult result = transactions.importSnapshot(userId, history.getId(), input);
+            histories.succeed(userId, history.getId(), result);
+            return result;
+        } catch (RuntimeException exception) {
+            histories.fail(userId, history.getId(), errorCode(exception));
+            if (exception instanceof InvalidCalendarException
+                    || exception instanceof ConcurrentImportException
+                    || exception instanceof ImportTooLargeException) {
+                throw exception;
+            }
+            throw new CalendarImportFailedException();
+        } catch (IOException exception) {
+            histories.fail(userId, history.getId(), "READ_FAILED");
+            throw new InvalidCalendarException("READ_FAILED");
+        }
+    }
+
+    private String safeFilename(String originalFilename) {
+        String filename = StringUtils.cleanPath(originalFilename == null ? "calendar.ics" : originalFilename);
+        if (filename.length() > 255) {
+            return filename.substring(filename.length() - 255);
+        }
+        return filename;
+    }
+
+    private String errorCode(RuntimeException exception) {
+        if (exception instanceof InvalidCalendarException invalid) {
+            return invalid.getCode();
+        }
+        if (exception instanceof ConcurrentImportException) {
+            return "IMPORT_IN_PROGRESS";
+        }
+        return "IMPORT_FAILED";
+    }
+}
