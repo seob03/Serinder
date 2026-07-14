@@ -1,0 +1,108 @@
+package com.serinder.event;
+
+import jakarta.persistence.Column;
+import jakarta.persistence.Entity;
+import jakarta.persistence.EnumType;
+import jakarta.persistence.Enumerated;
+import jakarta.persistence.Id;
+import jakarta.persistence.Table;
+import jakarta.persistence.UniqueConstraint;
+import java.time.Instant;
+import java.util.UUID;
+
+@Entity
+@Table(name = "imported_events", uniqueConstraints =
+        @UniqueConstraint(columnNames = {"user_id", "source_uid"}))
+public class ImportedEvent {
+    public enum SourceStatus { ACTIVE, ARCHIVED }
+
+    @Id
+    private UUID id;
+
+    @Column(name = "user_id", nullable = false)
+    private UUID userId;
+
+    @Column(name = "course_id", nullable = false)
+    private UUID courseId;
+
+    @Column(name = "source_uid", nullable = false, length = 512)
+    private String sourceUid;
+
+    @Column(nullable = false, length = 500)
+    private String summary;
+
+    @Column(columnDefinition = "text")
+    private String description;
+
+    @Column(name = "starts_at", nullable = false)
+    private Instant startsAt;
+
+    @Column(name = "ends_at")
+    private Instant endsAt;
+
+    @Column(name = "all_day", nullable = false)
+    private boolean allDay;
+
+    @Column(name = "source_last_modified")
+    private Instant sourceLastModified;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "source_status", nullable = false, length = 16)
+    private SourceStatus sourceStatus;
+
+    @Column(name = "last_seen_import_id")
+    private UUID lastSeenImportId;
+
+    @Column(name = "created_at", nullable = false)
+    private Instant createdAt;
+
+    @Column(name = "updated_at", nullable = false)
+    private Instant updatedAt;
+
+    protected ImportedEvent() {}
+
+    public ImportedEvent(
+            UUID id,
+            UUID userId,
+            UUID courseId,
+            String sourceUid,
+            String summary,
+            String description,
+            Instant startsAt,
+            Instant endsAt,
+            boolean allDay,
+            Instant sourceLastModified,
+            SourceStatus sourceStatus,
+            UUID lastSeenImportId,
+            Instant now) {
+        this.id = id;
+        this.userId = userId;
+        this.courseId = courseId;
+        this.sourceUid = sourceUid;
+        this.summary = summary;
+        this.description = description;
+        this.startsAt = startsAt;
+        this.endsAt = endsAt;
+        this.allDay = allDay;
+        this.sourceLastModified = sourceLastModified;
+        this.sourceStatus = sourceStatus;
+        this.lastSeenImportId = lastSeenImportId;
+        this.createdAt = now;
+        this.updatedAt = now;
+    }
+
+    public UUID getId() { return id; }
+    public UUID getUserId() { return userId; }
+    public UUID getCourseId() { return courseId; }
+    public String getSourceUid() { return sourceUid; }
+    public String getSummary() { return summary; }
+    public String getDescription() { return description; }
+    public Instant getStartsAt() { return startsAt; }
+    public Instant getEndsAt() { return endsAt; }
+    public boolean isAllDay() { return allDay; }
+    public Instant getSourceLastModified() { return sourceLastModified; }
+    public SourceStatus getSourceStatus() { return sourceStatus; }
+    public UUID getLastSeenImportId() { return lastSeenImportId; }
+    public Instant getCreatedAt() { return createdAt; }
+    public Instant getUpdatedAt() { return updatedAt; }
+}
