@@ -1,0 +1,20 @@
+:root {
+  --color-burgundy: #7b2336;
+  --color-burgundy-dark: #5f1728;
+  --color-navy: #17233c;
+  --color-muted: #667085;
+  --color-paper: #fffdf9;
+  --color-canvas: #f4f1ed;
+  --color-border: #ddd5cc;
+  --course-blue: #2563eb;
+  --course-green: #16a34a;
+  --course-amber: #d97706;
+  --space-1: 0.5rem;
+  --space-2: 1rem;
+  --space-3: 1.5rem;
+  --space-4: 2rem;
+  --radius-panel: 1rem;
+  font-family: Inter, Pretendard, "Noto Sans KR", system-ui, sans-serif;
+  color: var(--color-navy);
+  background: var(--color-canvas);
+}
