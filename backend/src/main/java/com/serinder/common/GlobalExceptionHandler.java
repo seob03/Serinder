@@ -71,6 +71,18 @@ public class GlobalExceptionHandler {
                 "IMPORT_FAILED", "Calendar import failed", Map.of(), request));
     }
 
+    @ExceptionHandler(ResourceNotFoundException.class)
+    ResponseEntity<ApiError> notFound(HttpServletRequest request) {
+        return ResponseEntity.status(HttpStatus.NOT_FOUND).body(error(
+                "NOT_FOUND", "Resource not found", Map.of(), request));
+    }
+
+    @ExceptionHandler(RequestValidationException.class)
+    ResponseEntity<ApiError> requestValidation(RequestValidationException exception, HttpServletRequest request) {
+        return ResponseEntity.badRequest().body(error(
+                exception.getCode(), exception.getMessage(), Map.of(), request));
+    }
+
     private ApiError error(String code, String message, Map<String, String> fieldErrors, HttpServletRequest request) {
         String requestId = request.getRequestId();
         String traceId = requestId == null || requestId.isBlank() ? UUID.randomUUID().toString() : requestId;

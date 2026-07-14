@@ -64,6 +64,25 @@ public class PersonalTodo {
         this.updatedAt = now;
     }
 
+    public void update(
+            String title,
+            String note,
+            Instant dueAt,
+            Boolean allDay,
+            Boolean completed,
+            Instant now) {
+        if (title != null) this.title = title;
+        if (note != null) this.note = note;
+        if (dueAt != null) this.dueAt = dueAt;
+        if (allDay != null) this.allDay = allDay;
+        if (completed != null) {
+            if (completed && !this.completed) this.completedAt = now;
+            if (!completed) this.completedAt = null;
+            this.completed = completed;
+        }
+        this.updatedAt = now;
+    }
+
     public UUID getId() { return id; }
     public UUID getUserId() { return userId; }
     public String getTitle() { return title; }

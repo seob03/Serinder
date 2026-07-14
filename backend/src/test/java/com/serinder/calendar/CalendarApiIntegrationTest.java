@@ -1,0 +1,229 @@
+package com.serinder.calendar;
+
+import static org.hamcrest.Matchers.containsInAnyOrder;
+import static org.springframework.http.MediaType.APPLICATION_JSON;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+import com.serinder.course.Course;
+import com.serinder.course.CourseRepository;
+import com.serinder.event.EventRepository;
+import com.serinder.event.ImportedEvent;
+import com.serinder.todo.TodoRepository;
+import java.time.Instant;
+import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
+import java.util.UUID;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.test.web.servlet.MockMvc;
+import org.testcontainers.containers.PostgreSQLContainer;
+
+@SpringBootTest
+@AutoConfigureMockMvc
+class CalendarApiIntegrationTest {
+    private static final PostgreSQLContainer<?> POSTGRES =
+            new PostgreSQLContainer<>("postgres:17-alpine");
+
+    static { POSTGRES.start(); }
+
+    @DynamicPropertySource
+    static void databaseProperties(DynamicPropertyRegistry registry) {
+        registry.add("spring.datasource.url", POSTGRES::getJdbcUrl);
+        registry.add("spring.datasource.username", POSTGRES::getUsername);
+        registry.add("spring.datasource.password", POSTGRES::getPassword);
+    }
+
+    @Autowired MockMvc mvc;
+    @Autowired JdbcTemplate jdbc;
+    @Autowired CourseRepository courses;
+    @Autowired EventRepository events;
+    @Autowired TodoRepository todos;
+
+    private UUID userA;
+    private UUID userB;
+    private Course courseA;
+    private Course courseB;
+    private ImportedEvent eventA;
+    private ImportedEvent eventB;
+
+    @BeforeEach
+    void setUp() {
+        jdbc.update("delete from users");
+        userA = insertUser("a@example.com");
+        userB = insertUser("b@example.com");
+        Instant now = Instant.parse("2026-07-01T00:00:00Z");
+        courseA = courses.saveAndFlush(new Course(UUID.randomUUID(), userA, "Algorithms", "algorithms", "#2563EB", now));
+        courseB = courses.saveAndFlush(new Course(UUID.randomUUID(), userB, "Private", "private", "#DC2626", now));
+        eventA = events.saveAndFlush(event(userA, courseA, "event-a", "Lecture", "2026-07-20T01:00:00Z"));
+        eventB = events.saveAndFlush(event(userB, courseB, "event-b", "Secret", "2026-07-20T02:00:00Z"));
+    }
+
+    @Test
+    void calendarItemsMixEventsAndTodosWithoutLeakingOtherUsers() throws Exception {
+        createTodo("Read chapter", "2026-07-19T01:00:00Z", false);
+
+        mvc.perform(get("/api/calendar-items")
+                        .with(user("a@example.com"))
+                        .param("from", "2026-07-01T00:00:00Z")
+                        .param("to", "2026-08-01T00:00:00Z"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[*].type", containsInAnyOrder("IMPORTED_EVENT", "PERSONAL_TODO")))
+                .andExpect(jsonPath("$[*].title", containsInAnyOrder("Lecture", "Read chapter")))
+                .andExpect(jsonPath("$[*].ownerId").doesNotExist());
+    }
+
+    @Test
+    void calendarItemsValidateRangeAndApplyCourseAndCompletedFilters() throws Exception {
+        mvc.perform(patch("/api/events/" + eventA.getId() + "/state")
+                        .with(user("a@example.com")).with(csrf())
+                        .contentType(APPLICATION_JSON)
+                        .content("{\"completed\":true,\"note\":\"done\"}"))
+                .andExpect(status().isOk());
+
+        mvc.perform(get("/api/calendar-items")
+                        .with(user("a@example.com"))
+                        .param("from", "2026-07-01T00:00:00Z")
+                        .param("to", "2026-08-01T00:00:00Z")
+                        .param("courseIds", courseA.getId().toString())
+                        .param("includeCompleted", "false"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$").isEmpty());
+
+        mvc.perform(get("/api/calendar-items")
+                        .with(user("a@example.com"))
+                        .param("from", "2026-08-01T00:00:00Z")
+                        .param("to", "2026-07-01T00:00:00Z"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("INVALID_RANGE"));
+    }
+
+    @Test
+    void eventStateTracksCompletionTimeAndSourceFieldsRemainImmutable() throws Exception {
+        mvc.perform(patch("/api/events/" + eventA.getId() + "/state")
+                        .with(user("a@example.com")).with(csrf())
+                        .contentType(APPLICATION_JSON)
+                        .content("{\"completed\":true,\"note\":\"Review\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.title").value("Lecture"))
+                .andExpect(jsonPath("$.completed").value(true))
+                .andExpect(jsonPath("$.completedAt").isNotEmpty())
+                .andExpect(jsonPath("$.note").value("Review"));
+
+        mvc.perform(patch("/api/events/" + eventA.getId() + "/state")
+                        .with(user("a@example.com")).with(csrf())
+                        .contentType(APPLICATION_JSON)
+                        .content("{\"completed\":false,\"note\":null,\"title\":\"tampered\"}"))
+                .andExpect(status().isOk());
+
+        mvc.perform(get("/api/events/" + eventA.getId()).with(user("a@example.com")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.title").value("Lecture"));
+    }
+
+    @Test
+    void otherUsersEventLooksMissingAndLongNoteIsRejected() throws Exception {
+        mvc.perform(patch("/api/events/" + eventB.getId() + "/state")
+                        .with(user("a@example.com")).with(csrf())
+                        .contentType(APPLICATION_JSON)
+                        .content("{\"completed\":true,\"note\":\"x\"}"))
+                .andExpect(status().isNotFound());
+
+        mvc.perform(patch("/api/events/" + eventA.getId() + "/state")
+                        .with(user("a@example.com")).with(csrf())
+                        .contentType(APPLICATION_JSON)
+                        .content("{\"completed\":true,\"note\":\"" + "x".repeat(2001) + "\"}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("VALIDATION_ERROR"));
+    }
+
+    @Test
+    void todoCreateUpdateAndDeleteAreScoped() throws Exception {
+        String response = mvc.perform(post("/api/todos")
+                        .with(user("a@example.com")).with(csrf())
+                        .contentType(APPLICATION_JSON)
+                        .content("{\"title\":\"Read\",\"note\":null,\"dueAt\":\"2026-07-20T03:00:00Z\",\"allDay\":false}"))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.type").value("PERSONAL_TODO"))
+                .andReturn().getResponse().getContentAsString();
+        String todoId = new com.fasterxml.jackson.databind.ObjectMapper().readTree(response).get("id").asText();
+
+        mvc.perform(patch("/api/todos/" + todoId)
+                        .with(user("a@example.com")).with(csrf())
+                        .contentType(APPLICATION_JSON)
+                        .content("{\"title\":\"Read twice\",\"completed\":true}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.title").value("Read twice"))
+                .andExpect(jsonPath("$.completedAt").isNotEmpty());
+
+        mvc.perform(delete("/api/todos/" + todoId).with(user("b@example.com")).with(csrf()))
+                .andExpect(status().isNotFound());
+        mvc.perform(delete("/api/todos/" + todoId).with(user("a@example.com")).with(csrf()))
+                .andExpect(status().isNoContent());
+    }
+
+    @Test
+    void todoValidationRequiresTitleAndDueAt() throws Exception {
+        mvc.perform(post("/api/todos")
+                        .with(user("a@example.com")).with(csrf())
+                        .contentType(APPLICATION_JSON)
+                        .content("{\"title\":\"\",\"allDay\":false}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.fieldErrors.title").exists())
+                .andExpect(jsonPath("$.fieldErrors.dueAt").exists());
+    }
+
+    @Test
+    void coursesAreScopedAndColorMustBeSixDigitHex() throws Exception {
+        mvc.perform(get("/api/courses").with(user("a@example.com")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].name").value("Algorithms"))
+                .andExpect(jsonPath("$[1]").doesNotExist());
+
+        mvc.perform(patch("/api/courses/" + courseA.getId())
+                        .with(user("a@example.com")).with(csrf())
+                        .contentType(APPLICATION_JSON).content("{\"color\":\"blue\"}"))
+                .andExpect(status().isBadRequest());
+        mvc.perform(patch("/api/courses/" + courseA.getId())
+                        .with(user("a@example.com")).with(csrf())
+                        .contentType(APPLICATION_JSON).content("{\"color\":\"#A1B2C3\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.color").value("#A1B2C3"));
+    }
+
+    private UUID insertUser(String email) {
+        UUID id = UUID.randomUUID();
+        OffsetDateTime now = OffsetDateTime.now(ZoneOffset.UTC);
+        jdbc.update("""
+                insert into users (id, email, password_hash, email_verified, created_at, updated_at)
+                values (?, ?, ?, false, ?, ?)
+                """, id, email, "hash", now, now);
+        return id;
+    }
+
+    private ImportedEvent event(UUID userId, Course course, String uid, String title, String start) {
+        Instant startsAt = Instant.parse(start);
+        return new ImportedEvent(UUID.randomUUID(), userId, course.getId(), uid, title, "description",
+                startsAt, startsAt.plusSeconds(3600), false, null,
+                ImportedEvent.SourceStatus.ACTIVE, null, Instant.now());
+    }
+
+    private void createTodo(String title, String dueAt, boolean allDay) throws Exception {
+        mvc.perform(post("/api/todos").with(user("a@example.com")).with(csrf())
+                        .contentType(APPLICATION_JSON)
+                        .content("{\"title\":\"" + title + "\",\"dueAt\":\"" + dueAt + "\",\"allDay\":" + allDay + "}"))
+                .andExpect(status().isCreated());
+    }
+}

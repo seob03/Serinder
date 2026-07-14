@@ -1,0 +1,47 @@
+package com.serinder.event;
+
+import com.serinder.auth.UserRepository;
+import com.serinder.calendar.CalendarItemResponse;
+import jakarta.validation.Valid;
+import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Size;
+import java.util.Locale;
+import java.util.UUID;
+import org.springframework.security.core.Authentication;
+import org.springframework.security.core.userdetails.UsernameNotFoundException;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PatchMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RestController;
+
+@RestController
+@RequestMapping("/api/events")
+class EventController {
+    private final EventStateService service;
+    private final UserRepository users;
+
+    EventController(EventStateService service, UserRepository users) {
+        this.service = service;
+        this.users = users;
+    }
+
+    @GetMapping("/{eventId}")
+    CalendarItemResponse get(@PathVariable UUID eventId, Authentication authentication) {
+        return service.get(userId(authentication), eventId);
+    }
+
+    @PatchMapping("/{eventId}/state")
+    CalendarItemResponse update(
+            @PathVariable UUID eventId, @Valid @RequestBody StateRequest request, Authentication authentication) {
+        return service.update(userId(authentication), eventId, request.completed(), request.note());
+    }
+
+    private UUID userId(Authentication authentication) {
+        return users.findByEmail(authentication.getName().trim().toLowerCase(Locale.ROOT))
+                .orElseThrow(() -> new UsernameNotFoundException("User not found")).getId();
+    }
+
+    record StateRequest(@NotNull Boolean completed, @Size(max = 2000) String note) {}
+}

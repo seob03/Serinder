@@ -45,6 +45,11 @@ public class Course {
         this.updatedAt = now;
     }
 
+    public void updateColor(String color, Instant now) {
+        this.color = color;
+        this.updatedAt = now;
+    }
+
     public UUID getId() { return id; }
     public UUID getUserId() { return userId; }
     public String getName() { return name; }

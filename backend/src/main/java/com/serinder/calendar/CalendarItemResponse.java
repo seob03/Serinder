@@ -1,0 +1,18 @@
+package com.serinder.calendar;
+
+import java.time.Instant;
+import java.util.UUID;
+
+public record CalendarItemResponse(
+        String type,
+        UUID id,
+        String title,
+        Instant startsAt,
+        Instant endsAt,
+        boolean allDay,
+        boolean completed,
+        Instant completedAt,
+        String note,
+        String color,
+        UUID courseId,
+        String courseName) {}

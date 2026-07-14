@@ -56,6 +56,17 @@ public class EventState {
         this.updatedAt = now;
     }
 
+    public void update(boolean completed, String note, Instant now) {
+        if (completed && !this.completed) {
+            this.completedAt = now;
+        } else if (!completed) {
+            this.completedAt = null;
+        }
+        this.completed = completed;
+        this.note = note;
+        this.updatedAt = now;
+    }
+
     public UUID getId() { return id; }
     public UUID getUserId() { return userId; }
     public UUID getEventId() { return eventId; }
