@@ -1,5 +1,10 @@
 server:
   port: 8080
+  servlet:
+    session:
+      cookie:
+        http-only: true
+        same-site: lax
 
 spring:
   datasource:
@@ -7,6 +12,7 @@ spring:
     username: ${DB_USER:serinder}
     password: ${DB_PASSWORD:serinder}
   jpa:
+    open-in-view: false
     hibernate:
       ddl-auto: validate
   flyway:
