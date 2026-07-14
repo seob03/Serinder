@@ -1,5 +1,6 @@
 package com.serinder.todo;
 
+import com.fasterxml.jackson.annotation.JsonSetter;
 import com.serinder.auth.UserRepository;
 import com.serinder.calendar.CalendarItemResponse;
 import jakarta.validation.Valid;
@@ -7,7 +8,6 @@ import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
-import java.time.Instant;
 import java.util.Locale;
 import java.util.UUID;
 import org.springframework.http.HttpStatus;
@@ -42,8 +42,8 @@ class TodoController {
     @PatchMapping("/{todoId}")
     CalendarItemResponse update(
             @PathVariable UUID todoId, @Valid @RequestBody UpdateRequest request, Authentication authentication) {
-        return service.update(userId(authentication), todoId, request.title(), request.note(), request.dueAt(),
-                request.allDay(), request.completed());
+        return service.update(userId(authentication), todoId, request.getTitle(), request.getNote(),
+                request.isNotePresent(), request.getDueAt(), request.getAllDay(), request.getCompleted());
     }
 
     @DeleteMapping("/{todoId}")
@@ -60,13 +60,33 @@ class TodoController {
     record CreateRequest(
             @NotBlank @Size(max = 200) String title,
             @Size(max = 2000) String note,
-            @NotNull Instant dueAt,
+            @NotBlank String dueAt,
             @NotNull Boolean allDay) {}
 
-    record UpdateRequest(
-            @Size(min = 1, max = 200) @Pattern(regexp = ".*\\S.*") String title,
-            @Size(max = 2000) String note,
-            Instant dueAt,
-            Boolean allDay,
-            Boolean completed) {}
+    static final class UpdateRequest {
+        private String title;
+        private String note;
+        private boolean notePresent;
+        private String dueAt;
+        private Boolean allDay;
+        private Boolean completed;
+
+        @Size(min = 1, max = 200)
+        @Pattern(regexp = ".*\\S.*")
+        public String getTitle() { return title; }
+        public void setTitle(String title) { this.title = title; }
+
+        @Size(max = 2000)
+        public String getNote() { return note; }
+        @JsonSetter("note")
+        public void setNote(String note) { this.note = note; this.notePresent = true; }
+        public boolean isNotePresent() { return notePresent; }
+
+        public String getDueAt() { return dueAt; }
+        public void setDueAt(String dueAt) { this.dueAt = dueAt; }
+        public Boolean getAllDay() { return allDay; }
+        public void setAllDay(Boolean allDay) { this.allDay = allDay; }
+        public Boolean getCompleted() { return completed; }
+        public void setCompleted(Boolean completed) { this.completed = completed; }
+    }
 }

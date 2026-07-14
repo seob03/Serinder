@@ -111,6 +111,29 @@ class CalendarApiIntegrationTest {
     }
 
     @Test
+    void eventRangeUsesHalfOpenOverlapBoundaries() throws Exception {
+        Instant now = Instant.now();
+        events.saveAndFlush(new ImportedEvent(
+                UUID.randomUUID(), userA, courseA.getId(), "old-point", "Old point", null,
+                Instant.parse("2026-06-30T23:00:00Z"), null, false, null,
+                ImportedEvent.SourceStatus.ACTIVE, null, now));
+        events.saveAndFlush(new ImportedEvent(
+                UUID.randomUUID(), userA, courseA.getId(), "ends-at-from", "Ends at from", null,
+                Instant.parse("2026-06-30T22:00:00Z"), Instant.parse("2026-07-01T00:00:00Z"), false, null,
+                ImportedEvent.SourceStatus.ACTIVE, null, now));
+        events.saveAndFlush(new ImportedEvent(
+                UUID.randomUUID(), userA, courseA.getId(), "overlap", "Overlapping", null,
+                Instant.parse("2026-06-30T22:00:00Z"), Instant.parse("2026-07-01T00:00:01Z"), false, null,
+                ImportedEvent.SourceStatus.ACTIVE, null, now));
+
+        mvc.perform(get("/api/calendar-items").with(user("a@example.com"))
+                        .param("from", "2026-07-01T00:00:00Z")
+                        .param("to", "2026-08-01T00:00:00Z"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[*].title").value(containsInAnyOrder("Lecture", "Overlapping")));
+    }
+
+    @Test
     void eventStateTracksCompletionTimeAndSourceFieldsRemainImmutable() throws Exception {
         mvc.perform(patch("/api/events/" + eventA.getId() + "/state")
                         .with(user("a@example.com")).with(csrf())
@@ -172,6 +195,39 @@ class CalendarApiIntegrationTest {
                 .andExpect(status().isNotFound());
         mvc.perform(delete("/api/todos/" + todoId).with(user("a@example.com")).with(csrf()))
                 .andExpect(status().isNoContent());
+    }
+
+    @Test
+    void allDayTodoAcceptsDateOnlyAtSeoulBoundaryWhileTimedTodoKeepsInstant() throws Exception {
+        mvc.perform(post("/api/todos").with(user("a@example.com")).with(csrf())
+                        .contentType(APPLICATION_JSON)
+                        .content("{\"title\":\"All day\",\"dueAt\":\"2026-07-20\",\"allDay\":true}"))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.startsAt").value("2026-07-19T15:00:00Z"));
+
+        mvc.perform(post("/api/todos").with(user("a@example.com")).with(csrf())
+                        .contentType(APPLICATION_JSON)
+                        .content("{\"title\":\"Timed\",\"dueAt\":\"2026-07-20T03:04:05Z\",\"allDay\":false}"))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.startsAt").value("2026-07-20T03:04:05Z"));
+    }
+
+    @Test
+    void todoPatchOmittedNotePreservesItAndExplicitNullClearsIt() throws Exception {
+        String response = mvc.perform(post("/api/todos").with(user("a@example.com")).with(csrf())
+                        .contentType(APPLICATION_JSON)
+                        .content("{\"title\":\"With note\",\"note\":\"keep me\",\"dueAt\":\"2026-07-20T03:00:00Z\",\"allDay\":false}"))
+                .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString();
+        String todoId = new com.fasterxml.jackson.databind.ObjectMapper().readTree(response).get("id").asText();
+
+        mvc.perform(patch("/api/todos/" + todoId).with(user("a@example.com")).with(csrf())
+                        .contentType(APPLICATION_JSON).content("{\"completed\":true}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.note").value("keep me"));
+        mvc.perform(patch("/api/todos/" + todoId).with(user("a@example.com")).with(csrf())
+                        .contentType(APPLICATION_JSON).content("{\"note\":null}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.note").doesNotExist());
     }
 
     @Test

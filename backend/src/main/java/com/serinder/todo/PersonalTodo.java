@@ -67,12 +67,13 @@ public class PersonalTodo {
     public void update(
             String title,
             String note,
+            boolean updateNote,
             Instant dueAt,
             Boolean allDay,
             Boolean completed,
             Instant now) {
         if (title != null) this.title = title;
-        if (note != null) this.note = note;
+        if (updateNote) this.note = note;
         if (dueAt != null) this.dueAt = dueAt;
         if (allDay != null) this.allDay = allDay;
         if (completed != null) {
