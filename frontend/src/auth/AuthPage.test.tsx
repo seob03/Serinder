@@ -139,7 +139,8 @@ it('logs out with CSRF and returns to the login form', async () => {
   fireEvent.click(await screen.findByRole('button', { name: '로그아웃' }));
 
   expect(await screen.findByRole('button', { name: '로그인' })).toBeInTheDocument();
-  await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(3));
+  await waitFor(() => expect(fetchMock.mock.calls.some(([input, init]) =>
+    new URL(new Request(input, init).url).pathname === '/api/auth/logout')).toBe(true));
 });
 
 async function fillLogin() {

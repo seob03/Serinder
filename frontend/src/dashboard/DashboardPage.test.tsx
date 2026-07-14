@@ -1,0 +1,189 @@
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import type { CalendarItem, Course } from '../api/calendar';
+import { DashboardPage } from './DashboardPage';
+
+let items: CalendarItem[];
+let courses: Course[];
+let failCompletion = false;
+let expireTodoSession = false;
+const requests: Request[] = [];
+
+beforeEach(() => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  vi.setSystemTime(new Date('2026-07-14T03:00:00Z'));
+  document.cookie = 'XSRF-TOKEN=csrf-token; Path=/';
+  sessionStorage.clear();
+  failCompletion = false;
+  expireTodoSession = false;
+  requests.length = 0;
+  courses = [
+    { id: 'course-ds', name: '자료구조', color: '#2563EB' },
+    { id: 'course-os', name: '운영체제', color: '#16A34A' },
+  ];
+  items = [
+    imported('event-ds', '3주차 퀴즈 제출', '2026-07-14T01:00:00Z', courses[0]),
+    imported('event-os', '운영체제 강의', '2026-07-14T03:00:00Z', courses[1]),
+    imported('event-1', '보강 공지', '2026-07-15T01:00:00Z', courses[0]),
+    imported('event-2', '과제 안내', '2026-07-15T02:00:00Z', courses[0]),
+    imported('event-3', '팀 발표', '2026-07-15T03:00:00Z', courses[1]),
+    imported('event-4', '시험 범위', '2026-07-15T04:00:00Z', courses[1]),
+  ];
+  vi.stubGlobal('fetch', vi.fn(handleFetch));
+});
+
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+});
+
+it('filters courses and completes an imported item', async () => {
+  render(<DashboardPage />);
+  expect(await screen.findByText('3주차 퀴즈 제출')).toBeInTheDocument();
+
+  fireEvent.click(screen.getByLabelText('자료구조 강좌 숨기기'));
+  expect(screen.queryByText('3주차 퀴즈 제출')).not.toBeInTheDocument();
+  fireEvent.click(screen.getByLabelText('운영체제 강의 완료'));
+
+  expect(await screen.findByText('1 / 1 완료')).toBeInTheDocument();
+});
+
+it('navigates months, returns to today, selects a date, and summarizes overflow', async () => {
+  render(<DashboardPage />);
+  expect(await screen.findByRole('heading', { name: '2026년 7월' })).toBeInTheDocument();
+  expect(screen.getByText('외 1개')).toBeInTheDocument();
+
+  fireEvent.click(screen.getByRole('button', { name: '다음 달' }));
+  expect(await screen.findByRole('heading', { name: '2026년 8월' })).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: '오늘' }));
+  expect(await screen.findByRole('heading', { name: '2026년 7월' })).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: '2026년 7월 15일 선택' }));
+  expect(screen.getByRole('heading', { name: '7월 15일 일정' })).toBeInTheDocument();
+});
+
+it('updates a course color', async () => {
+  render(<DashboardPage />);
+  const color = await screen.findByLabelText('자료구조 강좌 색상');
+  fireEvent.change(color, { target: { value: '#AA3377' } });
+
+  await waitFor(() => expect(requests.some((request) =>
+    new URL(request.url).pathname === '/api/courses/course-ds' && request.method === 'PATCH')).toBe(true));
+  expect((color as HTMLInputElement).value).toBe('#aa3377');
+});
+
+it('keeps imported source fields read-only and saves a note', async () => {
+  render(<DashboardPage />);
+  fireEvent.click(await screen.findByText('3주차 퀴즈 제출'));
+
+  expect(screen.getByLabelText('일정 제목')).toBeDisabled();
+  expect(screen.getByLabelText('일정 날짜')).toBeDisabled();
+  fireEvent.change(screen.getByLabelText('메모'), { target: { value: '복습하기' } });
+  fireEvent.click(screen.getByRole('button', { name: '메모 저장' }));
+
+  await waitFor(() => expect(items.find((item) => item.id === 'event-ds')?.note).toBe('복습하기'));
+});
+
+it('creates, edits, and deletes a personal todo', async () => {
+  render(<DashboardPage />);
+  await screen.findByText('3주차 퀴즈 제출');
+  fireEvent.click(screen.getByRole('button', { name: '새 할 일' }));
+  fireEvent.change(screen.getByLabelText('할 일 제목'), { target: { value: '책 반납' } });
+  fireEvent.click(screen.getByRole('button', { name: '할 일 저장' }));
+  expect(await screen.findByText('책 반납')).toBeInTheDocument();
+
+  fireEvent.click(screen.getByText('책 반납'));
+  fireEvent.change(screen.getByLabelText('할 일 제목'), { target: { value: '도서관 책 반납' } });
+  fireEvent.click(screen.getByRole('button', { name: '변경 저장' }));
+  expect(await screen.findByText('도서관 책 반납')).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: '할 일 삭제' }));
+  fireEvent.click(screen.getByRole('button', { name: '삭제 확인' }));
+  await waitFor(() => expect(screen.queryByText('도서관 책 반납')).not.toBeInTheDocument());
+});
+
+it('rolls an optimistic completion back when the API fails', async () => {
+  failCompletion = true;
+  render(<DashboardPage />);
+  await screen.findByText('운영체제 강의');
+  const checkbox = screen.getByLabelText('운영체제 강의 완료');
+  fireEvent.click(checkbox);
+
+  expect(await screen.findByRole('alert')).toHaveTextContent('완료 상태를 저장하지 못했습니다.');
+  expect(checkbox).not.toBeChecked();
+  expect(screen.getByText('0 / 2 완료')).toBeInTheDocument();
+});
+
+it('shows an empty date and preserves a todo draft after session expiry', async () => {
+  render(<DashboardPage />);
+  await screen.findByText('3주차 퀴즈 제출');
+  fireEvent.click(screen.getByRole('button', { name: '2026년 7월 16일 선택' }));
+  expect(screen.getByText('이 날짜에는 일정이 없습니다.')).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: '새 할 일' }));
+  fireEvent.change(screen.getByLabelText('할 일 제목'), { target: { value: '로그인 뒤 이어쓰기' } });
+  fireEvent.change(screen.getByLabelText('메모'), { target: { value: '임시 메모' } });
+  expireTodoSession = true;
+  fireEvent.click(screen.getByRole('button', { name: '할 일 저장' }));
+
+  expect(await screen.findByRole('alert')).toHaveTextContent('로그인 후 다시 시도');
+  expect(JSON.parse(sessionStorage.getItem('serinder.todo-draft') ?? '{}')).toMatchObject({
+    title: '로그인 뒤 이어쓰기', note: '임시 메모',
+  });
+});
+
+async function handleFetch(input: RequestInfo | URL, init?: RequestInit) {
+  const request = new Request(input, init);
+  requests.push(request);
+  const { pathname } = new URL(request.url);
+  if (pathname === '/api/auth/csrf') return json({ token: 'csrf-token' });
+  if (pathname === '/api/courses' && request.method === 'GET') return json(courses);
+  if (pathname === '/api/calendar-items') return json(items);
+  if (pathname.startsWith('/api/courses/') && request.method === 'PATCH') {
+    const id = pathname.split('/').at(-1)!;
+    const patch = await request.json() as { color: string };
+    courses = courses.map((course) => course.id === id ? { ...course, color: patch.color } : course);
+    return json(courses.find((course) => course.id === id));
+  }
+  if (pathname.startsWith('/api/events/') && request.method === 'PATCH') {
+    const id = pathname.split('/')[3];
+    const patch = await request.json() as Partial<CalendarItem>;
+    if (failCompletion && 'completed' in patch) return jsonError(500);
+    items = items.map((item) => item.id === id ? { ...item, ...patch } : item);
+    return json(items.find((item) => item.id === id));
+  }
+  if (pathname === '/api/todos' && request.method === 'POST') {
+    if (expireTodoSession) return json({ code: 'UNAUTHORIZED', message: 'expired', fieldErrors: {}, traceId: 'trace-auth' }, 401);
+    const body = await request.json() as { title: string; note: string; dueAt: string; allDay: boolean };
+    const created: CalendarItem = {
+      type: 'PERSONAL_TODO', id: 'todo-new', title: body.title, note: body.note,
+      startsAt: `${body.dueAt}T00:00:00Z`, endsAt: null, allDay: body.allDay,
+      completed: false, completedAt: null, color: '#7B2336', courseId: null, courseName: null,
+    };
+    items = [...items, created];
+    return json(created, 201);
+  }
+  if (pathname.startsWith('/api/todos/') && request.method === 'PATCH') {
+    const id = pathname.split('/').at(-1)!;
+    const patch = await request.json() as Partial<CalendarItem>;
+    items = items.map((item) => item.id === id ? { ...item, ...patch } : item);
+    return json(items.find((item) => item.id === id));
+  }
+  if (pathname.startsWith('/api/todos/') && request.method === 'DELETE') {
+    const id = pathname.split('/').at(-1)!;
+    items = items.filter((item) => item.id !== id);
+    return new Response(null, { status: 204 });
+  }
+  throw new Error(`Unhandled ${request.method} ${pathname}`);
+}
+
+function imported(id: string, title: string, startsAt: string, course: Course): CalendarItem {
+  return { type: 'IMPORTED_EVENT', id, title, startsAt, endsAt: null, allDay: false,
+    completed: false, completedAt: null, note: null, color: course.color,
+    courseId: course.id, courseName: course.name };
+}
+
+function json(body: unknown, status = 200) {
+  return new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
+}
+
+function jsonError(status: number) {
+  return json({ code: 'REQUEST_FAILED', message: 'failed', fieldErrors: {}, traceId: 'trace-dashboard' }, status);
+}
