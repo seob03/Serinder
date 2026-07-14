@@ -8,6 +8,8 @@ import com.serinder.event.EventRepository;
 import com.serinder.event.EventState;
 import com.serinder.event.EventStateRepository;
 import com.serinder.event.ImportedEvent;
+import java.io.IOException;
+import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.time.OffsetDateTime;
@@ -199,6 +201,37 @@ class CalendarImportServiceTest {
             holder.get(5, TimeUnit.SECONDS);
             executor.shutdownNow();
         }
+    }
+
+    @Test
+    void uploadStreamReadFailureIsSanitizedAndRecordsFailedHistory() {
+        MockMultipartFile unreadable = new MockMultipartFile(
+                "file", "calendar.ics", "text/calendar", new byte[] {1}) {
+            @Override
+            public InputStream getInputStream() throws IOException {
+                throw new IOException("temporary upload storage unavailable");
+            }
+        };
+
+        assertThatThrownBy(() -> service.importCalendar(userId, unreadable))
+                .isInstanceOf(CalendarImportFailedException.class)
+                .hasMessage("IMPORT_FAILED");
+
+        ImportHistory latest = histories.findAllByUserIdOrderByImportedAtDesc(userId).getFirst();
+        assertThat(latest.getStatus()).isEqualTo(ImportHistory.Status.FAILED);
+        assertThat(latest.getErrorSummary()).isEqualTo("READ_FAILED");
+    }
+
+    @Test
+    void historyStartFailureIsConvertedToSanitizedImportFailure() {
+        UUID missingUserId = UUID.randomUUID();
+
+        assertThatThrownBy(() -> service.importCalendar(
+                missingUserId, file("calendar.ics", calendar("Original title", "20260720T010000Z"))))
+                .isInstanceOf(CalendarImportFailedException.class)
+                .hasMessage("IMPORT_FAILED");
+
+        assertThat(histories.findAllByUserIdOrderByImportedAtDesc(missingUserId)).isEmpty();
     }
 
     private MockMultipartFile file(String filename, String content) {

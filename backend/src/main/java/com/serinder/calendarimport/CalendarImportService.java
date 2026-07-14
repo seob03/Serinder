@@ -25,7 +25,12 @@ public class CalendarImportService {
             throw new ImportTooLargeException();
         }
         String filename = safeFilename(file.getOriginalFilename());
-        ImportHistory history = histories.start(userId, filename);
+        ImportHistory history;
+        try {
+            history = histories.start(userId, filename);
+        } catch (RuntimeException exception) {
+            throw new CalendarImportFailedException();
+        }
         try (InputStream input = file.getInputStream()) {
             ImportResult result = transactions.importSnapshot(userId, history.getId(), input);
             histories.succeed(userId, history.getId(), result);
@@ -40,7 +45,7 @@ public class CalendarImportService {
             throw new CalendarImportFailedException();
         } catch (IOException exception) {
             histories.fail(userId, history.getId(), "READ_FAILED");
-            throw new InvalidCalendarException("READ_FAILED");
+            throw new CalendarImportFailedException();
         }
     }
 
