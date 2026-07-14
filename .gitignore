@@ -12,3 +12,12 @@ target/
 .env
 .env.*
 !.env.example
+coverage/
+playwright-report/
+test-results/
+blob-report/
+*.log
+logs/
+.data/
+data/
+postgres_data/
