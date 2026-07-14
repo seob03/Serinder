@@ -31,11 +31,18 @@ export function DashboardPage({ revision = 0, onOpenImport }: DashboardPageProps
     let active = true;
     getCourses().then((loaded) => {
       if (!active) return;
-      setCourses(loaded);
-      setVisibleCourseIds((current) => current.size ? current : new Set(loaded.map((course) => course.id)));
+      setCourses((currentCourses) => {
+        const knownIds = new Set(currentCourses.map((course) => course.id));
+        setVisibleCourseIds((currentVisible) => {
+          const next = new Set(currentVisible);
+          loaded.filter((course) => !knownIds.has(course.id)).forEach((course) => next.add(course.id));
+          return next;
+        });
+        return loaded;
+      });
     }).catch(() => { if (active) setError('강좌 정보를 불러오지 못했습니다.'); });
     return () => { active = false; };
-  }, []);
+  }, [revision]);
 
   useEffect(() => {
     let active = true;

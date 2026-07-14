@@ -56,14 +56,16 @@ public class EventState {
         this.updatedAt = now;
     }
 
-    public void update(boolean completed, String note, Instant now) {
-        if (completed && !this.completed) {
-            this.completedAt = now;
-        } else if (!completed) {
-            this.completedAt = null;
+    public void update(Boolean completed, String note, boolean notePresent, Instant now) {
+        if (completed != null) {
+            if (completed && !this.completed) {
+                this.completedAt = now;
+            } else if (!completed) {
+                this.completedAt = null;
+            }
+            this.completed = completed;
         }
-        this.completed = completed;
-        this.note = note;
+        if (notePresent) this.note = note;
         this.updatedAt = now;
     }
 

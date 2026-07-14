@@ -148,6 +148,22 @@ class CalendarApiIntegrationTest {
         mvc.perform(patch("/api/events/" + eventA.getId() + "/state")
                         .with(user("a@example.com")).with(csrf())
                         .contentType(APPLICATION_JSON)
+                        .content("{\"note\":\"Revised\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.completed").value(true))
+                .andExpect(jsonPath("$.note").value("Revised"));
+
+        mvc.perform(patch("/api/events/" + eventA.getId() + "/state")
+                        .with(user("a@example.com")).with(csrf())
+                        .contentType(APPLICATION_JSON)
+                        .content("{\"completed\":false}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.completed").value(false))
+                .andExpect(jsonPath("$.note").value("Revised"));
+
+        mvc.perform(patch("/api/events/" + eventA.getId() + "/state")
+                        .with(user("a@example.com")).with(csrf())
+                        .contentType(APPLICATION_JSON)
                         .content("{\"completed\":false,\"note\":null,\"title\":\"tampered\"}"))
                 .andExpect(status().isOk());
 

@@ -17,21 +17,23 @@ export function TodoEditor({ item, selectedDate, onSave, onDelete, onClose }: To
   const [title, setTitle] = useState(item?.title ?? draft?.title ?? '');
   const [note, setNote] = useState(item?.note ?? draft?.note ?? '');
   const [dueAt, setDueAt] = useState(item ? seoulDateKey(item.startsAt) : draft?.dueAt ?? selectedDate);
+  const [time, setTime] = useState(item && !item.allDay ? seoulTime(item.startsAt) : draft?.time ?? '09:00');
   const [allDay, setAllDay] = useState(item?.allDay ?? draft?.allDay ?? true);
   const [pending, setPending] = useState(false);
   const [confirming, setConfirming] = useState(false);
   const [error, setError] = useState('');
 
   useEffect(() => {
-    if (!item) sessionStorage.setItem(DRAFT_KEY, JSON.stringify({ title, note, dueAt, allDay }));
-  }, [item, title, note, dueAt, allDay]);
+    if (!item) sessionStorage.setItem(DRAFT_KEY, JSON.stringify({ title, note, dueAt, time, allDay }));
+  }, [item, title, note, dueAt, time, allDay]);
 
   async function submit(event: FormEvent) {
     event.preventDefault();
     setPending(true);
     setError('');
     try {
-      await onSave({ title, note: note || null, dueAt, allDay });
+      const dueValue = allDay ? dueAt : new Date(`${dueAt}T${time}:00+09:00`).toISOString();
+      await onSave({ title, note: note || null, dueAt: dueValue, allDay });
       if (!item) sessionStorage.removeItem(DRAFT_KEY);
     } catch {
       setError('할 일을 저장하지 못했습니다. 로그인 후 다시 시도해 주세요.');
@@ -50,6 +52,7 @@ export function TodoEditor({ item, selectedDate, onSave, onDelete, onClose }: To
       <label>할 일 제목<input aria-label="할 일 제목" required value={title} onChange={(event) => setTitle(event.target.value)} /></label>
       <label>날짜<input aria-label="할 일 날짜" type="date" required value={dueAt} onChange={(event) => setDueAt(event.target.value)} /></label>
       <label className="check-label"><input type="checkbox" checked={allDay} onChange={(event) => setAllDay(event.target.checked)} />하루 종일</label>
+      {!allDay && <label>시간<input aria-label="할 일 시간" type="time" required value={time} onChange={(event) => setTime(event.target.value)} /></label>}
       <label>메모<textarea aria-label="메모" maxLength={2000} value={note} onChange={(event) => setNote(event.target.value)} /></label>
       {error && <p className="form-error" role="alert">{error}</p>}
       <button className="primary-button" type="submit" disabled={pending}>{item ? '변경 저장' : '할 일 저장'}</button>
@@ -61,7 +64,17 @@ export function TodoEditor({ item, selectedDate, onSave, onDelete, onClose }: To
   </section>;
 }
 
-function readDraft(): Partial<TodoInput> | null {
-  try { return JSON.parse(sessionStorage.getItem(DRAFT_KEY) ?? 'null') as Partial<TodoInput> | null; }
+interface TodoDraft extends Partial<TodoInput> { time?: string }
+
+function readDraft(): TodoDraft | null {
+  try { return JSON.parse(sessionStorage.getItem(DRAFT_KEY) ?? 'null') as TodoDraft | null; }
   catch { return null; }
+}
+
+function seoulTime(value: string) {
+  const parts = new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'Asia/Seoul', hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
+  }).formatToParts(new Date(value));
+  const part = (type: string) => parts.find((entry) => entry.type === type)?.value ?? '00';
+  return `${part('hour')}:${part('minute')}`;
 }

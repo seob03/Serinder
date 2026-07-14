@@ -3,7 +3,7 @@ package com.serinder.event;
 import com.serinder.auth.UserRepository;
 import com.serinder.calendar.CalendarItemResponse;
 import jakarta.validation.Valid;
-import jakarta.validation.constraints.NotNull;
+import com.fasterxml.jackson.annotation.JsonSetter;
 import jakarta.validation.constraints.Size;
 import java.util.Locale;
 import java.util.UUID;
@@ -35,7 +35,7 @@ class EventController {
     @PatchMapping("/{eventId}/state")
     CalendarItemResponse update(
             @PathVariable UUID eventId, @Valid @RequestBody StateRequest request, Authentication authentication) {
-        return service.update(userId(authentication), eventId, request.completed(), request.note());
+        return service.update(userId(authentication), eventId, request.completed(), request.note(), request.notePresent());
     }
 
     private UUID userId(Authentication authentication) {
@@ -43,5 +43,18 @@ class EventController {
                 .orElseThrow(() -> new UsernameNotFoundException("User not found")).getId();
     }
 
-    record StateRequest(@NotNull Boolean completed, @Size(max = 2000) String note) {}
+    static final class StateRequest {
+        private Boolean completed;
+        @Size(max = 2000)
+        private String note;
+        private boolean notePresent;
+
+        public Boolean completed() { return completed; }
+        public void setCompleted(Boolean completed) { this.completed = completed; }
+
+        public String note() { return note; }
+        @JsonSetter("note")
+        public void setNote(String note) { this.note = note; this.notePresent = true; }
+        public boolean notePresent() { return notePresent; }
+    }
 }

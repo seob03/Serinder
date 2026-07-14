@@ -71,6 +71,19 @@ it('updates a course color', async () => {
   expect((color as HTMLInputElement).value).toBe('#aa3377');
 });
 
+it('refetches courses after import and makes a newly imported course visible', async () => {
+  const { rerender } = render(<DashboardPage revision={0} />);
+  await screen.findByText('3주차 퀴즈 제출');
+  const newCourse = { id: 'course-new', name: '컴퓨터구조', color: '#AA3377' };
+  courses = [...courses, newCourse];
+  items = [...items, imported('event-new', '파이프라인 과제', '2026-07-14T06:00:00Z', newCourse)];
+
+  rerender(<DashboardPage revision={1} />);
+
+  expect(await screen.findByLabelText('컴퓨터구조 강좌 숨기기')).toBeInTheDocument();
+  expect(await screen.findByText('파이프라인 과제')).toBeInTheDocument();
+});
+
 it('keeps imported source fields read-only and saves a note', async () => {
   render(<DashboardPage />);
   fireEvent.click(await screen.findByText('3주차 퀴즈 제출'));
@@ -81,6 +94,24 @@ it('keeps imported source fields read-only and saves a note', async () => {
   fireEvent.click(screen.getByRole('button', { name: '메모 저장' }));
 
   await waitFor(() => expect(items.find((item) => item.id === 'event-ds')?.note).toBe('복습하기'));
+});
+
+it('preserves an imported note when completing and completion when saving a note', async () => {
+  items = items.map((item) => item.id === 'event-os' ? { ...item, note: '기존 메모' } : item);
+  render(<DashboardPage />);
+  await screen.findByText('운영체제 강의');
+  fireEvent.click(screen.getByLabelText('운영체제 강의 완료'));
+  await waitFor(() => expect(items.find((item) => item.id === 'event-os')).toMatchObject({
+    completed: true, note: '기존 메모',
+  }));
+
+  fireEvent.click(screen.getByText('운영체제 강의'));
+  fireEvent.change(screen.getByLabelText('메모'), { target: { value: '새 메모' } });
+  fireEvent.click(screen.getByRole('button', { name: '메모 저장' }));
+
+  await waitFor(() => expect(items.find((item) => item.id === 'event-os')).toMatchObject({
+    completed: true, note: '새 메모',
+  }));
 });
 
 it('creates, edits, and deletes a personal todo', async () => {
