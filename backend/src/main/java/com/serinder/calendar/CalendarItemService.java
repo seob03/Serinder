@@ -39,7 +39,7 @@ public class CalendarItemService {
             throw new RequestValidationException("INVALID_RANGE", "from must be before to");
         }
         List<CalendarItemResponse> result = new ArrayList<>();
-        for (ImportedEvent event : events.findCalendarRangeByUserId(userId, from, to)) {
+        for (ImportedEvent event : events.findOverlappingCalendarRangeByUserId(userId, from, to)) {
             if (!courseIds.isEmpty() && !courseIds.contains(event.getCourseId())) continue;
             Course course = courses.findByIdAndUserId(event.getCourseId(), userId).orElseThrow();
             EventState state = states.findByUserIdAndEventId(userId, event.getId()).orElse(null);

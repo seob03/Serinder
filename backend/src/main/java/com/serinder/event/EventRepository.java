@@ -22,8 +22,8 @@ public interface EventRepository extends Repository<ImportedEvent, UUID> {
             where event.userId = :userId
               and event.sourceStatus = com.serinder.event.ImportedEvent.SourceStatus.ACTIVE
               and event.startsAt < :to
-              and ((event.endsAt is null and event.startsAt >= :from) or event.endsAt > :from)
+              and (event.endsAt is null or event.endsAt > :from)
             """)
-    List<ImportedEvent> findCalendarRangeByUserId(
+    List<ImportedEvent> findOverlappingCalendarRangeByUserId(
             @Param("userId") UUID userId, @Param("from") Instant from, @Param("to") Instant to);
 }

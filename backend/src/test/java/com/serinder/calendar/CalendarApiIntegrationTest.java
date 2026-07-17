@@ -1,6 +1,7 @@
 package com.serinder.calendar;
 
 import static org.hamcrest.Matchers.containsInAnyOrder;
+import static org.hamcrest.Matchers.hasItem;
 import static org.springframework.http.MediaType.APPLICATION_JSON;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
@@ -130,7 +131,35 @@ class CalendarApiIntegrationTest {
                         .param("from", "2026-07-01T00:00:00Z")
                         .param("to", "2026-08-01T00:00:00Z"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$[*].title").value(containsInAnyOrder("Lecture", "Overlapping")));
+                .andExpect(jsonPath("$[*].title").value(containsInAnyOrder("Lecture", "Old point", "Overlapping")));
+    }
+
+    @Test
+    void calendarItemsIncludeEventsOverlappingTheRequestedRange() throws Exception {
+        ImportedEvent spanningEvent = events.saveAndFlush(new ImportedEvent(
+                UUID.randomUUID(), userA, courseA.getId(), "spanning-event", "Spanning event", null,
+                Instant.parse("2026-07-01T00:00:00Z"), Instant.parse("2026-08-01T00:00:00Z"), false, null,
+                ImportedEvent.SourceStatus.ACTIVE, null, Instant.now()));
+
+        mvc.perform(get("/api/calendar-items").with(user("a@example.com"))
+                        .param("from", "2026-07-14T00:00:00Z")
+                        .param("to", "2026-07-21T00:00:00Z"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[*].id").value(hasItem(spanningEvent.getId().toString())));
+    }
+
+    @Test
+    void calendarItemsIncludeOpenEndedEventsThatOverlapTheRequestedRange() throws Exception {
+        ImportedEvent openEndedEvent = events.saveAndFlush(new ImportedEvent(
+                UUID.randomUUID(), userA, courseA.getId(), "open-ended-event", "Open-ended event", null,
+                Instant.parse("2026-07-01T00:00:00Z"), null, false, null,
+                ImportedEvent.SourceStatus.ACTIVE, null, Instant.now()));
+
+        mvc.perform(get("/api/calendar-items").with(user("a@example.com"))
+                        .param("from", "2026-07-14T00:00:00Z")
+                        .param("to", "2026-07-21T00:00:00Z"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[*].id").value(hasItem(openEndedEvent.getId().toString())));
     }
 
     @Test
