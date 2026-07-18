@@ -156,8 +156,10 @@ button:disabled { cursor: wait; opacity: 0.65; }
 .item-detail input, .item-detail textarea, .todo-editor input, .todo-editor textarea, .todo-editor select { width: 100%; padding: 0.65rem; color: var(--color-navy); background: white; border: 1px solid var(--color-border); border-radius: 0.45rem; }
 .item-detail textarea, .todo-editor textarea { min-height: 7rem; resize: vertical; }
 .item-detail .primary-button, .todo-editor .primary-button { width: 100%; }
-.todo-editor .check-label { display: flex; align-items: center; }
-.todo-editor .check-label input { width: auto; }
+.item-detail .check-label,
+.todo-editor .check-label { display: inline-flex; align-items: center; gap: 0.4rem; width: fit-content; margin-top: 0.9rem; line-height: 1.2; }
+.item-detail .check-label input,
+.todo-editor .check-label input { flex: 0 0 auto; width: auto; margin: 0; padding: 0; }
 .todo-date-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.5rem; }
 .todo-palette { display: flex; flex-wrap: wrap; gap: 0.45rem; margin: 0.9rem 0 0; padding: 0; border: 0; }
 .todo-palette legend { width: 100%; margin-bottom: 0.25rem; font-weight: 700; }

@@ -48,7 +48,9 @@ it('submits an inclusive all-day range with a palette color, importance, and fol
   fireEvent.change(screen.getByLabelText('할 일 제목'), { target: { value: '시험 준비' } });
   fireEvent.change(screen.getByLabelText('종료 날짜'), { target: { value: '2026-07-16' } });
   fireEvent.click(screen.getByRole('radio', { name: '보라색' }));
-  fireEvent.click(screen.getByLabelText('중요한 할 일'));
+  const important = screen.getByLabelText('중요한 할 일');
+  expect(important.closest('label')).toHaveClass('check-label');
+  fireEvent.click(important);
   fireEvent.change(screen.getByLabelText('할 일 폴더'), { target: { value: 'folder-study' } });
   fireEvent.click(screen.getByRole('button', { name: '할 일 저장' }));
 
