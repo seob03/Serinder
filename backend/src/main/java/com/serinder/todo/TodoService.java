@@ -7,6 +7,8 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.time.format.DateTimeParseException;
+import java.util.Comparator;
+import java.util.List;
 import java.util.UUID;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -32,8 +34,7 @@ public class TodoService {
             boolean allDay,
             String color,
             boolean important,
-            UUID folderId,
-            int displayOrder) {
+            UUID folderId) {
         Instant now = Instant.now();
         TodoFolder folder = requireFolder(userId, folderId);
         Instant parsedDueAt = parseAt(dueAt, allDay, "dueAt");
@@ -46,7 +47,7 @@ public class TodoService {
         validateRange(parsedDueAt, parsedEndsAt);
         PersonalTodo todo = todos.saveAndFlush(new PersonalTodo(
                 UUID.randomUUID(), userId, title, note, parsedDueAt, parsedEndsAt, allDay,
-                false, null, TodoColorPalette.require(color), important, folderId, displayOrder, now));
+                false, null, TodoColorPalette.require(color), important, folderId, 0, now));
         return CalendarItemService.todo(todo, folder);
     }
 
@@ -54,7 +55,7 @@ public class TodoService {
     public CalendarItemResponse update(
             UUID userId, UUID todoId, String title, String note, boolean notePresent,
             String dueAt, String endsAt, boolean endsAtPresent, Boolean allDay, Boolean completed,
-            String color, Boolean important, UUID folderId, boolean folderPresent, Integer displayOrder) {
+            String color, Boolean important, UUID folderId, boolean folderPresent) {
         PersonalTodo todo = require(userId, todoId);
         boolean targetAllDay = allDay == null ? todo.isAllDay() : allDay;
         Instant parsedDueAt = dueAt == null ? null : parseAt(dueAt, targetAllDay, "dueAt");
@@ -72,7 +73,7 @@ public class TodoService {
         boolean normalizeAllDay = targetAllDay;
         todo.update(title, note, notePresent, normalizeAllDay ? resultingDueAt : parsedDueAt,
                 normalizeAllDay ? resultingEndsAt : parsedEndsAt, endsAtPresent || (normalizeAllDay && resultingEndsAt != null),
-                allDay, completed, normalizedColor, important, folderId, folderPresent, displayOrder, Instant.now());
+                allDay, completed, normalizedColor, important, folderId, folderPresent, Instant.now());
         return CalendarItemService.todo(todos.saveAndFlush(todo), folder);
     }
 
@@ -80,6 +81,19 @@ public class TodoService {
     public void delete(UUID userId, UUID todoId) {
         require(userId, todoId);
         todos.deleteByIdAndUserId(todoId, userId);
+    }
+
+    @Transactional(readOnly = true)
+    public List<CalendarItemResponse> library(UUID userId) {
+        return todos.findByUserId(userId).stream()
+                .sorted(Comparator.comparing(PersonalTodo::getFolderId,
+                                Comparator.nullsFirst(Comparator.naturalOrder()))
+                        .thenComparingInt(PersonalTodo::getDisplayOrder)
+                        .thenComparing(PersonalTodo::getTitle)
+                        .thenComparing(PersonalTodo::getId))
+                .map(todo -> CalendarItemService.todo(todo,
+                        todo.getFolderId() == null ? null : currentFolder(userId, todo)))
+                .toList();
     }
 
     private PersonalTodo require(UUID userId, UUID todoId) {

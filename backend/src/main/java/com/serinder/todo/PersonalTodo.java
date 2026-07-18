@@ -116,7 +116,6 @@ public class PersonalTodo {
             Boolean important,
             UUID folderId,
             boolean updateFolder,
-            Integer displayOrder,
             Instant now) {
         if (title != null) this.title = title;
         if (updateNote) this.note = note;
@@ -131,7 +130,6 @@ public class PersonalTodo {
         if (color != null) this.color = color;
         if (important != null) this.important = important;
         if (updateFolder) this.folderId = folderId;
-        if (displayOrder != null) this.displayOrder = displayOrder;
         this.updatedAt = now;
     }
 

@@ -30,6 +30,12 @@ public class EventState {
     @Column(columnDefinition = "text")
     private String note;
 
+    @Column(nullable = false)
+    private boolean important;
+
+    @Column(name = "display_order", nullable = false)
+    private int displayOrder;
+
     @Column(name = "created_at", nullable = false)
     private Instant createdAt;
 
@@ -52,11 +58,13 @@ public class EventState {
         this.completed = completed;
         this.completedAt = completedAt;
         this.note = note;
+        this.important = false;
+        this.displayOrder = 0;
         this.createdAt = now;
         this.updatedAt = now;
     }
 
-    public void update(Boolean completed, String note, boolean notePresent, Instant now) {
+    public void update(Boolean completed, String note, boolean notePresent, Boolean important, Instant now) {
         if (completed != null) {
             if (completed && !this.completed) {
                 this.completedAt = now;
@@ -66,6 +74,7 @@ public class EventState {
             this.completed = completed;
         }
         if (notePresent) this.note = note;
+        if (important != null) this.important = important;
         this.updatedAt = now;
     }
 
@@ -75,6 +84,8 @@ public class EventState {
     public boolean isCompleted() { return completed; }
     public Instant getCompletedAt() { return completedAt; }
     public String getNote() { return note; }
+    public boolean isImportant() { return important; }
+    public int getDisplayOrder() { return displayOrder; }
     public Instant getCreatedAt() { return createdAt; }
     public Instant getUpdatedAt() { return updatedAt; }
 }

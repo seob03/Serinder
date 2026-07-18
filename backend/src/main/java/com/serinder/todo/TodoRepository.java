@@ -13,6 +13,7 @@ public interface TodoRepository extends Repository<PersonalTodo, UUID> {
     <S extends PersonalTodo> S save(S todo);
     <S extends PersonalTodo> S saveAndFlush(S todo);
     Optional<PersonalTodo> findByIdAndUserId(UUID id, UUID userId);
+    List<PersonalTodo> findByUserId(UUID userId);
     @Query("""
             select todo from PersonalTodo todo
             where todo.userId = :userId

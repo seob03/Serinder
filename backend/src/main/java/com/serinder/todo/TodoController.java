@@ -7,14 +7,15 @@ import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Pattern;
-import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.Size;
+import java.util.List;
 import java.util.Locale;
 import java.util.UUID;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.userdetails.UsernameNotFoundException;
 import org.springframework.web.bind.annotation.DeleteMapping;
+import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -39,7 +40,7 @@ class TodoController {
     CalendarItemResponse create(@Valid @RequestBody CreateRequest request, Authentication authentication) {
         return service.create(userId(authentication), request.title(), request.note(), request.dueAt(),
                 request.endsAt(), request.allDay(), request.color(), Boolean.TRUE.equals(request.important()),
-                request.folderId(), request.displayOrder() == null ? 0 : request.displayOrder());
+                request.folderId());
     }
 
     @PatchMapping("/{todoId}")
@@ -48,7 +49,12 @@ class TodoController {
         return service.update(userId(authentication), todoId, request.getTitle(), request.getNote(),
                 request.isNotePresent(), request.getDueAt(), request.getEndsAt(), request.isEndsAtPresent(),
                 request.getAllDay(), request.getCompleted(), request.getColor(), request.getImportant(),
-                request.getFolderId(), request.isFolderIdPresent(), request.getDisplayOrder());
+                request.getFolderId(), request.isFolderIdPresent());
+    }
+
+    @GetMapping("/library")
+    List<CalendarItemResponse> library(Authentication authentication) {
+        return service.library(userId(authentication));
     }
 
     @DeleteMapping("/{todoId}")
@@ -70,8 +76,7 @@ class TodoController {
             @NotNull Boolean allDay,
             String color,
             Boolean important,
-            UUID folderId,
-            @Min(0) Integer displayOrder) {}
+            UUID folderId) {}
 
     static final class UpdateRequest {
         private String title;
@@ -86,7 +91,6 @@ class TodoController {
         private Boolean important;
         private UUID folderId;
         private boolean folderIdPresent;
-        private Integer displayOrder;
 
         @Size(min = 1, max = 200)
         @Pattern(regexp = ".*\\S.*")
@@ -117,8 +121,5 @@ class TodoController {
         @JsonSetter("folderId")
         public void setFolderId(UUID folderId) { this.folderId = folderId; this.folderIdPresent = true; }
         public boolean isFolderIdPresent() { return folderIdPresent; }
-        @Min(0)
-        public Integer getDisplayOrder() { return displayOrder; }
-        public void setDisplayOrder(Integer displayOrder) { this.displayOrder = displayOrder; }
     }
 }
