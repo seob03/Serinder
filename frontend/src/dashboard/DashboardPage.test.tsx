@@ -49,6 +49,8 @@ it('filters courses and completes an imported item', async () => {
 });
 
 it('navigates months, returns to today, selects a date, and summarizes overflow', async () => {
+  items = Array.from({ length: 4 }, (_, index) =>
+    personal(`todo-${index}`, `할 일 ${index + 1}`, `2026-07-15T0${index + 1}:00:00Z`));
   render(<DashboardPage />);
   expect(await screen.findByRole('heading', { name: '2026년 7월' })).toBeInTheDocument();
   expect(screen.getByText('외 1개')).toBeInTheDocument();
@@ -76,6 +78,71 @@ it('shows a multi-day all-day item on every Seoul date it spans', async () => {
   });
   const endDateCell = screen.getByRole('button', { name: '2026년 7월 17일 선택' }).parentElement!;
   expect(within(endDateCell).queryByText('여름 집중 세미나')).not.toBeInTheDocument();
+});
+
+it('opens a seven-day weekly calendar and navigates weeks', async () => {
+  render(<DashboardPage />);
+  fireEvent.click(await screen.findByRole('button', { name: '주간 확대' }));
+
+  const week = screen.getByRole('region', { name: '주간 달력' });
+  expect(within(week).getAllByRole('button', { name: /2026년 7월 \d+일 선택/ })).toHaveLength(7);
+  expect(within(week).getByRole('button', { name: '이전 주' })).toBeInTheDocument();
+  expect(within(week).getByRole('button', { name: '다음 주' })).toBeInTheDocument();
+  expect(within(week).getByRole('button', { name: '이번 주' })).toBeInTheDocument();
+  expect(within(week).getByRole('button', { name: '보강 공지' })).toBeInTheDocument();
+  expect(within(week).getByRole('button', { name: '과제 안내' })).toBeInTheDocument();
+  expect(within(week).queryByRole('button', { name: '자료구조 · 2개' })).not.toBeInTheDocument();
+
+  fireEvent.click(within(week).getByRole('button', { name: '이전 주' }));
+  expect(screen.getByRole('button', { name: '2026년 7월 5일 선택' })).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: '다음 주' }));
+  fireEvent.click(within(week).getByRole('button', { name: '다음 주' }));
+  expect(screen.getByRole('button', { name: '2026년 7월 19일 선택' })).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: '이번 주' }));
+  expect(screen.getByRole('button', { name: '2026년 7월 12일 선택' })).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: '월간 보기' }));
+  expect(screen.getByRole('region', { name: '월간 달력' })).toBeInTheDocument();
+});
+
+it('summarizes same-course imports in month and keeps personal todos individual', async () => {
+  items = [
+    imported('event-ds-1', '퀴즈', '2026-07-15T01:00:00Z', courses[0]),
+    { ...imported('event-ds-2', '과제', '2026-07-15T02:00:00Z', courses[0]), completed: true },
+    personal('todo-1', '책 반납', '2026-07-15T03:00:00Z'),
+  ];
+
+  render(<DashboardPage />);
+  const dateCell = (await screen.findByRole('button', { name: '2026년 7월 15일 선택' })).parentElement!;
+  expect(within(dateCell).getAllByRole('button', { name: '자료구조 · 2개' })).toHaveLength(1);
+  expect(within(dateCell).getByRole('button', { name: '자료구조 · 2개' })).not.toHaveClass('completed');
+  expect(within(dateCell).getByRole('button', { name: '책 반납' })).toBeInTheDocument();
+});
+
+it('marks a monthly course summary complete only when every event is complete', async () => {
+  items = [
+    { ...imported('event-ds-1', '퀴즈', '2026-07-15T01:00:00Z', courses[0]), completed: true },
+    { ...imported('event-ds-2', '과제', '2026-07-15T02:00:00Z', courses[0]), completed: true },
+  ];
+
+  render(<DashboardPage />);
+  const dateCell = (await screen.findByRole('button', { name: '2026년 7월 15일 선택' })).parentElement!;
+  expect(within(dateCell).getByRole('button', { name: '자료구조 · 2개' })).toHaveClass('completed');
+});
+
+it('shows range items individually in week and selecting a spanned date fills its list', async () => {
+  items = [{
+    ...imported('event-retreat', '여름 집중 세미나', '2026-07-13T15:00:00Z', courses[0]),
+    endsAt: '2026-07-16T15:00:00Z', allDay: true,
+  }];
+
+  render(<DashboardPage />);
+  fireEvent.click(await screen.findByRole('button', { name: '주간 확대' }));
+  const week = screen.getByRole('region', { name: '주간 달력' });
+  expect(within(week).getAllByRole('button', { name: '여름 집중 세미나' })).toHaveLength(3);
+
+  fireEvent.click(within(week).getByRole('button', { name: '2026년 7월 16일 선택' }));
+  expect(screen.getByRole('heading', { name: '7월 16일 일정' })).toBeInTheDocument();
+  expect(screen.getByText('여름 집중 세미나 · 자료구조')).toBeInTheDocument();
 });
 
 it('updates a course color', async () => {
@@ -226,6 +293,12 @@ function imported(id: string, title: string, startsAt: string, course: Course): 
   return { type: 'IMPORTED_EVENT', id, title, startsAt, endsAt: null, allDay: false,
     completed: false, completedAt: null, note: null, color: course.color,
     courseId: course.id, courseName: course.name };
+}
+
+function personal(id: string, title: string, startsAt: string): CalendarItem {
+  return { type: 'PERSONAL_TODO', id, title, startsAt, endsAt: null, allDay: false,
+    completed: false, completedAt: null, note: null, color: '#7B2336',
+    courseId: null, courseName: null };
 }
 
 function json(body: unknown, status = 200) {

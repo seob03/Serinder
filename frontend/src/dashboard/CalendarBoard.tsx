@@ -7,6 +7,7 @@ interface CalendarBoardProps {
   onPrevious(): void;
   onNext(): void;
   onToday(): void;
+  onExpandWeek(): void;
   onSelectDate(date: string): void;
   onSelectItem(item: CalendarItem): void;
 }
@@ -22,6 +23,7 @@ export function CalendarBoard(props: CalendarBoardProps) {
         <button type="button" onClick={props.onToday}>오늘</button>
       </div>
       <h2>{month.getFullYear()}년 {month.getMonth() + 1}월</h2>
+      <button className="calendar-view-toggle" type="button" onClick={props.onExpandWeek}>주간 확대</button>
     </header>
     <div className="weekday-row" aria-hidden="true">
       {['일', '월', '화', '수', '목', '금', '토'].map((day) => <span key={day}>{day}</span>)}
@@ -30,20 +32,63 @@ export function CalendarBoard(props: CalendarBoardProps) {
       {days.map((date) => {
         const key = localDateKey(date);
         const dayItems = itemsForDate(items, key);
+        const chips = monthChips(dayItems);
         const outside = date.getMonth() !== month.getMonth();
         return <div key={key} className={`day-cell${outside ? ' outside-month' : ''}${key === selectedDate ? ' selected-day' : ''}`}>
           <button className="day-number" type="button" aria-label={`${date.getFullYear()}년 ${date.getMonth() + 1}월 ${date.getDate()}일 선택`}
             onClick={() => props.onSelectDate(key)}>{date.getDate()}</button>
           <div className="day-items">
-            {dayItems.slice(0, 3).map((item) => <button key={`${item.type}-${item.id}`} type="button"
-              className={`calendar-chip${item.completed ? ' completed' : ''}`} style={{ '--item-color': item.color } as React.CSSProperties}
-              onClick={() => props.onSelectItem(item)}>{item.title}</button>)}
-            {dayItems.length > 3 && <span className="overflow-count">외 {dayItems.length - 3}개</span>}
+            {chips.slice(0, 3).map((chip) => <button key={chip.key} type="button"
+              className={`calendar-chip${chip.completed ? ' completed' : ''}`} style={{ '--item-color': chip.color } as React.CSSProperties}
+              onClick={() => chip.item ? props.onSelectItem(chip.item) : props.onSelectDate(key)}>{chip.title}</button>)}
+            {chips.length > 3 && <span className="overflow-count">외 {chips.length - 3}개</span>}
           </div>
         </div>;
       })}
     </div>
   </section>;
+}
+
+interface MonthChip {
+  key: string;
+  title: string;
+  color: string;
+  completed: boolean;
+  item?: CalendarItem;
+}
+
+function monthChips(items: CalendarItem[]): MonthChip[] {
+  const importedByCourse = new Map<string, CalendarItem[]>();
+  items.forEach((item) => {
+    if (item.type === 'IMPORTED_EVENT' && item.courseId) {
+      importedByCourse.set(item.courseId, [...(importedByCourse.get(item.courseId) ?? []), item]);
+    }
+  });
+
+  const emittedCourses = new Set<string>();
+  return items.flatMap((item): MonthChip[] => {
+    if (item.type !== 'IMPORTED_EVENT' || !item.courseId) return [itemChip(item)];
+    if (emittedCourses.has(item.courseId)) return [];
+    emittedCourses.add(item.courseId);
+    const group = importedByCourse.get(item.courseId) ?? [item];
+    if (group.length === 1) return [itemChip(item)];
+    return [{
+      key: `course-${item.courseId}`,
+      title: `${item.courseName ?? item.title} · ${group.length}개`,
+      color: item.color,
+      completed: group.every((groupItem) => groupItem.completed),
+    }];
+  });
+}
+
+function itemChip(item: CalendarItem): MonthChip {
+  return {
+    key: `${item.type}-${item.id}`,
+    title: item.title,
+    color: item.color,
+    completed: item.completed,
+    item,
+  };
 }
 
 export function localDateKey(date: Date) {
