@@ -61,6 +61,23 @@ it('navigates months, returns to today, selects a date, and summarizes overflow'
   expect(screen.getByRole('heading', { name: '7월 15일 일정' })).toBeInTheDocument();
 });
 
+it('shows a multi-day all-day item on every Seoul date it spans', async () => {
+  items = [{
+    ...imported('event-retreat', '여름 집중 세미나', '2026-07-13T15:00:00Z', courses[0]),
+    endsAt: '2026-07-16T15:00:00Z', allDay: true,
+  }];
+
+  render(<DashboardPage />);
+  expect(await screen.findAllByText('여름 집중 세미나')).toHaveLength(3);
+
+  ['14', '15', '16'].forEach((day) => {
+    const dateCell = screen.getByRole('button', { name: `2026년 7월 ${day}일 선택` }).parentElement!;
+    expect(within(dateCell).getByText('여름 집중 세미나')).toBeInTheDocument();
+  });
+  const endDateCell = screen.getByRole('button', { name: '2026년 7월 17일 선택' }).parentElement!;
+  expect(within(endDateCell).queryByText('여름 집중 세미나')).not.toBeInTheDocument();
+});
+
 it('updates a course color', async () => {
   render(<DashboardPage />);
   const color = await screen.findByLabelText('자료구조 강좌 색상');

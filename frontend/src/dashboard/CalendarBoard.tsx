@@ -29,7 +29,7 @@ export function CalendarBoard(props: CalendarBoardProps) {
     <div className="month-grid">
       {days.map((date) => {
         const key = localDateKey(date);
-        const dayItems = items.filter((item) => seoulDateKey(item.startsAt) === key);
+        const dayItems = itemsForDate(items, key);
         const outside = date.getMonth() !== month.getMonth();
         return <div key={key} className={`day-cell${outside ? ' outside-month' : ''}${key === selectedDate ? ' selected-day' : ''}`}>
           <button className="day-number" type="button" aria-label={`${date.getFullYear()}년 ${date.getMonth() + 1}월 ${date.getDate()}일 선택`}
@@ -56,6 +56,24 @@ export function seoulDateKey(value: string) {
   }).formatToParts(new Date(value));
   const part = (type: string) => parts.find((entry) => entry.type === type)?.value;
   return `${part('year')}-${part('month')}-${part('day')}`;
+}
+
+export function itemsForDate(items: CalendarItem[], date: string) {
+  return items.filter((item) => itemOccursOnDate(item, date));
+}
+
+export function itemOccursOnDate(item: CalendarItem, date: string) {
+  const startsOn = seoulDateKey(item.startsAt);
+  if (!item.endsAt) return startsOn === date;
+
+  const endsOn = seoulDateKey(item.endsAt);
+  const inclusiveEnd = item.allDay ? dateKeyBefore(endsOn) : endsOn;
+  return startsOn <= date && date <= inclusiveEnd;
+}
+
+function dateKeyBefore(date: string) {
+  const [year, month, day] = date.split('-').map(Number);
+  return localDateKey(new Date(year, month - 1, day - 1));
 }
 
 function monthCells(month: Date) {

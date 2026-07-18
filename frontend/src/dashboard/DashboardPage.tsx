@@ -4,7 +4,7 @@ import {
   updateImportedEvent, updateTodo, type CalendarItem, type Course, type TodoInput,
 } from '../api/calendar';
 import { TodoEditor } from '../todos/TodoEditor';
-import { CalendarBoard, localDateKey, seoulDateKey } from './CalendarBoard';
+import { CalendarBoard, itemsForDate, localDateKey, seoulDateKey } from './CalendarBoard';
 import { ItemDetail } from './ItemDetail';
 import { Sidebar } from './Sidebar';
 import { TodayPanel } from './TodayPanel';
@@ -58,7 +58,7 @@ export function DashboardPage({ revision = 0, onOpenImport }: DashboardPageProps
   const visibleItems = items.filter((item) =>
     (item.type === 'PERSONAL_TODO' || (item.courseId && visibleCourseIds.has(item.courseId)))
     && (view === 'all' || item.completed));
-  const dayItems = visibleItems.filter((item) => seoulDateKey(item.startsAt) === selectedDate);
+  const dayItems = itemsForDate(visibleItems, selectedDate);
 
   function replaceItem(updated: CalendarItem) {
     setItems((current) => current.map((item) => item.id === updated.id && item.type === updated.type ? updated : item));
