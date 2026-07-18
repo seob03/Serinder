@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { createEvent, fireEvent, render, screen } from '@testing-library/react';
 import { expect, it, vi } from 'vitest';
 import type { CalendarItem } from '../api/calendar';
 import { CalendarBoard } from './CalendarBoard';
@@ -57,6 +57,54 @@ it('shows and drops into the exact insertion slot', () => {
   expect(screen.getByText('여기에 놓기')).toBeInTheDocument();
   fireEvent.drop(slot, { dataTransfer });
   expect(onReorder).toHaveBeenCalledWith('PERSONAL_TODO:first', 'PERSONAL_TODO:second', 'before');
+});
+
+it('drops on either half of a target card in one attempt', () => {
+  const onReorder = vi.fn();
+  const onDropItem = vi.fn();
+  const dataTransfer = {
+    setData: vi.fn(), getData: vi.fn().mockReturnValue('PERSONAL_TODO:first'),
+    effectAllowed: '', dropEffect: '',
+  };
+  render(<TodayPanel date="2026-07-14" items={[item('first', '첫 번째'), item('second', '두 번째')]}
+    error="" onToggle={vi.fn()} onSelect={vi.fn()} onCreate={vi.fn()}
+    onDropItem={onDropItem} onReorder={onReorder} />);
+
+  const grip = screen.getByLabelText('첫 번째 일정 이동');
+  const target = screen.getByLabelText('두 번째 완료').closest('li');
+  expect(target).not.toBeNull();
+  vi.spyOn(target!, 'getBoundingClientRect').mockReturnValue({
+    top: 100, bottom: 180, left: 0, right: 300, width: 300, height: 80, x: 0, y: 100, toJSON: () => ({}),
+  });
+
+  fireEvent.dragStart(grip, { dataTransfer });
+  const upperHalf = createEvent.dragOver(target!, { dataTransfer });
+  Object.defineProperty(upperHalf, 'clientY', { value: 120 });
+  fireEvent(target!, upperHalf);
+  fireEvent.drop(target!, { dataTransfer });
+  expect(onReorder).toHaveBeenLastCalledWith('PERSONAL_TODO:first', 'PERSONAL_TODO:second', 'before');
+
+  fireEvent.dragStart(grip, { dataTransfer });
+  const lowerHalf = createEvent.dragOver(target!, { dataTransfer });
+  Object.defineProperty(lowerHalf, 'clientY', { value: 160 });
+  fireEvent(target!, lowerHalf);
+  fireEvent.drop(target!, { dataTransfer });
+  expect(onReorder).toHaveBeenLastCalledWith('PERSONAL_TODO:first', 'PERSONAL_TODO:second', 'after');
+  expect(onDropItem).not.toHaveBeenCalled();
+});
+
+it('still schedules a sidebar todo when it is dropped over a day card', () => {
+  const onDropItem = vi.fn();
+  const dataTransfer = {
+    getData: vi.fn().mockReturnValue('PERSONAL_TODO:sidebar'), dropEffect: '',
+  };
+  render(<TodayPanel date="2026-07-14" items={[item('scheduled', '예정된 일정')]}
+    error="" onToggle={vi.fn()} onSelect={vi.fn()} onCreate={vi.fn()} onDropItem={onDropItem} />);
+
+  const target = screen.getByLabelText('예정된 일정 완료').closest('li');
+  expect(target).not.toBeNull();
+  fireEvent.drop(target!, { dataTransfer });
+  expect(onDropItem).toHaveBeenCalledWith('PERSONAL_TODO:sidebar');
 });
 
 it('accepts a todo drop on an empty selected date', () => {

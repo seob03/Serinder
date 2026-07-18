@@ -1,4 +1,4 @@
-import { Fragment, useState, type DragEvent } from 'react';
+import { Fragment, useRef, useState, type DragEvent } from 'react';
 import type { CalendarItem } from '../api/calendar';
 import {
   CALENDAR_DRAG_TYPE, calendarItemKey, formatItemTimeRange, sortItemsForDate,
@@ -19,6 +19,7 @@ interface TodayPanelProps {
 export function TodayPanel(props: TodayPanelProps) {
   const [draggedKey, setDraggedKey] = useState<string | null>(null);
   const [activeSlot, setActiveSlot] = useState<string | null>(null);
+  const activeCardPlacement = useRef<DropPlacement>('before');
   const [, month, day] = props.date.split('-').map(Number);
   const completed = props.items.filter((item) => item.completed).length;
   const ordered = sortItemsForDate(props.items, props.date);
@@ -36,6 +37,22 @@ export function TodayPanel(props: TodayPanelProps) {
     finishDrag();
   }
 
+  function cardDropPlacement(event: DragEvent<HTMLElement>): DropPlacement {
+    const bounds = event.currentTarget.getBoundingClientRect();
+    return event.clientY < bounds.top + bounds.height / 2 ? 'before' : 'after';
+  }
+
+  function activateCardSlot(event: DragEvent<HTMLElement>, targetKey: string, nextKey?: string) {
+    if (!draggedKey) return;
+    event.preventDefault();
+    event.stopPropagation();
+    event.dataTransfer.dropEffect = 'move';
+    if (draggedKey === targetKey) return;
+    const placement = cardDropPlacement(event);
+    activeCardPlacement.current = placement;
+    setActiveSlot(placement === 'after' && nextKey ? `before:${nextKey}` : `${placement}:${targetKey}`);
+  }
+
   return <aside className="today-panel" aria-label="선택 날짜 패널">
     <header><div><p className="eyebrow">SELECTED DAY</p><h2>{month}월 {day}일 일정</h2></div>
       <button type="button" onClick={props.onCreate}>새 할 일</button></header>
@@ -50,13 +67,18 @@ export function TodayPanel(props: TodayPanelProps) {
         finishDrag();
       }}>
       {ordered.length === 0 ? <p className="empty-day">이 날짜에는 일정이 없습니다.</p> : <ul className="today-list">
-        {ordered.map((item) => {
+        {ordered.map((item, index) => {
           const itemKey = calendarItemKey(item);
+          const nextKey = ordered[index + 1] ? calendarItemKey(ordered[index + 1]) : undefined;
           return <Fragment key={itemKey}>
             <DropSlot targetKey={itemKey} placement="before" label={`${item.title} 일정 앞에 놓기`}
               draggedKey={draggedKey} activeSlot={activeSlot} onActivate={setActiveSlot} onDrop={dropSlot} />
             <li className="today-item" data-dragging={draggedKey === itemKey}
-              style={{ '--item-color': item.color } as React.CSSProperties}>
+              style={{ '--item-color': item.color } as React.CSSProperties}
+              onDragOver={(event) => activateCardSlot(event, itemKey, nextKey)}
+              onDrop={(event) => {
+                if (draggedKey) dropSlot(event, itemKey, activeCardPlacement.current);
+              }}>
               <input type="checkbox" checked={item.completed} aria-label={`${item.title} 완료`}
                 onChange={() => props.onToggle(item)} />
               <button className="today-item-content" type="button" onClick={() => props.onSelect(item)}>
