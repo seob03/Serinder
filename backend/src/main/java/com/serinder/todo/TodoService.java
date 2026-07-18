@@ -13,6 +13,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 @Service
 public class TodoService {
+    private static final ZoneId SEOUL = ZoneId.of("Asia/Seoul");
     private final TodoRepository todos;
     private final TodoFolderRepository folders;
 
@@ -37,6 +38,11 @@ public class TodoService {
         TodoFolder folder = requireFolder(userId, folderId);
         Instant parsedDueAt = parseAt(dueAt, allDay, "dueAt");
         Instant parsedEndsAt = endsAt == null ? null : parseAt(endsAt, allDay, "endsAt");
+        if (allDay) {
+            AllDayRange range = normalizeAllDayRange(parsedDueAt, parsedEndsAt);
+            parsedDueAt = range.startsAt();
+            parsedEndsAt = range.endsAt();
+        }
         validateRange(parsedDueAt, parsedEndsAt);
         PersonalTodo todo = todos.saveAndFlush(new PersonalTodo(
                 UUID.randomUUID(), userId, title, note, parsedDueAt, parsedEndsAt, allDay,
@@ -57,8 +63,15 @@ public class TodoService {
         String normalizedColor = color == null ? null : TodoColorPalette.require(color);
         Instant resultingDueAt = parsedDueAt == null ? todo.getDueAt() : parsedDueAt;
         Instant resultingEndsAt = endsAtPresent ? parsedEndsAt : todo.getEndsAt();
+        if (targetAllDay) {
+            AllDayRange range = normalizeAllDayRange(resultingDueAt, resultingEndsAt);
+            resultingDueAt = range.startsAt();
+            resultingEndsAt = range.endsAt();
+        }
         validateRange(resultingDueAt, resultingEndsAt);
-        todo.update(title, note, notePresent, parsedDueAt, parsedEndsAt, endsAtPresent,
+        boolean normalizeAllDay = targetAllDay;
+        todo.update(title, note, notePresent, normalizeAllDay ? resultingDueAt : parsedDueAt,
+                normalizeAllDay ? resultingEndsAt : parsedEndsAt, endsAtPresent || (normalizeAllDay && resultingEndsAt != null),
                 allDay, completed, normalizedColor, important, folderId, folderPresent, displayOrder, Instant.now());
         return CalendarItemService.todo(todos.saveAndFlush(todo), folder);
     }
@@ -85,7 +98,7 @@ public class TodoService {
     private Instant parseAt(String value, boolean allDay, String fieldName) {
         try {
             if (allDay && value.matches("\\d{4}-\\d{2}-\\d{2}")) {
-                return LocalDate.parse(value).atStartOfDay(ZoneId.of("Asia/Seoul")).toInstant();
+                return LocalDate.parse(value).atStartOfDay(SEOUL).toInstant();
             }
             return Instant.parse(value);
         } catch (DateTimeParseException exception) {
@@ -100,4 +113,15 @@ public class TodoService {
                     "INVALID_TODO_RANGE", "endsAt must be after dueAt");
         }
     }
+
+    private AllDayRange normalizeAllDayRange(Instant startsAt, Instant endsAt) {
+        LocalDate startDate = startsAt.atZone(SEOUL).toLocalDate();
+        Instant normalizedStart = startDate.atStartOfDay(SEOUL).toInstant();
+        if (endsAt == null) return new AllDayRange(normalizedStart, null);
+        LocalDate endDate = endsAt.atZone(SEOUL).toLocalDate();
+        if (!endDate.isAfter(startDate)) endDate = startDate.plusDays(1);
+        return new AllDayRange(normalizedStart, endDate.atStartOfDay(SEOUL).toInstant());
+    }
+
+    private record AllDayRange(Instant startsAt, Instant endsAt) {}
 }

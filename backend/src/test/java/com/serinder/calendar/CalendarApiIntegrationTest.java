@@ -1,6 +1,7 @@
 package com.serinder.calendar;
 
 import static org.hamcrest.Matchers.containsInAnyOrder;
+import static org.hamcrest.Matchers.contains;
 import static org.hamcrest.Matchers.hasItem;
 import static org.hamcrest.Matchers.nullValue;
 import static org.springframework.http.MediaType.APPLICATION_JSON;
@@ -312,6 +313,57 @@ class CalendarApiIntegrationTest {
                 .andExpect(jsonPath("$[*].id").value(hasItem(todoId)))
                 .andExpect(jsonPath("$[?(@.id == '" + todoId + "')].endsAt")
                         .value(hasItem("2026-08-01T00:00:00Z")));
+    }
+
+    @Test
+    void calendarItemsUseDisplayOrderBeforeTimeWithinTheSameSeoulDate() throws Exception {
+        createTodo("Early order", "2026-07-20T00:00:00Z", false);
+        String earlyResponse = mvc.perform(post("/api/todos").with(user("a@example.com")).with(csrf())
+                        .contentType(APPLICATION_JSON)
+                        .content("{\"title\":\"Late order\",\"dueAt\":\"2026-07-20T05:00:00Z\",\"allDay\":false,\"displayOrder\":1}"))
+                .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString();
+        String lateId = new com.fasterxml.jackson.databind.ObjectMapper().readTree(earlyResponse).get("id").asText();
+
+        String earlyId = jdbc.queryForObject(
+                "select id from personal_todos where user_id = ? and title = 'Early order'", String.class, userA);
+        mvc.perform(patch("/api/todos/" + earlyId).with(user("a@example.com")).with(csrf())
+                        .contentType(APPLICATION_JSON).content("{\"displayOrder\":2}"))
+                .andExpect(status().isOk());
+
+        mvc.perform(get("/api/calendar-items").with(user("a@example.com"))
+                        .param("from", "2026-07-19T15:00:00Z")
+                        .param("to", "2026-07-20T15:00:00Z"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[*].title").value(contains("Lecture", "Late order", "Early order")))
+                .andExpect(jsonPath("$[1].id").value(lateId));
+    }
+
+    @Test
+    void allDayTodosNormalizeCreateAndTimedToAllDayRangesToSeoulBoundaries() throws Exception {
+        mvc.perform(post("/api/todos").with(user("a@example.com")).with(csrf())
+                        .contentType(APPLICATION_JSON)
+                        .content("""
+                                {"title":"All-day create","dueAt":"2026-07-20T03:00:00Z",
+                                 "endsAt":"2026-07-20T05:00:00Z","allDay":true}
+                                """))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.startsAt").value("2026-07-19T15:00:00Z"))
+                .andExpect(jsonPath("$.endsAt").value("2026-07-20T15:00:00Z"));
+
+        String timed = mvc.perform(post("/api/todos").with(user("a@example.com")).with(csrf())
+                        .contentType(APPLICATION_JSON)
+                        .content("""
+                                {"title":"Timed to all-day","dueAt":"2026-07-20T03:00:00Z",
+                                 "endsAt":"2026-07-20T05:00:00Z","allDay":false}
+                                """))
+                .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString();
+        String todoId = new com.fasterxml.jackson.databind.ObjectMapper().readTree(timed).get("id").asText();
+
+        mvc.perform(patch("/api/todos/" + todoId).with(user("a@example.com")).with(csrf())
+                        .contentType(APPLICATION_JSON).content("{\"allDay\":true}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.startsAt").value("2026-07-19T15:00:00Z"))
+                .andExpect(jsonPath("$.endsAt").value("2026-07-20T15:00:00Z"));
     }
 
     @Test

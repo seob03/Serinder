@@ -12,6 +12,8 @@ import com.serinder.todo.TodoRepository;
 import com.serinder.todo.TodoFolder;
 import com.serinder.todo.TodoFolderRepository;
 import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
@@ -22,6 +24,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 @Service
 public class CalendarItemService {
+    private static final ZoneId SEOUL = ZoneId.of("Asia/Seoul");
     private final EventRepository events;
     private final EventStateRepository states;
     private final TodoRepository todos;
@@ -61,11 +64,17 @@ public class CalendarItemService {
             CalendarItemResponse response = todo(todo, folder);
             if (includeCompleted || !response.completed()) result.add(response);
         }
-        result.sort(Comparator.comparing((CalendarItemResponse item) -> !item.allDay())
-                .thenComparing(CalendarItemResponse::startsAt)
+        result.sort(Comparator.comparing((CalendarItemResponse item) -> seoulDate(item.startsAt()))
                 .thenComparingInt(CalendarItemResponse::displayOrder)
-                .thenComparing(CalendarItemResponse::title, String.CASE_INSENSITIVE_ORDER));
+                .thenComparing((CalendarItemResponse item) -> !item.allDay())
+                .thenComparing(CalendarItemResponse::startsAt)
+                .thenComparing(CalendarItemResponse::type)
+                .thenComparing(CalendarItemResponse::id));
         return result;
+    }
+
+    private static LocalDate seoulDate(Instant instant) {
+        return instant.atZone(SEOUL).toLocalDate();
     }
 
     public static CalendarItemResponse event(ImportedEvent event, Course course, EventState state) {
