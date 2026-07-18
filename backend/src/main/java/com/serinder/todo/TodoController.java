@@ -7,6 +7,7 @@ import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Pattern;
+import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.Size;
 import java.util.Locale;
 import java.util.UUID;
@@ -36,14 +37,18 @@ class TodoController {
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
     CalendarItemResponse create(@Valid @RequestBody CreateRequest request, Authentication authentication) {
-        return service.create(userId(authentication), request.title(), request.note(), request.dueAt(), request.allDay());
+        return service.create(userId(authentication), request.title(), request.note(), request.dueAt(),
+                request.endsAt(), request.allDay(), request.color(), Boolean.TRUE.equals(request.important()),
+                request.folderId(), request.displayOrder() == null ? 0 : request.displayOrder());
     }
 
     @PatchMapping("/{todoId}")
     CalendarItemResponse update(
             @PathVariable UUID todoId, @Valid @RequestBody UpdateRequest request, Authentication authentication) {
         return service.update(userId(authentication), todoId, request.getTitle(), request.getNote(),
-                request.isNotePresent(), request.getDueAt(), request.getAllDay(), request.getCompleted());
+                request.isNotePresent(), request.getDueAt(), request.getEndsAt(), request.isEndsAtPresent(),
+                request.getAllDay(), request.getCompleted(), request.getColor(), request.getImportant(),
+                request.getFolderId(), request.isFolderIdPresent(), request.getDisplayOrder());
     }
 
     @DeleteMapping("/{todoId}")
@@ -61,15 +66,27 @@ class TodoController {
             @NotBlank @Size(max = 200) String title,
             @Size(max = 2000) String note,
             @NotBlank String dueAt,
-            @NotNull Boolean allDay) {}
+            String endsAt,
+            @NotNull Boolean allDay,
+            String color,
+            Boolean important,
+            UUID folderId,
+            @Min(0) Integer displayOrder) {}
 
     static final class UpdateRequest {
         private String title;
         private String note;
         private boolean notePresent;
         private String dueAt;
+        private String endsAt;
+        private boolean endsAtPresent;
         private Boolean allDay;
         private Boolean completed;
+        private String color;
+        private Boolean important;
+        private UUID folderId;
+        private boolean folderIdPresent;
+        private Integer displayOrder;
 
         @Size(min = 1, max = 200)
         @Pattern(regexp = ".*\\S.*")
@@ -84,9 +101,24 @@ class TodoController {
 
         public String getDueAt() { return dueAt; }
         public void setDueAt(String dueAt) { this.dueAt = dueAt; }
+        public String getEndsAt() { return endsAt; }
+        @JsonSetter("endsAt")
+        public void setEndsAt(String endsAt) { this.endsAt = endsAt; this.endsAtPresent = true; }
+        public boolean isEndsAtPresent() { return endsAtPresent; }
         public Boolean getAllDay() { return allDay; }
         public void setAllDay(Boolean allDay) { this.allDay = allDay; }
         public Boolean getCompleted() { return completed; }
         public void setCompleted(Boolean completed) { this.completed = completed; }
+        public String getColor() { return color; }
+        public void setColor(String color) { this.color = color; }
+        public Boolean getImportant() { return important; }
+        public void setImportant(Boolean important) { this.important = important; }
+        public UUID getFolderId() { return folderId; }
+        @JsonSetter("folderId")
+        public void setFolderId(UUID folderId) { this.folderId = folderId; this.folderIdPresent = true; }
+        public boolean isFolderIdPresent() { return folderIdPresent; }
+        @Min(0)
+        public Integer getDisplayOrder() { return displayOrder; }
+        public void setDisplayOrder(Integer displayOrder) { this.displayOrder = displayOrder; }
     }
 }

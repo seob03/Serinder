@@ -15,4 +15,8 @@ public record CalendarItemResponse(
         String note,
         String color,
         UUID courseId,
-        String courseName) {}
+        String courseName,
+        boolean important,
+        UUID folderId,
+        String folderName,
+        int displayOrder) {}

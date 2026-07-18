@@ -9,6 +9,8 @@ import com.serinder.event.EventStateRepository;
 import com.serinder.event.ImportedEvent;
 import com.serinder.todo.PersonalTodo;
 import com.serinder.todo.TodoRepository;
+import com.serinder.todo.TodoFolder;
+import com.serinder.todo.TodoFolderRepository;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -23,12 +25,19 @@ public class CalendarItemService {
     private final EventRepository events;
     private final EventStateRepository states;
     private final TodoRepository todos;
+    private final TodoFolderRepository folders;
     private final CourseRepository courses;
 
-    CalendarItemService(EventRepository events, EventStateRepository states, TodoRepository todos, CourseRepository courses) {
+    CalendarItemService(
+            EventRepository events,
+            EventStateRepository states,
+            TodoRepository todos,
+            TodoFolderRepository folders,
+            CourseRepository courses) {
         this.events = events;
         this.states = states;
         this.todos = todos;
+        this.folders = folders;
         this.courses = courses;
     }
 
@@ -46,12 +55,15 @@ public class CalendarItemService {
             CalendarItemResponse response = event(event, course, state);
             if (includeCompleted || !response.completed()) result.add(response);
         }
-        for (PersonalTodo todo : todos.findByUserIdAndDueAtGreaterThanEqualAndDueAtLessThan(userId, from, to)) {
-            CalendarItemResponse response = todo(todo);
+        for (PersonalTodo todo : todos.findOverlappingCalendarRangeByUserId(userId, from, to)) {
+            TodoFolder folder = todo.getFolderId() == null ? null
+                    : folders.findByIdAndUserId(todo.getFolderId(), userId).orElse(null);
+            CalendarItemResponse response = todo(todo, folder);
             if (includeCompleted || !response.completed()) result.add(response);
         }
         result.sort(Comparator.comparing((CalendarItemResponse item) -> !item.allDay())
                 .thenComparing(CalendarItemResponse::startsAt)
+                .thenComparingInt(CalendarItemResponse::displayOrder)
                 .thenComparing(CalendarItemResponse::title, String.CASE_INSENSITIVE_ORDER));
         return result;
     }
@@ -60,12 +72,14 @@ public class CalendarItemService {
         return new CalendarItemResponse(
                 "IMPORTED_EVENT", event.getId(), event.getSummary(), event.getStartsAt(), event.getEndsAt(),
                 event.isAllDay(), state != null && state.isCompleted(), state == null ? null : state.getCompletedAt(),
-                state == null ? null : state.getNote(), course.getColor(), course.getId(), course.getName());
+                state == null ? null : state.getNote(), course.getColor(), course.getId(), course.getName(),
+                false, null, null, 0);
     }
 
-    public static CalendarItemResponse todo(PersonalTodo todo) {
+    public static CalendarItemResponse todo(PersonalTodo todo, TodoFolder folder) {
         return new CalendarItemResponse(
-                "PERSONAL_TODO", todo.getId(), todo.getTitle(), todo.getDueAt(), null, todo.isAllDay(),
-                todo.isCompleted(), todo.getCompletedAt(), todo.getNote(), null, null, null);
+                "PERSONAL_TODO", todo.getId(), todo.getTitle(), todo.getDueAt(), todo.getEndsAt(), todo.isAllDay(),
+                todo.isCompleted(), todo.getCompletedAt(), todo.getNote(), todo.getColor(), null, null,
+                todo.isImportant(), todo.getFolderId(), folder == null ? null : folder.getName(), todo.getDisplayOrder());
     }
 }

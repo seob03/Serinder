@@ -2,6 +2,7 @@ package com.serinder.calendar;
 
 import static org.hamcrest.Matchers.containsInAnyOrder;
 import static org.hamcrest.Matchers.hasItem;
+import static org.hamcrest.Matchers.nullValue;
 import static org.springframework.http.MediaType.APPLICATION_JSON;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
@@ -284,6 +285,142 @@ class CalendarApiIntegrationTest {
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.fieldErrors.title").exists())
                 .andExpect(jsonPath("$.fieldErrors.dueAt").exists());
+    }
+
+    @Test
+    void todoRangeFieldsAppearInOverlappingCalendarQueries() throws Exception {
+        String response = mvc.perform(post("/api/todos").with(user("a@example.com")).with(csrf())
+                        .contentType(APPLICATION_JSON)
+                        .content("""
+                                {"title":"Summer project","dueAt":"2026-07-01T00:00:00Z",
+                                 "endsAt":"2026-08-01T00:00:00Z","allDay":false,
+                                 "color":"#7C3AED","important":true,"displayOrder":4}
+                                """))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.startsAt").value("2026-07-01T00:00:00Z"))
+                .andExpect(jsonPath("$.endsAt").value("2026-08-01T00:00:00Z"))
+                .andExpect(jsonPath("$.color").value("#7C3AED"))
+                .andExpect(jsonPath("$.important").value(true))
+                .andExpect(jsonPath("$.displayOrder").value(4))
+                .andReturn().getResponse().getContentAsString();
+        String todoId = new com.fasterxml.jackson.databind.ObjectMapper().readTree(response).get("id").asText();
+
+        mvc.perform(get("/api/calendar-items").with(user("a@example.com"))
+                        .param("from", "2026-07-14T00:00:00Z")
+                        .param("to", "2026-07-21T00:00:00Z"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[*].id").value(hasItem(todoId)))
+                .andExpect(jsonPath("$[?(@.id == '" + todoId + "')].endsAt")
+                        .value(hasItem("2026-08-01T00:00:00Z")));
+    }
+
+    @Test
+    void todoRejectsColorsOutsidePaletteAndInvalidRanges() throws Exception {
+        mvc.perform(post("/api/todos").with(user("a@example.com")).with(csrf())
+                        .contentType(APPLICATION_JSON)
+                        .content("""
+                                {"title":"Invalid color","dueAt":"2026-07-20T03:00:00Z",
+                                 "allDay":false,"color":"#123456"}
+                                """))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("VALIDATION_ERROR"));
+
+        mvc.perform(post("/api/todos").with(user("a@example.com")).with(csrf())
+                        .contentType(APPLICATION_JSON)
+                        .content("""
+                                {"title":"Invalid range","dueAt":"2026-07-20T03:00:00Z",
+                                 "endsAt":"2026-07-20T02:00:00Z","allDay":false}
+                                """))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("INVALID_TODO_RANGE"));
+    }
+
+    @Test
+    void foldersAreUserOwnedAndDeletingOneMovesTodosToUnfiled() throws Exception {
+        String folderResponse = mvc.perform(post("/api/todo-folders")
+                        .with(user("a@example.com")).with(csrf())
+                        .contentType(APPLICATION_JSON).content("{\"name\":\"School\"}"))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.name").value("School"))
+                .andExpect(jsonPath("$.collapsed").value(false))
+                .andReturn().getResponse().getContentAsString();
+        String folderId = new com.fasterxml.jackson.databind.ObjectMapper().readTree(folderResponse).get("id").asText();
+
+        String todoResponse = mvc.perform(post("/api/todos").with(user("a@example.com")).with(csrf())
+                        .contentType(APPLICATION_JSON)
+                        .content("""
+                                {"title":"Folder todo","dueAt":"2026-07-20T03:00:00Z","allDay":false,
+                                 "folderId":"%s","displayOrder":2}
+                                """.formatted(folderId)))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.folderId").value(folderId))
+                .andExpect(jsonPath("$.folderName").value("School"))
+                .andReturn().getResponse().getContentAsString();
+        String todoId = new com.fasterxml.jackson.databind.ObjectMapper().readTree(todoResponse).get("id").asText();
+
+        mvc.perform(patch("/api/todo-folders/" + folderId)
+                        .with(user("b@example.com")).with(csrf())
+                        .contentType(APPLICATION_JSON).content("{\"name\":\"Stolen\",\"collapsed\":true}"))
+                .andExpect(status().isNotFound());
+
+        mvc.perform(get("/api/todo-folders").with(user("b@example.com")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$").isEmpty());
+
+        mvc.perform(patch("/api/todo-folders/" + folderId)
+                        .with(user("a@example.com")).with(csrf())
+                        .contentType(APPLICATION_JSON).content("{\"name\":\"Classes\",\"collapsed\":true}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.name").value("Classes"))
+                .andExpect(jsonPath("$.collapsed").value(true));
+
+        mvc.perform(delete("/api/todo-folders/" + folderId)
+                        .with(user("a@example.com")).with(csrf()))
+                .andExpect(status().isNoContent());
+
+        mvc.perform(get("/api/calendar-items").with(user("a@example.com"))
+                        .param("from", "2026-07-01T00:00:00Z")
+                        .param("to", "2026-08-01T00:00:00Z"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[?(@.id == '" + todoId + "')].folderId").value(hasItem(nullValue())))
+                .andExpect(jsonPath("$[?(@.id == '" + todoId + "')].folderName").value(hasItem(nullValue())));
+    }
+
+    @Test
+    void todoUpdateCanMoveFoldersAndChangeImportantOrderRangeAndColor() throws Exception {
+        String ownFolder = mvc.perform(post("/api/todo-folders")
+                        .with(user("a@example.com")).with(csrf())
+                        .contentType(APPLICATION_JSON).content("{\"name\":\"Personal\"}"))
+                .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString();
+        String ownFolderId = new com.fasterxml.jackson.databind.ObjectMapper().readTree(ownFolder).get("id").asText();
+        String foreignFolder = mvc.perform(post("/api/todo-folders")
+                        .with(user("b@example.com")).with(csrf())
+                        .contentType(APPLICATION_JSON).content("{\"name\":\"Private\"}"))
+                .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString();
+        String foreignFolderId = new com.fasterxml.jackson.databind.ObjectMapper().readTree(foreignFolder).get("id").asText();
+
+        String response = mvc.perform(post("/api/todos").with(user("a@example.com")).with(csrf())
+                        .contentType(APPLICATION_JSON)
+                        .content("{\"title\":\"Move me\",\"dueAt\":\"2026-07-20T03:00:00Z\",\"allDay\":false}"))
+                .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString();
+        String todoId = new com.fasterxml.jackson.databind.ObjectMapper().readTree(response).get("id").asText();
+
+        mvc.perform(patch("/api/todos/" + todoId).with(user("a@example.com")).with(csrf())
+                        .contentType(APPLICATION_JSON)
+                        .content("""
+                                {"endsAt":"2026-07-20T05:00:00Z","folderId":"%s","color":"#DC2626",
+                                 "important":true,"displayOrder":7}
+                                """.formatted(ownFolderId)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.endsAt").value("2026-07-20T05:00:00Z"))
+                .andExpect(jsonPath("$.folderId").value(ownFolderId))
+                .andExpect(jsonPath("$.color").value("#DC2626"))
+                .andExpect(jsonPath("$.important").value(true))
+                .andExpect(jsonPath("$.displayOrder").value(7));
+
+        mvc.perform(patch("/api/todos/" + todoId).with(user("a@example.com")).with(csrf())
+                        .contentType(APPLICATION_JSON).content("{\"folderId\":\"" + foreignFolderId + "\"}"))
+                .andExpect(status().isNotFound());
     }
 
     @Test
