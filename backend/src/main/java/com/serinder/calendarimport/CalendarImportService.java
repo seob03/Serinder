@@ -24,14 +24,21 @@ public class CalendarImportService {
         if (file.getSize() > MAX_FILE_BYTES) {
             throw new ImportTooLargeException();
         }
-        String filename = safeFilename(file.getOriginalFilename());
+        return importCalendar(userId, safeFilename(file.getOriginalFilename()), () -> file.getInputStream());
+    }
+
+    public ImportResult importCalendar(UUID userId, String sourceName, InputStream input) {
+        return importCalendar(userId, safeFilename(sourceName), () -> input);
+    }
+
+    private ImportResult importCalendar(UUID userId, String filename, InputSupplier inputSupplier) {
         ImportHistory history;
         try {
             history = histories.start(userId, filename);
         } catch (RuntimeException exception) {
             throw new CalendarImportFailedException();
         }
-        try (InputStream input = file.getInputStream()) {
+        try (InputStream input = inputSupplier.open()) {
             ImportResult result = transactions.importSnapshot(userId, history.getId(), input);
             histories.succeed(userId, history.getId(), result);
             return result;
@@ -65,5 +72,10 @@ public class CalendarImportService {
             return "IMPORT_IN_PROGRESS";
         }
         return "IMPORT_FAILED";
+    }
+
+    @FunctionalInterface
+    private interface InputSupplier {
+        InputStream open() throws IOException;
     }
 }

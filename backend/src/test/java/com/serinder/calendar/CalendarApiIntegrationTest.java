@@ -1,6 +1,9 @@
 package com.serinder.calendar;
 
 import static org.hamcrest.Matchers.containsInAnyOrder;
+import static org.hamcrest.Matchers.contains;
+import static org.hamcrest.Matchers.hasItem;
+import static org.hamcrest.Matchers.nullValue;
 import static org.springframework.http.MediaType.APPLICATION_JSON;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
@@ -15,6 +18,7 @@ import com.serinder.course.Course;
 import com.serinder.course.CourseRepository;
 import com.serinder.event.EventRepository;
 import com.serinder.event.ImportedEvent;
+import com.serinder.todo.PersonalTodo;
 import com.serinder.todo.TodoRepository;
 import java.time.Instant;
 import java.time.OffsetDateTime;
@@ -130,7 +134,35 @@ class CalendarApiIntegrationTest {
                         .param("from", "2026-07-01T00:00:00Z")
                         .param("to", "2026-08-01T00:00:00Z"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$[*].title").value(containsInAnyOrder("Lecture", "Overlapping")));
+                .andExpect(jsonPath("$[*].title").value(containsInAnyOrder("Lecture", "Old point", "Overlapping")));
+    }
+
+    @Test
+    void calendarItemsIncludeEventsOverlappingTheRequestedRange() throws Exception {
+        ImportedEvent spanningEvent = events.saveAndFlush(new ImportedEvent(
+                UUID.randomUUID(), userA, courseA.getId(), "spanning-event", "Spanning event", null,
+                Instant.parse("2026-07-01T00:00:00Z"), Instant.parse("2026-08-01T00:00:00Z"), false, null,
+                ImportedEvent.SourceStatus.ACTIVE, null, Instant.now()));
+
+        mvc.perform(get("/api/calendar-items").with(user("a@example.com"))
+                        .param("from", "2026-07-14T00:00:00Z")
+                        .param("to", "2026-07-21T00:00:00Z"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[*].id").value(hasItem(spanningEvent.getId().toString())));
+    }
+
+    @Test
+    void calendarItemsIncludeOpenEndedEventsThatOverlapTheRequestedRange() throws Exception {
+        ImportedEvent openEndedEvent = events.saveAndFlush(new ImportedEvent(
+                UUID.randomUUID(), userA, courseA.getId(), "open-ended-event", "Open-ended event", null,
+                Instant.parse("2026-07-01T00:00:00Z"), null, false, null,
+                ImportedEvent.SourceStatus.ACTIVE, null, Instant.now()));
+
+        mvc.perform(get("/api/calendar-items").with(user("a@example.com"))
+                        .param("from", "2026-07-14T00:00:00Z")
+                        .param("to", "2026-07-21T00:00:00Z"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[*].id").value(hasItem(openEndedEvent.getId().toString())));
     }
 
     @Test
@@ -170,6 +202,29 @@ class CalendarApiIntegrationTest {
         mvc.perform(get("/api/events/" + eventA.getId()).with(user("a@example.com")))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.title").value("Lecture"));
+    }
+
+    @Test
+    void eventImportanceIsPatchedAndPreservedInCalendarResponses() throws Exception {
+        mvc.perform(patch("/api/events/" + eventA.getId() + "/state")
+                        .with(user("a@example.com")).with(csrf())
+                        .contentType(APPLICATION_JSON)
+                        .content("{\"important\":true}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.important").value(true));
+
+        mvc.perform(patch("/api/events/" + eventA.getId() + "/state")
+                        .with(user("a@example.com")).with(csrf())
+                        .contentType(APPLICATION_JSON)
+                        .content("{\"completed\":true}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.important").value(true));
+
+        mvc.perform(get("/api/calendar-items").with(user("a@example.com"))
+                        .param("from", "2026-07-19T15:00:00Z")
+                        .param("to", "2026-07-20T15:00:00Z"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[?(@.id == '" + eventA.getId() + "')].important").value(hasItem(true)));
     }
 
     @Test
@@ -255,6 +310,290 @@ class CalendarApiIntegrationTest {
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.fieldErrors.title").exists())
                 .andExpect(jsonPath("$.fieldErrors.dueAt").exists());
+    }
+
+    @Test
+    void todoRangeFieldsAppearInOverlappingCalendarQueries() throws Exception {
+        String response = mvc.perform(post("/api/todos").with(user("a@example.com")).with(csrf())
+                        .contentType(APPLICATION_JSON)
+                        .content("""
+                                {"title":"Summer project","dueAt":"2026-07-01T00:00:00Z",
+                                 "endsAt":"2026-08-01T00:00:00Z","allDay":false,
+                                 "color":"#7C3AED","important":true,"displayOrder":4}
+                                """))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.startsAt").value("2026-07-01T00:00:00Z"))
+                .andExpect(jsonPath("$.endsAt").value("2026-08-01T00:00:00Z"))
+                .andExpect(jsonPath("$.color").value("#7C3AED"))
+                .andExpect(jsonPath("$.important").value(true))
+                .andExpect(jsonPath("$.displayOrder").value(0))
+                .andReturn().getResponse().getContentAsString();
+        String todoId = new com.fasterxml.jackson.databind.ObjectMapper().readTree(response).get("id").asText();
+
+        mvc.perform(get("/api/calendar-items").with(user("a@example.com"))
+                        .param("from", "2026-07-14T00:00:00Z")
+                        .param("to", "2026-07-21T00:00:00Z"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[*].id").value(hasItem(todoId)))
+                .andExpect(jsonPath("$[?(@.id == '" + todoId + "')].endsAt")
+                        .value(hasItem("2026-08-01T00:00:00Z")));
+    }
+
+    @Test
+    void calendarItemsUseDisplayOrderBeforeTimeWithinTheSameSeoulDate() throws Exception {
+        createTodo("Early order", "2026-07-20T00:00:00Z", false);
+        String earlyResponse = mvc.perform(post("/api/todos").with(user("a@example.com")).with(csrf())
+                        .contentType(APPLICATION_JSON)
+                        .content("{\"title\":\"Late order\",\"dueAt\":\"2026-07-20T05:00:00Z\",\"allDay\":false,\"displayOrder\":1}"))
+                .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString();
+        String lateId = new com.fasterxml.jackson.databind.ObjectMapper().readTree(earlyResponse).get("id").asText();
+
+        String earlyId = jdbc.queryForObject(
+                "select id from personal_todos where user_id = ? and title = 'Early order'", String.class, userA);
+        mvc.perform(post("/api/calendar-items/reorder").with(user("a@example.com")).with(csrf())
+                        .contentType(APPLICATION_JSON).content("""
+                                {"date":"2026-07-20","items":[
+                                  {"type":"IMPORTED_EVENT","id":"%s","displayOrder":0},
+                                  {"type":"PERSONAL_TODO","id":"%s","displayOrder":1},
+                                  {"type":"PERSONAL_TODO","id":"%s","displayOrder":2}
+                                ]}
+                                """.formatted(eventA.getId(), lateId, earlyId)))
+                .andExpect(status().isNoContent());
+
+        mvc.perform(get("/api/calendar-items").with(user("a@example.com"))
+                        .param("from", "2026-07-19T15:00:00Z")
+                        .param("to", "2026-07-20T15:00:00Z"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[*].title").value(contains("Lecture", "Late order", "Early order")))
+                .andExpect(jsonPath("$[1].id").value(lateId));
+    }
+
+    @Test
+    void reorderPersistsIndependentDateOrdersForImportedEventsAndTodos() throws Exception {
+        ImportedEvent spanning = events.saveAndFlush(new ImportedEvent(
+                UUID.randomUUID(), userA, courseA.getId(), "reorder-event", "Spanning event", null,
+                Instant.parse("2026-07-20T01:00:00Z"), Instant.parse("2026-07-22T01:00:00Z"), false, null,
+                ImportedEvent.SourceStatus.ACTIVE, null, Instant.now()));
+        PersonalTodo todo = todos.saveAndFlush(new PersonalTodo(
+                UUID.randomUUID(), userA, "Spanning todo", null,
+                Instant.parse("2026-07-20T02:00:00Z"), Instant.parse("2026-07-22T02:00:00Z"), false,
+                false, null, "#2563EB", false, null, 7, Instant.now()));
+
+        mvc.perform(post("/api/calendar-items/reorder").with(user("a@example.com")).with(csrf())
+                        .contentType(APPLICATION_JSON)
+                        .content("""
+                                {"date":"2026-07-20","items":[
+                                  {"type":"IMPORTED_EVENT","id":"%s","displayOrder":0},
+                                  {"type":"PERSONAL_TODO","id":"%s","displayOrder":1}
+                                ]}
+                                """.formatted(spanning.getId(), todo.getId())))
+                .andExpect(status().isNoContent());
+        mvc.perform(post("/api/calendar-items/reorder").with(user("a@example.com")).with(csrf())
+                        .contentType(APPLICATION_JSON)
+                        .content("""
+                                {"date":"2026-07-21","items":[
+                                  {"type":"IMPORTED_EVENT","id":"%s","displayOrder":1},
+                                  {"type":"PERSONAL_TODO","id":"%s","displayOrder":0}
+                                ]}
+                                """.formatted(spanning.getId(), todo.getId())))
+                .andExpect(status().isNoContent());
+
+        mvc.perform(get("/api/calendar-items").with(user("a@example.com"))
+                        .param("from", "2026-07-19T15:00:00Z")
+                        .param("to", "2026-07-22T15:00:00Z"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[?(@.id == '" + spanning.getId()
+                        + "')].displayOrderByDate['2026-07-20']").value(hasItem(0)))
+                .andExpect(jsonPath("$[?(@.id == '" + spanning.getId()
+                        + "')].displayOrderByDate['2026-07-21']").value(hasItem(1)))
+                .andExpect(jsonPath("$[?(@.id == '" + todo.getId()
+                        + "')].displayOrderByDate['2026-07-20']").value(hasItem(1)))
+                .andExpect(jsonPath("$[?(@.id == '" + todo.getId()
+                        + "')].displayOrderByDate['2026-07-21']").value(hasItem(0)))
+                .andExpect(jsonPath("$[?(@.id == '" + todo.getId()
+                        + "')].displayOrderByDate['2026-07-22']").value(hasItem(7)))
+                .andExpect(jsonPath("$[?(@.id == '" + todo.getId() + "')].displayOrder").value(hasItem(1)));
+    }
+
+    @Test
+    void reorderRejectsForeignItemsWithoutPartiallyUpdatingOwnedItems() throws Exception {
+        mvc.perform(post("/api/calendar-items/reorder").with(user("a@example.com")).with(csrf())
+                        .contentType(APPLICATION_JSON)
+                        .content("""
+                                {"date":"2026-07-20","items":[
+                                  {"type":"IMPORTED_EVENT","id":"%s","displayOrder":4}
+                                ]}
+                                """.formatted(eventA.getId())))
+                .andExpect(status().isNoContent());
+
+        mvc.perform(post("/api/calendar-items/reorder").with(user("a@example.com")).with(csrf())
+                        .contentType(APPLICATION_JSON)
+                        .content("""
+                                {"date":"2026-07-20","items":[
+                                  {"type":"IMPORTED_EVENT","id":"%s","displayOrder":9},
+                                  {"type":"IMPORTED_EVENT","id":"%s","displayOrder":0}
+                                ]}
+                                """.formatted(eventA.getId(), eventB.getId())))
+                .andExpect(status().isNotFound());
+
+        Integer persistedOrder = jdbc.queryForObject("""
+                select display_order from calendar_item_order_overrides
+                where user_id = ? and calendar_date = date '2026-07-20'
+                  and item_type = 'IMPORTED_EVENT' and item_id = ?
+                """, Integer.class, userA, eventA.getId());
+        org.assertj.core.api.Assertions.assertThat(persistedOrder).isEqualTo(4);
+    }
+
+    @Test
+    void todoLibraryReturnsAllOwnedTodosWithoutCalendarRangeLimits() throws Exception {
+        PersonalTodo outsideCalendarRange = todos.saveAndFlush(new PersonalTodo(
+                UUID.randomUUID(), userA, "Someday", null, Instant.parse("2035-01-01T00:00:00Z"),
+                false, false, null, Instant.now()));
+        todos.saveAndFlush(new PersonalTodo(
+                UUID.randomUUID(), userB, "Private someday", null, Instant.parse("2035-01-01T00:00:00Z"),
+                false, false, null, Instant.now()));
+
+        mvc.perform(get("/api/todos/library").with(user("a@example.com")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[*].id").value(hasItem(outsideCalendarRange.getId().toString())))
+                .andExpect(jsonPath("$[*].title").value(org.hamcrest.Matchers.not(hasItem("Private someday"))));
+    }
+
+    @Test
+    void allDayTodosNormalizeCreateAndTimedToAllDayRangesToSeoulBoundaries() throws Exception {
+        mvc.perform(post("/api/todos").with(user("a@example.com")).with(csrf())
+                        .contentType(APPLICATION_JSON)
+                        .content("""
+                                {"title":"All-day create","dueAt":"2026-07-20T03:00:00Z",
+                                 "endsAt":"2026-07-20T05:00:00Z","allDay":true}
+                                """))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.startsAt").value("2026-07-19T15:00:00Z"))
+                .andExpect(jsonPath("$.endsAt").value("2026-07-20T15:00:00Z"));
+
+        String timed = mvc.perform(post("/api/todos").with(user("a@example.com")).with(csrf())
+                        .contentType(APPLICATION_JSON)
+                        .content("""
+                                {"title":"Timed to all-day","dueAt":"2026-07-20T03:00:00Z",
+                                 "endsAt":"2026-07-20T05:00:00Z","allDay":false}
+                                """))
+                .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString();
+        String todoId = new com.fasterxml.jackson.databind.ObjectMapper().readTree(timed).get("id").asText();
+
+        mvc.perform(patch("/api/todos/" + todoId).with(user("a@example.com")).with(csrf())
+                        .contentType(APPLICATION_JSON).content("{\"allDay\":true}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.startsAt").value("2026-07-19T15:00:00Z"))
+                .andExpect(jsonPath("$.endsAt").value("2026-07-20T15:00:00Z"));
+    }
+
+    @Test
+    void todoRejectsColorsOutsidePaletteAndInvalidRanges() throws Exception {
+        mvc.perform(post("/api/todos").with(user("a@example.com")).with(csrf())
+                        .contentType(APPLICATION_JSON)
+                        .content("""
+                                {"title":"Invalid color","dueAt":"2026-07-20T03:00:00Z",
+                                 "allDay":false,"color":"#123456"}
+                                """))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("VALIDATION_ERROR"));
+
+        mvc.perform(post("/api/todos").with(user("a@example.com")).with(csrf())
+                        .contentType(APPLICATION_JSON)
+                        .content("""
+                                {"title":"Invalid range","dueAt":"2026-07-20T03:00:00Z",
+                                 "endsAt":"2026-07-20T02:00:00Z","allDay":false}
+                                """))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("INVALID_TODO_RANGE"));
+    }
+
+    @Test
+    void foldersAreUserOwnedAndDeletingOneMovesTodosToUnfiled() throws Exception {
+        String folderResponse = mvc.perform(post("/api/todo-folders")
+                        .with(user("a@example.com")).with(csrf())
+                        .contentType(APPLICATION_JSON).content("{\"name\":\"School\"}"))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.name").value("School"))
+                .andExpect(jsonPath("$.collapsed").value(false))
+                .andReturn().getResponse().getContentAsString();
+        String folderId = new com.fasterxml.jackson.databind.ObjectMapper().readTree(folderResponse).get("id").asText();
+
+        String todoResponse = mvc.perform(post("/api/todos").with(user("a@example.com")).with(csrf())
+                        .contentType(APPLICATION_JSON)
+                        .content("""
+                                {"title":"Folder todo","dueAt":"2026-07-20T03:00:00Z","allDay":false,
+                                 "folderId":"%s","displayOrder":2}
+                                """.formatted(folderId)))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.folderId").value(folderId))
+                .andExpect(jsonPath("$.folderName").value("School"))
+                .andReturn().getResponse().getContentAsString();
+        String todoId = new com.fasterxml.jackson.databind.ObjectMapper().readTree(todoResponse).get("id").asText();
+
+        mvc.perform(patch("/api/todo-folders/" + folderId)
+                        .with(user("b@example.com")).with(csrf())
+                        .contentType(APPLICATION_JSON).content("{\"name\":\"Stolen\",\"collapsed\":true}"))
+                .andExpect(status().isNotFound());
+
+        mvc.perform(get("/api/todo-folders").with(user("b@example.com")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$").isEmpty());
+
+        mvc.perform(patch("/api/todo-folders/" + folderId)
+                        .with(user("a@example.com")).with(csrf())
+                        .contentType(APPLICATION_JSON).content("{\"name\":\"Classes\",\"collapsed\":true}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.name").value("Classes"))
+                .andExpect(jsonPath("$.collapsed").value(true));
+
+        mvc.perform(delete("/api/todo-folders/" + folderId)
+                        .with(user("a@example.com")).with(csrf()))
+                .andExpect(status().isNoContent());
+
+        mvc.perform(get("/api/calendar-items").with(user("a@example.com"))
+                        .param("from", "2026-07-01T00:00:00Z")
+                        .param("to", "2026-08-01T00:00:00Z"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[?(@.id == '" + todoId + "')].folderId").value(hasItem(nullValue())))
+                .andExpect(jsonPath("$[?(@.id == '" + todoId + "')].folderName").value(hasItem(nullValue())));
+    }
+
+    @Test
+    void todoUpdateCanMoveFoldersAndChangeImportantOrderRangeAndColor() throws Exception {
+        String ownFolder = mvc.perform(post("/api/todo-folders")
+                        .with(user("a@example.com")).with(csrf())
+                        .contentType(APPLICATION_JSON).content("{\"name\":\"Personal\"}"))
+                .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString();
+        String ownFolderId = new com.fasterxml.jackson.databind.ObjectMapper().readTree(ownFolder).get("id").asText();
+        String foreignFolder = mvc.perform(post("/api/todo-folders")
+                        .with(user("b@example.com")).with(csrf())
+                        .contentType(APPLICATION_JSON).content("{\"name\":\"Private\"}"))
+                .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString();
+        String foreignFolderId = new com.fasterxml.jackson.databind.ObjectMapper().readTree(foreignFolder).get("id").asText();
+
+        String response = mvc.perform(post("/api/todos").with(user("a@example.com")).with(csrf())
+                        .contentType(APPLICATION_JSON)
+                        .content("{\"title\":\"Move me\",\"dueAt\":\"2026-07-20T03:00:00Z\",\"allDay\":false}"))
+                .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString();
+        String todoId = new com.fasterxml.jackson.databind.ObjectMapper().readTree(response).get("id").asText();
+
+        mvc.perform(patch("/api/todos/" + todoId).with(user("a@example.com")).with(csrf())
+                        .contentType(APPLICATION_JSON)
+                        .content("""
+                                {"endsAt":"2026-07-20T05:00:00Z","folderId":"%s","color":"#DC2626",
+                                 "important":true,"displayOrder":7}
+                                """.formatted(ownFolderId)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.endsAt").value("2026-07-20T05:00:00Z"))
+                .andExpect(jsonPath("$.folderId").value(ownFolderId))
+                .andExpect(jsonPath("$.color").value("#DC2626"))
+                .andExpect(jsonPath("$.important").value(true))
+                .andExpect(jsonPath("$.displayOrder").value(0));
+
+        mvc.perform(patch("/api/todos/" + todoId).with(user("a@example.com")).with(csrf())
+                        .contentType(APPLICATION_JSON).content("{\"folderId\":\"" + foreignFolderId + "\"}"))
+                .andExpect(status().isNotFound());
     }
 
     @Test

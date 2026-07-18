@@ -21,3 +21,9 @@ spring:
       ddl-auto: validate
   flyway:
     enabled: true
+
+serinder:
+  calendar-subscription:
+    # Local-development fallback only. Set a unique 32-byte Base64 key in production.
+    encryption-key-base64: ${CALENDAR_SUBSCRIPTION_ENCRYPTION_KEY:ZGV2LW9ubHktY2hhbmdlLW1lLTMyLWJ5dGUta2V5ISE=}
+    refresh-interval-ms: ${CALENDAR_SUBSCRIPTION_REFRESH_INTERVAL_MS:3600000}

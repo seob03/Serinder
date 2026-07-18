@@ -34,13 +34,28 @@ export interface CalendarItem {
   color: string;
   courseId: string | null;
   courseName: string | null;
+  important: boolean;
+  folderId: string | null;
+  folderName: string | null;
+  displayOrder: number;
+  displayOrderByDate: Record<string, number>;
 }
 
 export interface TodoInput {
   title: string;
   note: string | null;
   dueAt: string;
+  endsAt: string | null;
   allDay: boolean;
+  color: string;
+  important: boolean;
+  folderId: string | null;
+}
+
+export interface TodoFolder {
+  id: string;
+  name: string;
+  collapsed: boolean;
 }
 
 export function uploadCalendar(file: File): Promise<ImportResult> {
@@ -62,7 +77,11 @@ export function updateCourseColor(id: string, color: string) {
   return apiRequest<Course>(`/api/courses/${id}`, { method: 'PATCH', body: JSON.stringify({ color }) });
 }
 
-export function updateImportedEvent(id: string, patch: { completed?: boolean; note?: string | null }) {
+export function updateImportedEvent(id: string, patch: {
+  completed?: boolean;
+  note?: string | null;
+  important?: boolean;
+}) {
   return apiRequest<CalendarItem>(`/api/events/${id}/state`, { method: 'PATCH', body: JSON.stringify(patch) });
 }
 
@@ -76,4 +95,64 @@ export function updateTodo(id: string, patch: Partial<TodoInput> & { completed?:
 
 export function deleteTodo(id: string) {
   return apiRequest<void>(`/api/todos/${id}`, { method: 'DELETE' });
+}
+
+export function getTodoFolders() {
+  return apiRequest<TodoFolder[]>('/api/todo-folders');
+}
+
+export function getTodoLibrary() {
+  return apiRequest<CalendarItem[]>('/api/todos/library');
+}
+
+export function reorderCalendarItems(date: string, items: Array<{
+  type: CalendarItem['type']; id: string; displayOrder: number;
+}>) {
+  return apiRequest<void>('/api/calendar-items/reorder', {
+    method: 'POST', body: JSON.stringify({ date, items }),
+  });
+}
+
+export interface CalendarSubscription {
+  configured: boolean;
+  maskedUrl?: string;
+  active?: boolean;
+  lastRefreshedAt?: string;
+  lastError?: string;
+  lastErrorAt?: string;
+  created?: number;
+  updated?: number;
+  archived?: number;
+  restored?: number;
+  skipped?: number;
+}
+
+export function getCalendarSubscription() {
+  return apiRequest<CalendarSubscription>('/api/calendar-subscriptions');
+}
+
+export function saveCalendarSubscription(url: string) {
+  return apiRequest<CalendarSubscription>('/api/calendar-subscriptions', {
+    method: 'PUT', body: JSON.stringify({ url }),
+  });
+}
+
+export function refreshCalendarSubscription() {
+  return apiRequest<CalendarSubscription>('/api/calendar-subscriptions/refresh', { method: 'POST' });
+}
+
+export function deleteCalendarSubscription() {
+  return apiRequest<void>('/api/calendar-subscriptions', { method: 'DELETE' });
+}
+
+export function createTodoFolder(name: string) {
+  return apiRequest<TodoFolder>('/api/todo-folders', { method: 'POST', body: JSON.stringify({ name }) });
+}
+
+export function updateTodoFolder(id: string, patch: { name?: string; collapsed?: boolean }) {
+  return apiRequest<TodoFolder>(`/api/todo-folders/${id}`, { method: 'PATCH', body: JSON.stringify(patch) });
+}
+
+export function deleteTodoFolder(id: string) {
+  return apiRequest<void>(`/api/todo-folders/${id}`, { method: 'DELETE' });
 }
