@@ -1,6 +1,9 @@
-import { useState } from 'react';
+import { Fragment, useState, type DragEvent } from 'react';
 import type { CalendarItem } from '../api/calendar';
-import { CALENDAR_DRAG_TYPE, calendarItemKey, formatItemTimeRange, sortItemsForDate } from '../todos/todoScheduling';
+import {
+  CALENDAR_DRAG_TYPE, calendarItemKey, formatItemTimeRange, sortItemsForDate,
+  type DropPlacement,
+} from '../todos/todoScheduling';
 
 interface TodayPanelProps {
   date: string;
@@ -10,13 +13,29 @@ interface TodayPanelProps {
   onSelect(item: CalendarItem): void;
   onCreate(): void;
   onDropItem?(itemKey: string): void;
-  onReorder?(draggedKey: string, targetKey: string): void;
+  onReorder?(draggedKey: string, targetKey: string, placement: DropPlacement): void;
 }
 
 export function TodayPanel(props: TodayPanelProps) {
-  const [announcement, setAnnouncement] = useState('');
+  const [draggedKey, setDraggedKey] = useState<string | null>(null);
+  const [activeSlot, setActiveSlot] = useState<string | null>(null);
   const [, month, day] = props.date.split('-').map(Number);
   const completed = props.items.filter((item) => item.completed).length;
+  const ordered = sortItemsForDate(props.items, props.date);
+
+  function finishDrag() {
+    setDraggedKey(null);
+    setActiveSlot(null);
+  }
+
+  function dropSlot(event: DragEvent, targetKey: string, placement: DropPlacement) {
+    event.preventDefault();
+    event.stopPropagation();
+    const source = event.dataTransfer.getData(CALENDAR_DRAG_TYPE) || draggedKey;
+    if (source && source !== targetKey) props.onReorder?.(source, targetKey, placement);
+    finishDrag();
+  }
+
   return <aside className="today-panel" aria-label="선택 날짜 패널">
     <header><div><p className="eyebrow">SELECTED DAY</p><h2>{month}월 {day}일 일정</h2></div>
       <button type="button" onClick={props.onCreate}>새 할 일</button></header>
@@ -28,34 +47,64 @@ export function TodayPanel(props: TodayPanelProps) {
       onDrop={(event) => {
         event.preventDefault();
         props.onDropItem?.(event.dataTransfer.getData(CALENDAR_DRAG_TYPE));
+        finishDrag();
       }}>
-    {props.items.length === 0 ? <p className="empty-day">이 날짜에는 일정이 없습니다.</p> : <ul className="today-list">
-      {sortItemsForDate(props.items, props.date)
-        .map((item, index, ordered) => <li key={`${item.type}-${item.id}`} draggable aria-label={`${item.title} 순서 이동`}
-        style={{ '--item-color': item.color } as React.CSSProperties}
-        onDragStart={(event) => {
-          event.dataTransfer.effectAllowed = 'move';
-          event.dataTransfer.setData(CALENDAR_DRAG_TYPE, calendarItemKey(item));
-        }}
-        onDragOver={(event) => event.preventDefault()}
-        onDrop={(event) => {
-          event.preventDefault();
-          event.stopPropagation();
-          props.onReorder?.(event.dataTransfer.getData(CALENDAR_DRAG_TYPE), calendarItemKey(item));
-        }}>
-        <input type="checkbox" checked={item.completed} aria-label={`${item.title} 완료`}
-          onChange={() => props.onToggle(item)} />
-        <button type="button" onClick={() => props.onSelect(item)}>
-          <span>{item.important && <span aria-label="중요">★ </span>}{item.title} · {item.type === 'PERSONAL_TODO' ? '할 일' : item.courseName}</span>
-          <small>{formatItemTimeRange(item)}</small>
-        </button>
-        {index > 0 && <button type="button" aria-label={`${item.title} 위로 이동`}
-          onClick={() => { props.onReorder?.(calendarItemKey(item), calendarItemKey(ordered[index - 1])); setAnnouncement(`${item.title} 일정을 위로 이동했습니다.`); }}>↑</button>}
-        {index < ordered.length - 1 && <button type="button" aria-label={`${item.title} 아래로 이동`}
-          onClick={() => { props.onReorder?.(calendarItemKey(item), calendarItemKey(ordered[index + 1])); setAnnouncement(`${item.title} 일정을 아래로 이동했습니다.`); }}>↓</button>}
-      </li>)}
-    </ul>}
-    <p className="visually-hidden" role="status" aria-live="polite">{announcement}</p>
+      {ordered.length === 0 ? <p className="empty-day">이 날짜에는 일정이 없습니다.</p> : <ul className="today-list">
+        {ordered.map((item) => {
+          const itemKey = calendarItemKey(item);
+          return <Fragment key={itemKey}>
+            <DropSlot targetKey={itemKey} placement="before" label={`${item.title} 일정 앞에 놓기`}
+              draggedKey={draggedKey} activeSlot={activeSlot} onActivate={setActiveSlot} onDrop={dropSlot} />
+            <li className="today-item" data-dragging={draggedKey === itemKey}
+              style={{ '--item-color': item.color } as React.CSSProperties}>
+              <input type="checkbox" checked={item.completed} aria-label={`${item.title} 완료`}
+                onChange={() => props.onToggle(item)} />
+              <button className="today-item-content" type="button" onClick={() => props.onSelect(item)}>
+                <span>{item.important && <span aria-label="중요">★ </span>}{item.title} · {item.type === 'PERSONAL_TODO' ? '할 일' : item.courseName}</span>
+                <small>{formatItemTimeRange(item)}</small>
+              </button>
+              <button className="drag-grip" type="button" draggable aria-label={`${item.title} 일정 이동`}
+                onDragStart={(event) => {
+                  event.dataTransfer.effectAllowed = 'move';
+                  event.dataTransfer.setData(CALENDAR_DRAG_TYPE, itemKey);
+                  setDraggedKey(itemKey);
+                }}
+                onDragEnd={finishDrag}>
+                <span aria-hidden="true">⠿</span>
+              </button>
+            </li>
+          </Fragment>;
+        })}
+        <DropSlot targetKey={calendarItemKey(ordered[ordered.length - 1])} placement="after"
+          label={`${ordered[ordered.length - 1].title} 일정 뒤에 놓기`}
+          draggedKey={draggedKey} activeSlot={activeSlot} onActivate={setActiveSlot} onDrop={dropSlot} />
+      </ul>}
     </div>
   </aside>;
+}
+
+interface DropSlotProps {
+  targetKey: string;
+  placement: DropPlacement;
+  label: string;
+  draggedKey: string | null;
+  activeSlot: string | null;
+  onActivate(slotKey: string): void;
+  onDrop(event: DragEvent, targetKey: string, placement: DropPlacement): void;
+}
+
+function DropSlot({ targetKey, placement, label, draggedKey, activeSlot, onActivate, onDrop }: DropSlotProps) {
+  const slotKey = `${placement}:${targetKey}`;
+  const active = activeSlot === slotKey;
+  return <li className="today-drop-slot" data-visible={Boolean(draggedKey)} data-active={active}
+    aria-label={label}
+    onDragEnter={(event) => {
+      event.preventDefault();
+      const source = draggedKey || event.dataTransfer.getData(CALENDAR_DRAG_TYPE);
+      if (source && source !== targetKey) onActivate(slotKey);
+    }}
+    onDragOver={(event) => { event.preventDefault(); event.dataTransfer.dropEffect = 'move'; }}
+    onDrop={(event) => onDrop(event, targetKey, placement)}>
+    {active && <span>여기에 놓기</span>}
+  </li>;
 }

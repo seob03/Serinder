@@ -29,16 +29,34 @@ it('accepts a sidebar todo on month and week date surfaces', () => {
   expect(onDropItem).toHaveBeenCalledWith('PERSONAL_TODO:todo-1', '2026-07-18');
 });
 
-it('reorders native draggable items in the selected-day list', () => {
+it('starts ordering only from the grip and never renders arrow controls', () => {
   const onReorder = vi.fn();
   const dataTransfer = {
-    setData: vi.fn(), getData: vi.fn().mockReturnValue('PERSONAL_TODO:first'), effectAllowed: '', dropEffect: '',
+    setData: vi.fn(), getData: vi.fn(), effectAllowed: '', dropEffect: '',
   };
   render(<TodayPanel date="2026-07-14" items={[item('first', '첫 번째'), item('second', '두 번째')]}
     error="" onToggle={vi.fn()} onSelect={vi.fn()} onCreate={vi.fn()} onReorder={onReorder} />);
-  fireEvent.dragStart(screen.getByLabelText('첫 번째 순서 이동'), { dataTransfer });
-  fireEvent.drop(screen.getByLabelText('두 번째 순서 이동'), { dataTransfer });
-  expect(onReorder).toHaveBeenCalledWith('PERSONAL_TODO:first', 'PERSONAL_TODO:second');
+
+  expect(screen.queryByRole('button', { name: /위로 이동|아래로 이동/ })).not.toBeInTheDocument();
+  fireEvent.dragStart(screen.getByLabelText('첫 번째 일정 이동'), { dataTransfer });
+  expect(dataTransfer.setData).toHaveBeenCalledWith('application/x-serinder-item', 'PERSONAL_TODO:first');
+});
+
+it('shows and drops into the exact insertion slot', () => {
+  const onReorder = vi.fn();
+  const dataTransfer = {
+    setData: vi.fn(), getData: vi.fn().mockReturnValue('PERSONAL_TODO:first'),
+    effectAllowed: '', dropEffect: '',
+  };
+  render(<TodayPanel date="2026-07-14" items={[item('first', '첫 번째'), item('second', '두 번째')]}
+    error="" onToggle={vi.fn()} onSelect={vi.fn()} onCreate={vi.fn()} onReorder={onReorder} />);
+
+  const slot = screen.getByLabelText('두 번째 일정 앞에 놓기');
+  fireEvent.dragEnter(slot, { dataTransfer });
+  expect(slot).toHaveAttribute('data-active', 'true');
+  expect(screen.getByText('여기에 놓기')).toBeInTheDocument();
+  fireEvent.drop(slot, { dataTransfer });
+  expect(onReorder).toHaveBeenCalledWith('PERSONAL_TODO:first', 'PERSONAL_TODO:second', 'before');
 });
 
 it('accepts a todo drop on an empty selected date', () => {
@@ -50,14 +68,11 @@ it('accepts a todo drop on an empty selected date', () => {
   expect(onDropItem).toHaveBeenCalledWith('PERSONAL_TODO:todo-1');
 });
 
-it('shows timed ranges and offers keyboard reorder controls with an announcement', () => {
-  const onReorder = vi.fn();
+it('shows timed ranges without arrow reorder controls', () => {
   const timed = { ...item('first', '시간 일정'), allDay: false,
     startsAt: '2026-07-14T00:00:00Z', endsAt: '2026-07-14T02:00:00Z' };
   render(<TodayPanel date="2026-07-14" items={[timed, item('second', '두 번째')]}
-    error="" onToggle={vi.fn()} onSelect={vi.fn()} onCreate={vi.fn()} onReorder={onReorder} />);
+    error="" onToggle={vi.fn()} onSelect={vi.fn()} onCreate={vi.fn()} onReorder={vi.fn()} />);
   expect(screen.getByText('09:00–11:00')).toBeInTheDocument();
-  fireEvent.click(screen.getByRole('button', { name: '두 번째 위로 이동' }));
-  expect(onReorder).toHaveBeenCalledWith('PERSONAL_TODO:second', 'PERSONAL_TODO:first');
-  expect(screen.getByRole('status')).toHaveTextContent('두 번째 일정을 위로 이동했습니다.');
+  expect(screen.queryByRole('button', { name: /위로 이동|아래로 이동/ })).not.toBeInTheDocument();
 });

@@ -317,8 +317,10 @@ it('moves a sidebar todo onto a month date and persists native day ordering for 
   const orderDrag = {
     setData: vi.fn(), getData: vi.fn().mockReturnValue('IMPORTED_EVENT:event-second'), effectAllowed: '', dropEffect: '',
   };
-  fireEvent.dragStart(await screen.findByLabelText('두 번째 순서 이동'), { dataTransfer: orderDrag });
-  fireEvent.drop(screen.getByLabelText('첫 번째 순서 이동'), { dataTransfer: orderDrag });
+  fireEvent.dragStart(await screen.findByLabelText('두 번째 일정 이동'), { dataTransfer: orderDrag });
+  const firstSlot = screen.getByLabelText('첫 번째 일정 앞에 놓기');
+  fireEvent.dragEnter(firstSlot, { dataTransfer: orderDrag });
+  fireEvent.drop(firstSlot, { dataTransfer: orderDrag });
   await waitFor(() => {
     const reorderRequests = requests.filter((request) =>
       new URL(request.url).pathname === '/api/calendar-items/reorder' && request.method === 'POST');

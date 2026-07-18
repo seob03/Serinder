@@ -6,7 +6,7 @@ import {
   type CalendarItem, type CalendarSubscription, type Course, type TodoFolder, type TodoInput,
 } from '../api/calendar';
 import { TodoEditor } from '../todos/TodoEditor';
-import { moveTodoToDate, reorderForDate } from '../todos/todoScheduling';
+import { moveTodoToDate, reorderForDate, type DropPlacement } from '../todos/todoScheduling';
 import {
   addDaysToDateKey, CalendarBoard, itemsForDate, localDateKey, seoulDateKey,
   seoulMidnight, startOfWeekKey,
@@ -203,12 +203,14 @@ export function DashboardPage({ revision = 0, onOpenImport }: DashboardPageProps
     }
   }
 
-  async function reorderDay(draggedKey: string, targetKey: string, date: string) {
+  async function reorderDay(
+    draggedKey: string, targetKey: string, date: string, placement: DropPlacement = 'before',
+  ) {
     const dragged = findItem(items, draggedKey);
     const target = findItem(items, targetKey);
     if (!dragged || !target || (dragged.id === target.id && dragged.type === target.type)) return;
     const before = items;
-    const reordered = reorderForDate(itemsForDate(items, date), date, draggedKey, targetKey);
+    const reordered = reorderForDate(itemsForDate(items, date), date, draggedKey, targetKey, placement);
     const orders = new Map(reordered.map((item) => [`${item.type}:${item.id}`, item.displayOrderByDate]));
     setItems((current) => current.map((item) => {
       const displayOrderByDate = orders.get(`${item.type}:${item.id}`);
@@ -353,7 +355,7 @@ export function DashboardPage({ revision = 0, onOpenImport }: DashboardPageProps
           onSave={saveTodo} onDelete={removeTodo} onClose={() => setSelectedItem(null)} />
         : <TodayPanel date={selectedDate} items={dayItems} error={error} onToggle={(item) => void toggleCompletion(item)}
           onDropItem={(itemKey) => void moveDroppedTodo(itemKey, selectedDate)}
-          onReorder={(draggedKey, targetKey) => void reorderDay(draggedKey, targetKey, selectedDate)}
+          onReorder={(draggedKey, targetKey, placement) => void reorderDay(draggedKey, targetKey, selectedDate, placement)}
           onSelect={selectItem} onCreate={() => { setCreating(true); setSelectedItem(null); }} />}</div>}
     </div>
   </div>;
