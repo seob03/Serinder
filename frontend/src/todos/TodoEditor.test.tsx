@@ -12,6 +12,7 @@ it('preserves an existing timed todo time and submits a Seoul time as an ISO ins
     startsAt: '2026-07-14T00:30:00Z', endsAt: null, allDay: false,
     completed: false, completedAt: null, color: '#7B2336', courseId: null, courseName: null,
     important: false, folderId: null, folderName: null, displayOrder: 0,
+    displayOrderByDate: { '2026-07-14': 0 },
   };
   render(<TodoEditor item={item} selectedDate="2026-07-14" onSave={onSave} onDelete={vi.fn()} onClose={vi.fn()} />);
 

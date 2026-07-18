@@ -23,15 +23,38 @@ export function moveTodoToDate(item: CalendarItem, date: string): { dueAt: strin
   };
 }
 
-export function reorderForDate(items: CalendarItem[], draggedId: string, targetId: string) {
-  const ordered = [...items].sort((left, right) => left.displayOrder - right.displayOrder
-    || left.startsAt.localeCompare(right.startsAt) || left.title.localeCompare(right.title, 'ko'));
-  const from = ordered.findIndex((item) => item.id === draggedId);
-  const to = ordered.findIndex((item) => item.id === targetId);
+export function displayOrderForDate(item: CalendarItem, date: string) {
+  return item.displayOrderByDate?.[date] ?? item.displayOrder;
+}
+
+export function sortItemsForDate(items: CalendarItem[], date: string) {
+  return [...items].sort((left, right) => displayOrderForDate(left, date) - displayOrderForDate(right, date)
+    || left.startsAt.localeCompare(right.startsAt));
+}
+
+export function reorderForDate(
+  items: CalendarItem[], date: string, draggedKey: string, targetKey: string,
+) {
+  const ordered = sortItemsForDate(items, date);
+  const from = ordered.findIndex((item) => calendarItemKey(item) === draggedKey);
+  const to = ordered.findIndex((item) => calendarItemKey(item) === targetKey);
   if (from < 0 || to < 0 || from === to) return ordered;
   const [dragged] = ordered.splice(from, 1);
   ordered.splice(to, 0, dragged);
-  return ordered.map((item, displayOrder) => ({ ...item, displayOrder }));
+  return ordered.map((item, displayOrder) => ({
+    ...item, displayOrderByDate: { ...item.displayOrderByDate, [date]: displayOrder },
+  }));
+}
+
+export function formatItemTimeRange(item: CalendarItem) {
+  if (item.allDay) return '하루 종일';
+  const start = seoulClock(item.startsAt).slice(0, 5);
+  if (!item.endsAt) return start;
+  const end = seoulClock(item.endsAt).slice(0, 5);
+  const startDate = seoulDateKey(item.startsAt);
+  const endDate = seoulDateKey(item.endsAt);
+  if (startDate === endDate) return `${start}–${end}`;
+  return `${startDate.slice(5).replace('-', '/')} ${start}–${endDate.slice(5).replace('-', '/')} ${end}`;
 }
 
 function seoulClock(value: string) {

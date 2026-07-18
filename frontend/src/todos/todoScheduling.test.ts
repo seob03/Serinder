@@ -7,7 +7,7 @@ function todo(overrides: Partial<CalendarItem> = {}): CalendarItem {
     type: 'PERSONAL_TODO', id: 'todo-1', title: '발표 준비', startsAt: '2026-07-14T01:30:00Z',
     endsAt: '2026-07-14T03:00:00Z', allDay: false, completed: false, completedAt: null,
     note: null, color: '#2563EB', courseId: null, courseName: null, important: false,
-    folderId: null, folderName: null, displayOrder: 0, ...overrides,
+    folderId: null, folderName: null, displayOrder: 0, displayOrderByDate: {}, ...overrides,
   };
 }
 
@@ -23,10 +23,13 @@ it('moves an all-day range while preserving its number of days', () => {
   expect(moveTodoToDate(item, '2026-07-20')).toEqual({ dueAt: '2026-07-20', endsAt: '2026-07-23' });
 });
 
-it('assigns stable display orders after native list reordering', () => {
-  const first = todo({ id: 'first', displayOrder: 0 });
-  const imported = todo({ type: 'IMPORTED_EVENT', id: 'event', displayOrder: 1 });
-  const last = todo({ id: 'last', displayOrder: 2 });
-  expect(reorderForDate([first, imported, last], 'last', 'first').map((item) => [item.id, item.displayOrder]))
+it('assigns stable date-scoped display orders without changing another date', () => {
+  const first = todo({ id: 'first', displayOrderByDate: { '2026-07-14': 0, '2026-07-15': 2 } });
+  const imported = todo({ type: 'IMPORTED_EVENT', id: 'event', displayOrderByDate: { '2026-07-14': 1 } });
+  const last = todo({ id: 'last', displayOrderByDate: { '2026-07-14': 2 } });
+  const reordered = reorderForDate(
+    [first, imported, last], '2026-07-14', 'PERSONAL_TODO:last', 'PERSONAL_TODO:first');
+  expect(reordered.map((item) => [item.id, item.displayOrderByDate['2026-07-14']]))
     .toEqual([['last', 0], ['first', 1], ['event', 2]]);
+  expect(reordered.find((item) => item.id === 'first')?.displayOrderByDate['2026-07-15']).toBe(2);
 });

@@ -1,6 +1,7 @@
 import { useState, type DragEvent, type FormEvent } from 'react';
 import type { CalendarItem, Course, TodoFolder } from '../api/calendar';
 import { CALENDAR_DRAG_TYPE, calendarItemKey } from '../todos/todoScheduling';
+import { TODO_COLORS } from '../todos/TodoEditor';
 
 interface SidebarProps {
   courses: Course[];
@@ -91,8 +92,14 @@ export function Sidebar(props: SidebarProps) {
           <input type="checkbox" checked={visible} aria-label={`${course.name} 강좌 ${visible ? '숨기기' : '표시하기'}`}
             onChange={() => props.onToggleCourse(course.id)} />
           <span>{course.name}</span>
-          <input type="color" value={course.color} aria-label={`${course.name} 강좌 색상`}
-            onChange={(event) => props.onColor(course.id, event.target.value)} />
+          <fieldset className="course-palette"><legend>{course.name} 강좌 색상</legend>
+            {TODO_COLORS.map((option) => <label key={option.value} title={option.label}>
+              <input type="radio" name={`course-color-${course.id}`} aria-label={`${course.name} ${option.label}`}
+                value={option.value} checked={course.color.toUpperCase() === option.value}
+                onChange={() => props.onColor(course.id, option.value)} />
+              <span style={{ '--todo-color': option.value } as React.CSSProperties} />
+            </label>)}
+          </fieldset>
         </div>;
       })}
     </section>

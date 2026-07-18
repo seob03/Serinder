@@ -1,8 +1,9 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import {
   createTodo, createTodoFolder, deleteTodo, deleteTodoFolder, getCalendarItems, getCourses, getTodoFolders,
-  updateCourseColor, updateImportedEvent, updateTodo, updateTodoFolder,
-  type CalendarItem, type Course, type TodoFolder, type TodoInput,
+  getTodoLibrary, getCalendarSubscription, reorderCalendarItems, refreshCalendarSubscription,
+  saveCalendarSubscription, deleteCalendarSubscription, updateCourseColor, updateImportedEvent, updateTodo, updateTodoFolder,
+  type CalendarItem, type CalendarSubscription, type Course, type TodoFolder, type TodoInput,
 } from '../api/calendar';
 import { TodoEditor } from '../todos/TodoEditor';
 import { moveTodoToDate, reorderForDate } from '../todos/todoScheduling';
@@ -26,10 +27,14 @@ export function DashboardPage({ revision = 0, onOpenImport }: DashboardPageProps
   const [month, setMonth] = useState(() => dateFromKey(`${todayKey.slice(0, 7)}-01`));
   const [calendarView, setCalendarView] = useState<'month' | 'week'>('month');
   const [weekStart, setWeekStart] = useState(() => startOfWeekKey(todayKey));
+  const [weekTransitionDirection, setWeekTransitionDirection] = useState<'up' | 'down'>('down');
   const [selectedDate, setSelectedDate] = useState(todayKey);
   const [courses, setCourses] = useState<Course[]>([]);
   const [folders, setFolders] = useState<TodoFolder[]>([]);
   const [items, setItems] = useState<CalendarItem[]>([]);
+  const [todoLibrary, setTodoLibrary] = useState<CalendarItem[]>([]);
+  const [subscription, setSubscription] = useState<CalendarSubscription>({ configured: false });
+  const [subscriptionUrl, setSubscriptionUrl] = useState('');
   const [visibleCourseIds, setVisibleCourseIds] = useState<Set<string>>(new Set());
   const [view, setView] = useState<'all' | 'remaining'>('all');
   const [leftPanelOpen, setLeftPanelOpen] = useState(true);
@@ -55,6 +60,20 @@ export function DashboardPage({ revision = 0, onOpenImport }: DashboardPageProps
         return loaded;
       });
     }).catch(() => { if (active) setError('강좌 정보를 불러오지 못했습니다.'); });
+    return () => { active = false; };
+  }, [revision]);
+
+  useEffect(() => {
+    let active = true;
+    getCalendarSubscription().then((loaded) => { if (active) setSubscription(loaded); })
+      .catch(() => { if (active) setError('ICS 구독 정보를 불러오지 못했습니다.'); });
+    return () => { active = false; };
+  }, [revision]);
+
+  useEffect(() => {
+    let active = true;
+    getTodoLibrary().then((loaded) => { if (active) setTodoLibrary(loaded); })
+      .catch(() => { if (active) setError('Todo 목록을 불러오지 못했습니다.'); });
     return () => { active = false; };
   }, [revision]);
 
@@ -88,8 +107,9 @@ export function DashboardPage({ revision = 0, onOpenImport }: DashboardPageProps
   const rightPanelVisible = calendarView === 'month' ? rightPanelOpen : weekRightPanelOpen;
 
   function replaceItem(updated: CalendarItem) {
-    setItems((current) => current.map((item) => item.id === updated.id && item.type === updated.type ? updated : item));
-    setSelectedItem((current) => current?.id === updated.id ? updated : current);
+    setItems((current) => upsertExisting(current, updated));
+    if (updated.type === 'PERSONAL_TODO') setTodoLibrary((current) => upsert(current, updated));
+    setSelectedItem((current) => current?.id === updated.id && current.type === updated.type ? updated : current);
   }
 
   async function toggleCompletion(item: CalendarItem) {
@@ -118,6 +138,7 @@ export function DashboardPage({ revision = 0, onOpenImport }: DashboardPageProps
     } else {
       const created = await createTodo(input);
       setItems((current) => [...current, created]);
+      setTodoLibrary((current) => upsert(current, created));
       setSelectedItem(created);
     }
     setCreating(false);
@@ -127,6 +148,7 @@ export function DashboardPage({ revision = 0, onOpenImport }: DashboardPageProps
     if (!selectedItem || selectedItem.type !== 'PERSONAL_TODO') return;
     await deleteTodo(selectedItem.id);
     setItems((current) => current.filter((item) => item.id !== selectedItem.id));
+    setTodoLibrary((current) => current.filter((item) => item.id !== selectedItem.id));
     setSelectedItem(null);
   }
 
@@ -143,7 +165,10 @@ export function DashboardPage({ revision = 0, onOpenImport }: DashboardPageProps
     try {
       const updated = await updateTodoFolder(id, patch);
       setFolders((current) => current.map((folder) => folder.id === id ? updated : folder));
-      if (patch.name) setItems((current) => current.map((item) => item.folderId === id ? { ...item, folderName: updated.name } : item));
+      if (patch.name) {
+        setItems((current) => current.map((item) => item.folderId === id ? { ...item, folderName: updated.name } : item));
+        setTodoLibrary((current) => current.map((item) => item.folderId === id ? { ...item, folderName: updated.name } : item));
+      }
     } catch {
       setFolders(before);
       setError('Todo 폴더 변경을 저장하지 못했습니다.');
@@ -153,17 +178,19 @@ export function DashboardPage({ revision = 0, onOpenImport }: DashboardPageProps
   async function removeFolder(id: string) {
     const beforeFolders = folders;
     const beforeItems = items;
+    const beforeLibrary = todoLibrary;
     setFolders((current) => current.filter((folder) => folder.id !== id));
     setItems((current) => current.map((item) => item.folderId === id ? { ...item, folderId: null, folderName: null } : item));
+    setTodoLibrary((current) => current.map((item) => item.folderId === id ? { ...item, folderId: null, folderName: null } : item));
     try { await deleteTodoFolder(id); }
     catch {
-      setFolders(beforeFolders); setItems(beforeItems);
+      setFolders(beforeFolders); setItems(beforeItems); setTodoLibrary(beforeLibrary);
       setError('Todo 폴더를 삭제하지 못했습니다.');
     }
   }
 
   async function moveDroppedTodo(itemKey: string, date: string) {
-    const item = findItem(items, itemKey);
+    const item = findItem([...items, ...todoLibrary], itemKey);
     if (!item || item.type !== 'PERSONAL_TODO') return;
     const before = item;
     const patch = moveTodoToDate(item, date);
@@ -181,19 +208,33 @@ export function DashboardPage({ revision = 0, onOpenImport }: DashboardPageProps
     const target = findItem(items, targetKey);
     if (!dragged || !target || (dragged.id === target.id && dragged.type === target.type)) return;
     const before = items;
-    const reordered = reorderForDate(itemsForDate(items, date), dragged.id, target.id);
-    const orders = new Map(reordered.map((item) => [`${item.type}:${item.id}`, item.displayOrder]));
+    const reordered = reorderForDate(itemsForDate(items, date), date, draggedKey, targetKey);
+    const orders = new Map(reordered.map((item) => [`${item.type}:${item.id}`, item.displayOrderByDate]));
     setItems((current) => current.map((item) => {
-      const displayOrder = orders.get(`${item.type}:${item.id}`);
-      return displayOrder === undefined ? item : { ...item, displayOrder };
+      const displayOrderByDate = orders.get(`${item.type}:${item.id}`);
+      return displayOrderByDate === undefined ? item : { ...item, displayOrderByDate };
     }));
     try {
-      await Promise.all(reordered.map((item) => item.type === 'PERSONAL_TODO'
-        ? updateTodo(item.id, { displayOrder: item.displayOrder })
-        : updateImportedEvent(item.id, { displayOrder: item.displayOrder })));
+      await reorderCalendarItems(date, reordered.map((item) => ({
+        type: item.type, id: item.id, displayOrder: item.displayOrderByDate[date],
+      })));
     } catch {
       setItems(before);
       setError('일정 순서를 저장하지 못했습니다. 이전 순서로 되돌렸습니다.');
+    }
+  }
+
+  async function toggleImportance(item: CalendarItem, important: boolean) {
+    setError('');
+    replaceItem({ ...item, important });
+    try {
+      const updated = item.type === 'IMPORTED_EVENT'
+        ? await updateImportedEvent(item.id, { important })
+        : await updateTodo(item.id, { important });
+      replaceItem(updated);
+    } catch {
+      replaceItem(item);
+      setError('중요 상태를 저장하지 못했습니다. 다시 시도해 주세요.');
     }
   }
 
@@ -208,6 +249,29 @@ export function DashboardPage({ revision = 0, onOpenImport }: DashboardPageProps
       setCourses(before);
       setError('강좌 색상을 저장하지 못했습니다.');
     }
+  }
+
+  async function saveSubscription(event: FormEvent) {
+    event.preventDefault();
+    try {
+      const saved = await saveCalendarSubscription(subscriptionUrl);
+      setSubscription(saved); setSubscriptionUrl('');
+    } catch { setError('ICS 구독 URL을 저장하지 못했습니다.'); }
+  }
+
+  async function refreshSubscription() {
+    try {
+      const refreshed = await refreshCalendarSubscription();
+      setSubscription(refreshed);
+      const fromKey = calendarView === 'month' ? localDateKey(new Date(month.getFullYear(), month.getMonth(), 1)) : weekStart;
+      const toKey = calendarView === 'month' ? localDateKey(new Date(month.getFullYear(), month.getMonth() + 1, 1)) : addDaysToDateKey(weekStart, 7);
+      setItems(await getCalendarItems(seoulMidnight(fromKey), seoulMidnight(toKey)));
+    } catch { setError('ICS 일정을 갱신하지 못했습니다.'); }
+  }
+
+  async function removeSubscription() {
+    try { await deleteCalendarSubscription(); setSubscription({ configured: false }); }
+    catch { setError('ICS 구독을 삭제하지 못했습니다.'); }
   }
 
   function selectItem(item: CalendarItem, renderedDate = seoulDateKey(item.startsAt)) {
@@ -235,7 +299,7 @@ export function DashboardPage({ revision = 0, onOpenImport }: DashboardPageProps
       <PanelToggle side="left" expanded={leftPanelVisible} controls="dashboard-sidebar"
         onToggle={() => setPanelOpen('left', !leftPanelVisible)} />
       {leftPanelVisible && <div id="dashboard-sidebar"><Sidebar courses={courses} visibleCourseIds={visibleCourseIds} view={view} onView={setView}
-        folders={folders} todos={visibleItems.filter((item) => item.type === 'PERSONAL_TODO')}
+        folders={folders} todos={todoLibrary}
         onCreateFolder={addFolder} onUpdateFolder={changeFolder} onDeleteFolder={removeFolder}
         onSelectTodo={selectItem}
         onToggleCourse={(id) => setVisibleCourseIds((current) => {
@@ -243,7 +307,15 @@ export function DashboardPage({ revision = 0, onOpenImport }: DashboardPageProps
         })} onColor={(id, color) => void colorCourse(id, color)} /></div>}
     </div>
     <main className="dashboard-main">
-      <div className="dashboard-actions"><button type="button" onClick={onOpenImport}>ICS 가져오기</button></div>
+      <div className="dashboard-actions"><button type="button" onClick={onOpenImport}>ICS 가져오기</button>
+        <form className="subscription-controls" onSubmit={(event) => void saveSubscription(event)}>
+          <label>ICS 구독 URL<input aria-label="ICS 구독 URL" type="url" required placeholder={subscription.maskedUrl ?? 'https://...'} value={subscriptionUrl}
+            onChange={(event) => setSubscriptionUrl(event.target.value)} /></label>
+          <button type="submit">구독 저장</button>
+          {subscription.configured && <><span>{subscription.maskedUrl}</span><button type="button" onClick={() => void refreshSubscription()}>지금 새로고침</button>
+            <button type="button" onClick={() => void removeSubscription()}>구독 삭제</button>
+            {subscription.lastRefreshedAt && <small>마지막 갱신: {subscription.lastRefreshedAt}</small>}</>}
+        </form></div>
       {loading && <p role="status">일정을 불러오는 중…</p>}
       {calendarView === 'month' ? <CalendarBoard month={month} items={visibleItems} selectedDate={selectedDate}
         onPrevious={() => setMonth(new Date(month.getFullYear(), month.getMonth() - 1, 1))}
@@ -258,9 +330,13 @@ export function DashboardPage({ revision = 0, onOpenImport }: DashboardPageProps
         onDropItem={(itemKey, date) => void moveDroppedTodo(itemKey, date)}
         onSelectDate={(date) => { setSelectedDate(date); setSelectedItem(null); setCreating(false); }}
         onSelectItem={selectItem} /> : <WeekBoard weekStart={weekStart} items={visibleItems} selectedDate={selectedDate}
-        onPrevious={() => setWeekStart((current) => addDaysToDateKey(current, -7))}
-        onNext={() => setWeekStart((current) => addDaysToDateKey(current, 7))}
-        onThisWeek={() => { setWeekStart(startOfWeekKey(todayKey)); setSelectedDate(todayKey); }}
+        transitionDirection={weekTransitionDirection}
+        onPrevious={() => { setWeekTransitionDirection('up'); setWeekStart((current) => addDaysToDateKey(current, -7)); }}
+        onNext={() => { setWeekTransitionDirection('down'); setWeekStart((current) => addDaysToDateKey(current, 7)); }}
+        onThisWeek={() => {
+          setWeekTransitionDirection(weekStart > startOfWeekKey(todayKey) ? 'up' : 'down');
+          setWeekStart(startOfWeekKey(todayKey)); setSelectedDate(todayKey);
+        }}
         onShowMonth={showMonth}
         onDropItem={(itemKey, date) => void moveDroppedTodo(itemKey, date)}
         onReorder={(draggedKey, targetKey, date) => void reorderDay(draggedKey, targetKey, date)}
@@ -271,10 +347,12 @@ export function DashboardPage({ revision = 0, onOpenImport }: DashboardPageProps
       <PanelToggle side="right" expanded={rightPanelVisible} controls="dashboard-selected-day"
         onToggle={() => setPanelOpen('right', !rightPanelVisible)} />
       {rightPanelVisible && <div id="dashboard-selected-day">{creating ? <TodoEditor selectedDate={selectedDate} folders={folders} onSave={saveTodo} onClose={() => setCreating(false)} />
-        : selectedItem?.type === 'IMPORTED_EVENT' ? <ItemDetail item={selectedItem} onSaveNote={saveNote} onClose={() => setSelectedItem(null)} />
+        : selectedItem?.type === 'IMPORTED_EVENT' ? <ItemDetail item={selectedItem} onSaveNote={saveNote}
+          onToggleImportant={toggleImportance} onClose={() => setSelectedItem(null)} />
         : selectedItem?.type === 'PERSONAL_TODO' ? <TodoEditor item={selectedItem} selectedDate={selectedDate} folders={folders}
           onSave={saveTodo} onDelete={removeTodo} onClose={() => setSelectedItem(null)} />
         : <TodayPanel date={selectedDate} items={dayItems} error={error} onToggle={(item) => void toggleCompletion(item)}
+          onDropItem={(itemKey) => void moveDroppedTodo(itemKey, selectedDate)}
           onReorder={(draggedKey, targetKey) => void reorderDay(draggedKey, targetKey, selectedDate)}
           onSelect={selectItem} onCreate={() => { setCreating(true); setSelectedItem(null); }} />}</div>}
     </div>
@@ -306,6 +384,16 @@ function dateFromKey(date: string) {
 function findItem(items: CalendarItem[], itemKey: string) {
   const [type, id] = itemKey.split(':');
   return items.find((item) => item.type === type && item.id === id);
+}
+
+function upsert(items: CalendarItem[], updated: CalendarItem) {
+  const index = items.findIndex((item) => item.id === updated.id && item.type === updated.type);
+  if (index < 0) return [...items, updated];
+  return items.map((item, candidate) => candidate === index ? updated : item);
+}
+
+function upsertExisting(items: CalendarItem[], updated: CalendarItem) {
+  return items.some((item) => item.id === updated.id && item.type === updated.type) ? upsert(items, updated) : items;
 }
 
 function instantFromTodoValue(value: string, allDay: boolean) {

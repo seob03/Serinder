@@ -38,6 +38,7 @@ export interface CalendarItem {
   folderId: string | null;
   folderName: string | null;
   displayOrder: number;
+  displayOrderByDate: Record<string, number>;
 }
 
 export interface TodoInput {
@@ -49,7 +50,6 @@ export interface TodoInput {
   color: string;
   important: boolean;
   folderId: string | null;
-  displayOrder?: number;
 }
 
 export interface TodoFolder {
@@ -81,7 +81,6 @@ export function updateImportedEvent(id: string, patch: {
   completed?: boolean;
   note?: string | null;
   important?: boolean;
-  displayOrder?: number;
 }) {
   return apiRequest<CalendarItem>(`/api/events/${id}/state`, { method: 'PATCH', body: JSON.stringify(patch) });
 }
@@ -100,6 +99,50 @@ export function deleteTodo(id: string) {
 
 export function getTodoFolders() {
   return apiRequest<TodoFolder[]>('/api/todo-folders');
+}
+
+export function getTodoLibrary() {
+  return apiRequest<CalendarItem[]>('/api/todos/library');
+}
+
+export function reorderCalendarItems(date: string, items: Array<{
+  type: CalendarItem['type']; id: string; displayOrder: number;
+}>) {
+  return apiRequest<void>('/api/calendar-items/reorder', {
+    method: 'POST', body: JSON.stringify({ date, items }),
+  });
+}
+
+export interface CalendarSubscription {
+  configured: boolean;
+  maskedUrl?: string;
+  active?: boolean;
+  lastRefreshedAt?: string;
+  lastError?: string;
+  lastErrorAt?: string;
+  created?: number;
+  updated?: number;
+  archived?: number;
+  restored?: number;
+  skipped?: number;
+}
+
+export function getCalendarSubscription() {
+  return apiRequest<CalendarSubscription>('/api/calendar-subscriptions');
+}
+
+export function saveCalendarSubscription(url: string) {
+  return apiRequest<CalendarSubscription>('/api/calendar-subscriptions', {
+    method: 'PUT', body: JSON.stringify({ url }),
+  });
+}
+
+export function refreshCalendarSubscription() {
+  return apiRequest<CalendarSubscription>('/api/calendar-subscriptions/refresh', { method: 'POST' });
+}
+
+export function deleteCalendarSubscription() {
+  return apiRequest<void>('/api/calendar-subscriptions', { method: 'DELETE' });
 }
 
 export function createTodoFolder(name: string) {

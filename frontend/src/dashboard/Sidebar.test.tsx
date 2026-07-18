@@ -8,7 +8,7 @@ const todo = (id: string, title: string, completed = false): CalendarItem => ({
   type: 'PERSONAL_TODO', id, title, startsAt: '2026-07-14T00:00:00Z', endsAt: null,
   allDay: true, completed, completedAt: null, note: null, color: '#2563EB',
   courseId: null, courseName: null, important: false, folderId: folder.id,
-  folderName: folder.name, displayOrder: 0,
+  folderName: folder.name, displayOrder: 0, displayOrderByDate: { '2026-07-14': 0 },
 });
 
 it('collapses a todo folder with its remaining count and exposes todos as native drag sources', () => {
@@ -42,4 +42,14 @@ it('creates and renames a top-level todo folder', () => {
   fireEvent.change(screen.getByLabelText('학업 폴더 이름'), { target: { value: '전공' } });
   fireEvent.submit(screen.getByLabelText('학업 폴더 이름').closest('form')!);
   expect(onUpdateFolder).toHaveBeenCalledWith(folder.id, { name: '전공' });
+});
+
+it('uses the shared fixed palette instead of an unrestricted RGB picker', () => {
+  const onColor = vi.fn();
+  render(<Sidebar courses={[{ id: 'course-1', name: '자료구조', color: '#2563EB' }]}
+    visibleCourseIds={new Set(['course-1'])} view="all" onView={vi.fn()}
+    onToggleCourse={vi.fn()} onColor={onColor} />);
+  expect(document.querySelector('input[type="color"]')).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole('radio', { name: '자료구조 빨간색' }));
+  expect(onColor).toHaveBeenCalledWith('course-1', '#DC2626');
 });

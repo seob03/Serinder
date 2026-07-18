@@ -4,8 +4,10 @@ import type { CalendarItem, Course, TodoFolder } from '../api/calendar';
 import { DashboardPage } from './DashboardPage';
 
 let items: CalendarItem[];
+let todoLibrary: CalendarItem[];
 let courses: Course[];
 let folders: TodoFolder[];
+let subscription: Record<string, unknown>;
 let failCompletion = false;
 let expireTodoSession = false;
 const requests: Request[] = [];
@@ -23,6 +25,7 @@ beforeEach(() => {
     { id: 'course-os', name: '운영체제', color: '#16A34A' },
   ];
   folders = [{ id: 'folder-study', name: '학업', collapsed: false }];
+  subscription = { configured: false };
   items = [
     imported('event-ds', '3주차 퀴즈 제출', '2026-07-14T01:00:00Z', courses[0]),
     imported('event-os', '운영체제 강의', '2026-07-14T03:00:00Z', courses[1]),
@@ -31,6 +34,7 @@ beforeEach(() => {
     imported('event-3', '팀 발표', '2026-07-15T03:00:00Z', courses[1]),
     imported('event-4', '시험 범위', '2026-07-15T04:00:00Z', courses[1]),
   ];
+  todoLibrary = [];
   vi.stubGlobal('fetch', vi.fn(handleFetch));
 });
 
@@ -210,14 +214,14 @@ it('shows range items individually in week and selecting a spanned date fills it
   expect(screen.getByText('여름 집중 세미나 · 자료구조')).toBeInTheDocument();
 });
 
-it('updates a course color', async () => {
+it('updates a course color from the shared fixed palette', async () => {
   render(<DashboardPage />);
-  const color = await screen.findByLabelText('자료구조 강좌 색상');
-  fireEvent.change(color, { target: { value: '#AA3377' } });
+  const color = await screen.findByRole('radio', { name: '자료구조 빨간색' });
+  fireEvent.click(color);
 
   await waitFor(() => expect(requests.some((request) =>
     new URL(request.url).pathname === '/api/courses/course-ds' && request.method === 'PATCH')).toBe(true));
-  expect((color as HTMLInputElement).value).toBe('#aa3377');
+  expect(color).toBeChecked();
 });
 
 it('refetches courses after import and makes a newly imported course visible', async () => {
@@ -239,6 +243,8 @@ it('keeps imported source fields read-only and saves a note', async () => {
 
   expect(screen.getByLabelText('일정 제목')).toBeDisabled();
   expect(screen.getByLabelText('일정 날짜')).toBeDisabled();
+  fireEvent.click(screen.getByLabelText('중요 일정'));
+  await waitFor(() => expect(items.find((item) => item.id === 'event-ds')?.important).toBe(true));
   fireEvent.change(screen.getByLabelText('메모'), { target: { value: '복습하기' } });
   fireEvent.click(screen.getByRole('button', { name: '메모 저장' }));
 
@@ -281,7 +287,7 @@ it('creates, edits, and deletes a personal todo', async () => {
 });
 
 it('loads, collapses, creates, and renames todo folders', async () => {
-  items = [personal('todo-study', '시험 준비', '2026-07-14T00:00:00Z', {
+  todoLibrary = [personal('todo-study', '시험 준비', '2030-07-14T00:00:00Z', {
     folderId: 'folder-study', folderName: '학업',
   })];
   render(<DashboardPage />);
@@ -306,6 +312,7 @@ it('moves a sidebar todo onto a month date and persists native day ordering for 
     personal('todo-first', '첫 번째', '2026-07-14T01:00:00Z', { displayOrder: 0 }),
     { ...imported('event-second', '두 번째', '2026-07-14T02:00:00Z', courses[0]), displayOrder: 1 },
   ];
+  todoLibrary = items.filter((item) => item.type === 'PERSONAL_TODO');
   render(<DashboardPage />);
   const orderDrag = {
     setData: vi.fn(), getData: vi.fn().mockReturnValue('IMPORTED_EVENT:event-second'), effectAllowed: '', dropEffect: '',
@@ -313,10 +320,17 @@ it('moves a sidebar todo onto a month date and persists native day ordering for 
   fireEvent.dragStart(await screen.findByLabelText('두 번째 순서 이동'), { dataTransfer: orderDrag });
   fireEvent.drop(screen.getByLabelText('첫 번째 순서 이동'), { dataTransfer: orderDrag });
   await waitFor(() => {
-    expect(requests.some((request) => new URL(request.url).pathname === '/api/events/event-second/state'
-      && request.method === 'PATCH')).toBe(true);
-    expect(requests.some((request) => new URL(request.url).pathname === '/api/todos/todo-first'
-      && request.method === 'PATCH')).toBe(true);
+    const reorderRequests = requests.filter((request) =>
+      new URL(request.url).pathname === '/api/calendar-items/reorder' && request.method === 'POST');
+    expect(reorderRequests).toHaveLength(1);
+  });
+  const reorder = requests.find((request) => new URL(request.url).pathname === '/api/calendar-items/reorder')!;
+  await expect(reorder.clone().json()).resolves.toEqual({
+    date: '2026-07-14',
+    items: [
+      { type: 'IMPORTED_EVENT', id: 'event-second', displayOrder: 0 },
+      { type: 'PERSONAL_TODO', id: 'todo-first', displayOrder: 1 },
+    ],
   });
 
   const dragData = {
@@ -331,6 +345,28 @@ it('moves a sidebar todo onto a month date and persists native day ordering for 
     const bodies = await Promise.all(movePatches.map((request) => request.clone().json() as Promise<Record<string, unknown>>));
     expect(bodies).toContainEqual(expect.objectContaining({ dueAt: '2026-07-18T01:00:00.000Z' }));
   });
+});
+
+it('loads the full todo library independently from the visible calendar range', async () => {
+  todoLibrary = [personal('todo-future', '먼 훗날 할 일', '2035-01-01T00:00:00Z', {
+    folderId: 'folder-study', folderName: '학업',
+  })];
+  render(<DashboardPage />);
+  expect(await screen.findByRole('button', { name: '먼 훗날 할 일 할 일 열기' })).toBeInTheDocument();
+  expect(requests.some((request) => new URL(request.url).pathname === '/api/todos/library')).toBe(true);
+});
+
+it('manages a masked ICS subscription and refreshes calendar data', async () => {
+  render(<DashboardPage />);
+  const url = await screen.findByLabelText('ICS 구독 URL');
+  fireEvent.change(url, { target: { value: 'https://example.com/private.ics' } });
+  fireEvent.click(screen.getByRole('button', { name: '구독 저장' }));
+  expect(await screen.findByText('https://••••••')).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: '지금 새로고침' }));
+  await waitFor(() => expect(requests.some((request) =>
+    new URL(request.url).pathname === '/api/calendar-subscriptions/refresh' && request.method === 'POST')).toBe(true));
+  fireEvent.click(screen.getByRole('button', { name: '구독 삭제' }));
+  expect(await screen.findByLabelText('ICS 구독 URL')).toBeInTheDocument();
 });
 
 it('rolls an optimistic completion back when the API fails', async () => {
@@ -368,6 +404,20 @@ async function handleFetch(input: RequestInfo | URL, init?: RequestInit) {
   const { pathname } = new URL(request.url);
   if (pathname === '/api/auth/csrf') return json({ token: 'csrf-token' });
   if (pathname === '/api/courses' && request.method === 'GET') return json(courses);
+  if (pathname === '/api/todos/library' && request.method === 'GET') return json(todoLibrary);
+  if (pathname === '/api/calendar-subscriptions' && request.method === 'GET') return json(subscription);
+  if (pathname === '/api/calendar-subscriptions' && request.method === 'PUT') {
+    subscription = { configured: true, maskedUrl: 'https://••••••', active: true };
+    return json(subscription);
+  }
+  if (pathname === '/api/calendar-subscriptions/refresh' && request.method === 'POST') {
+    subscription = { ...subscription, lastRefreshedAt: '2026-07-18T00:00:00Z', created: 1, updated: 0 };
+    return json(subscription);
+  }
+  if (pathname === '/api/calendar-subscriptions' && request.method === 'DELETE') {
+    subscription = { configured: false };
+    return new Response(null, { status: 204 });
+  }
   if (pathname === '/api/todo-folders' && request.method === 'GET') return json(folders);
   if (pathname === '/api/todo-folders' && request.method === 'POST') {
     const body = await request.json() as { name: string };
@@ -388,6 +438,7 @@ async function handleFetch(input: RequestInfo | URL, init?: RequestInit) {
     return new Response(null, { status: 204 });
   }
   if (pathname === '/api/calendar-items') return json(items);
+  if (pathname === '/api/calendar-items/reorder' && request.method === 'POST') return new Response(null, { status: 204 });
   if (pathname.startsWith('/api/courses/') && request.method === 'PATCH') {
     const id = pathname.split('/').at(-1)!;
     const patch = await request.json() as { color: string };
@@ -411,8 +462,10 @@ async function handleFetch(input: RequestInfo | URL, init?: RequestInit) {
       completed: false, completedAt: null, color: body.color, courseId: null, courseName: null,
       important: body.important, folderId: body.folderId,
       folderName: folders.find((folder) => folder.id === body.folderId)?.name ?? null, displayOrder: 0,
+      displayOrderByDate: {},
     };
     items = [...items, created];
+    todoLibrary = [...todoLibrary, created];
     return json(created, 201);
   }
   if (pathname.startsWith('/api/todos/') && request.method === 'PATCH') {
@@ -423,11 +476,17 @@ async function handleFetch(input: RequestInfo | URL, init?: RequestInit) {
       folderName: patch.folderId === undefined ? item.folderName
         : folders.find((folder) => folder.id === patch.folderId)?.name ?? null,
     } : item);
-    return json(items.find((item) => item.id === id));
+    todoLibrary = todoLibrary.map((item) => item.id === id ? {
+      ...item, ...patch, startsAt: patch.dueAt ?? item.startsAt,
+      folderName: patch.folderId === undefined ? item.folderName
+        : folders.find((folder) => folder.id === patch.folderId)?.name ?? null,
+    } : item);
+    return json(items.find((item) => item.id === id) ?? todoLibrary.find((item) => item.id === id));
   }
   if (pathname.startsWith('/api/todos/') && request.method === 'DELETE') {
     const id = pathname.split('/').at(-1)!;
     items = items.filter((item) => item.id !== id);
+    todoLibrary = todoLibrary.filter((item) => item.id !== id);
     return new Response(null, { status: 204 });
   }
   throw new Error(`Unhandled ${request.method} ${pathname}`);
@@ -437,14 +496,14 @@ function imported(id: string, title: string, startsAt: string, course: Course): 
   return { type: 'IMPORTED_EVENT', id, title, startsAt, endsAt: null, allDay: false,
     completed: false, completedAt: null, note: null, color: course.color,
     courseId: course.id, courseName: course.name, important: false, folderId: null,
-    folderName: null, displayOrder: 0 };
+    folderName: null, displayOrder: 0, displayOrderByDate: {} };
 }
 
 function personal(id: string, title: string, startsAt: string, overrides: Partial<CalendarItem> = {}): CalendarItem {
   return { type: 'PERSONAL_TODO', id, title, startsAt, endsAt: null, allDay: false,
     completed: false, completedAt: null, note: null, color: '#7B2336',
     courseId: null, courseName: null, important: false, folderId: null,
-    folderName: null, displayOrder: 0, ...overrides };
+    folderName: null, displayOrder: 0, displayOrderByDate: {}, ...overrides };
 }
 
 function json(body: unknown, status = 200) {

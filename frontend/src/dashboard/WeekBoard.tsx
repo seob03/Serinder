@@ -1,9 +1,10 @@
 import type { CalendarItem } from '../api/calendar';
 import { addDaysToDateKey, itemsForDate } from './CalendarBoard';
-import { CALENDAR_DRAG_TYPE, calendarItemKey } from '../todos/todoScheduling';
+import { CALENDAR_DRAG_TYPE, calendarItemKey, formatItemTimeRange, sortItemsForDate } from '../todos/todoScheduling';
 
 interface WeekBoardProps {
   weekStart: string;
+  transitionDirection?: 'up' | 'down';
   items: CalendarItem[];
   selectedDate: string;
   onPrevious(): void;
@@ -22,7 +23,7 @@ export function WeekBoard(props: WeekBoardProps) {
   const days = Array.from({ length: 7 }, (_, index) => addDaysToDateKey(props.weekStart, index));
   const weekEnd = days[6];
 
-  return <section className="calendar-board week-board" aria-label="주간 달력">
+  return <section className={`calendar-board week-board week-board-${props.transitionDirection ?? 'down'}`} aria-label="주간 달력">
     <header className="calendar-toolbar">
       <div className="month-controls">
         <button type="button" aria-label="이전 주" onClick={props.onPrevious}>‹</button>
@@ -35,8 +36,7 @@ export function WeekBoard(props: WeekBoardProps) {
     <div className="week-grid">
       {days.map((key, index) => {
         const [year, month, day] = key.split('-').map(Number);
-        const dayItems = itemsForDate(props.items, key).sort((left, right) => left.displayOrder - right.displayOrder
-          || left.startsAt.localeCompare(right.startsAt));
+        const dayItems = sortItemsForDate(itemsForDate(props.items, key), key);
         return <article key={key} aria-label={`${key} Todo 놓기`}
           className={`week-day${key === props.selectedDate ? ' selected-day' : ''}`}
           onDragOver={(event) => { event.preventDefault(); event.dataTransfer.dropEffect = 'move'; }}
@@ -62,7 +62,9 @@ export function WeekBoard(props: WeekBoardProps) {
                 props.onReorder?.(event.dataTransfer.getData(CALENDAR_DRAG_TYPE), calendarItemKey(item), key);
               }}
               onClick={() => props.onSelectItem(item, key)}>
-              {item.important && <span aria-label="중요">★ </span>}{item.title}</button>)}
+              {item.important && <span aria-label="중요">★ </span>}{item.title}
+              <small>{formatItemTimeRange(item)}</small>
+            </button>)}
           </div>
         </article>;
       })}

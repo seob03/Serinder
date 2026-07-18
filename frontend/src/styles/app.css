@@ -71,8 +71,14 @@ button:disabled { cursor: wait; opacity: 0.65; }
 .dashboard-sidebar nav button.active { background: #ffffff24; font-weight: 800; }
 .course-filters { margin-top: 2rem; }
 .course-filters h2 { font-size: 0.8rem; letter-spacing: 0.12em; text-transform: uppercase; opacity: 0.75; }
-.course-filter { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 0.6rem; padding: 0.55rem 0; font-size: 0.9rem; }
-.course-filter input[type="color"] { width: 1.5rem; height: 1.5rem; padding: 0; border: 1px solid #ffffff66; border-radius: 50%; overflow: hidden; }
+.course-filter { display: grid; grid-template-columns: auto 1fr; align-items: center; gap: 0.6rem; padding: 0.55rem 0; font-size: 0.9rem; }
+.course-palette { grid-column: 2; display: flex; flex-wrap: wrap; gap: 0.35rem; margin: 0; padding: 0; border: 0; }
+.course-palette legend { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+.course-palette label { position: relative; cursor: pointer; }
+.course-palette input { position: absolute; width: 1px; height: 1px; opacity: 0; }
+.course-palette span { display: block; width: 1rem; height: 1rem; background: var(--todo-color); border: 1px solid #ffffffaa; border-radius: 50%; }
+.course-palette input:checked + span { box-shadow: 0 0 0 2px white, 0 0 0 3px var(--todo-color); }
+.course-palette input:focus-visible + span { outline: 2px solid white; outline-offset: 3px; }
 .todo-folders { margin-top: 1.5rem; }
 .sidebar-section-title { display: flex; align-items: center; justify-content: space-between; }
 .sidebar-section-title h2, .course-filters h2 { font-size: 0.8rem; letter-spacing: 0.12em; text-transform: uppercase; opacity: 0.75; }
@@ -116,8 +122,12 @@ button:disabled { cursor: wait; opacity: 0.65; }
 .week-day.selected-day { box-shadow: inset 0 0 0 2px var(--color-burgundy); }
 @media (prefers-reduced-motion: no-preference) {
   .calendar-board { animation: calendar-view-enter 180ms ease-out; }
+  .week-board-up { animation-name: week-enter-from-top; }
+  .week-board-down { animation-name: week-enter-from-bottom; }
   .dashboard-layout { transition: grid-template-columns 180ms ease-out; }
   @keyframes calendar-view-enter { from { opacity: 0; transform: translateY(0.5rem); } to { opacity: 1; transform: translateY(0); } }
+  @keyframes week-enter-from-top { from { opacity: 0; transform: translateY(-1.25rem); } to { opacity: 1; transform: translateY(0); } }
+  @keyframes week-enter-from-bottom { from { opacity: 0; transform: translateY(1.25rem); } to { opacity: 1; transform: translateY(0); } }
 }
 .dashboard-right { padding: 4.9rem 1rem 2rem 0; }
 .today-panel, .item-detail, .todo-editor { position: sticky; top: 4rem; padding: 1.25rem; background: var(--color-paper); border: 1px solid var(--color-border); border-radius: var(--radius-panel); box-shadow: 0 0.75rem 2rem #17233c0d; }
