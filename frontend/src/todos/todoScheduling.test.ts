@@ -33,3 +33,26 @@ it('assigns stable date-scoped display orders without changing another date', ()
     .toEqual([['last', 0], ['first', 1], ['event', 2]]);
   expect(reordered.find((item) => item.id === 'first')?.displayOrderByDate['2026-07-15']).toBe(2);
 });
+
+it('inserts a dragged item immediately before the target in either direction', () => {
+  const first = todo({ id: 'first', displayOrderByDate: { '2026-07-14': 0 } });
+  const middle = todo({ id: 'middle', displayOrderByDate: { '2026-07-14': 1 } });
+  const last = todo({ id: 'last', displayOrderByDate: { '2026-07-14': 2 } });
+
+  expect(reorderForDate([first, middle, last], '2026-07-14',
+    'PERSONAL_TODO:first', 'PERSONAL_TODO:last', 'before').map((item) => item.id))
+    .toEqual(['middle', 'first', 'last']);
+  expect(reorderForDate([first, middle, last], '2026-07-14',
+    'PERSONAL_TODO:last', 'PERSONAL_TODO:first', 'before').map((item) => item.id))
+    .toEqual(['last', 'first', 'middle']);
+});
+
+it('inserts after the final item', () => {
+  const first = todo({ id: 'first', displayOrderByDate: { '2026-07-14': 0 } });
+  const middle = todo({ id: 'middle', displayOrderByDate: { '2026-07-14': 1 } });
+  const last = todo({ id: 'last', displayOrderByDate: { '2026-07-14': 2 } });
+
+  expect(reorderForDate([first, middle, last], '2026-07-14',
+    'PERSONAL_TODO:first', 'PERSONAL_TODO:last', 'after').map((item) => item.id))
+    .toEqual(['middle', 'last', 'first']);
+});

@@ -32,15 +32,19 @@ export function sortItemsForDate(items: CalendarItem[], date: string) {
     || left.startsAt.localeCompare(right.startsAt));
 }
 
+export type DropPlacement = 'before' | 'after';
+
 export function reorderForDate(
   items: CalendarItem[], date: string, draggedKey: string, targetKey: string,
+  placement: DropPlacement = 'before',
 ) {
   const ordered = sortItemsForDate(items, date);
   const from = ordered.findIndex((item) => calendarItemKey(item) === draggedKey);
-  const to = ordered.findIndex((item) => calendarItemKey(item) === targetKey);
-  if (from < 0 || to < 0 || from === to) return ordered;
+  if (from < 0 || draggedKey === targetKey) return ordered;
   const [dragged] = ordered.splice(from, 1);
-  ordered.splice(to, 0, dragged);
+  const target = ordered.findIndex((item) => calendarItemKey(item) === targetKey);
+  if (target < 0) return sortItemsForDate(items, date);
+  ordered.splice(target + (placement === 'after' ? 1 : 0), 0, dragged);
   return ordered.map((item, displayOrder) => ({
     ...item, displayOrderByDate: { ...item.displayOrderByDate, [date]: displayOrder },
   }));
