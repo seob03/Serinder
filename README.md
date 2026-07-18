@@ -43,6 +43,8 @@ npm run dev -- --host 127.0.0.1
 | `DB_URL` | `jdbc:postgresql://localhost:5432/serinder` | PostgreSQL JDBC URL |
 | `DB_USER` | `serinder` | 데이터베이스 사용자 |
 | `DB_PASSWORD` | `serinder` | 데이터베이스 비밀번호 |
+| `CALENDAR_SUBSCRIPTION_ENCRYPTION_KEY` | 로컬 개발 전용 키 | ICS URL AES-256-GCM 암호화 키(Base64 인코딩한 32바이트). 운영에서는 반드시 고유 키로 교체 |
+| `CALENDAR_SUBSCRIPTION_REFRESH_INTERVAL_MS` | `3600000` | 활성 ICS 구독 자동 갱신 간격(밀리초) |
 
 운영 환경에서는 기본 자격 증명을 사용하지 마세요.
 
@@ -76,6 +78,7 @@ npm run e2e
 - 인증은 브라우저 세션 쿠키(`JSESSIONID`)를 사용합니다. 쿠키는 `HttpOnly`, `SameSite=Lax`이며 로그인 시 세션 ID가 교체되고 로그아웃 시 폐기됩니다.
 - 상태 변경 요청은 `XSRF-TOKEN` 쿠키와 `X-XSRF-TOKEN` 헤더를 사용하는 CSRF 검증을 거칩니다.
 - ICS 파일은 최대 5MB이며 한 번에 최대 5,000개 이벤트를 처리합니다.
+- ICS 구독 URL은 HTTPS 공개 호스트만 허용하고 AES-256-GCM으로 암호화해 저장합니다. 리다이렉트는 따르지 않으며 응답 본문도 5MB로 제한합니다.
 - 가져온 일정의 제목·시간·강좌 등 원본 필드는 읽기 전용입니다. 완료 상태와 개인 메모만 사용자가 변경할 수 있습니다.
 - 빈 캘린더를 다시 가져와 기존 일정을 한꺼번에 보관 처리하는 동작은 거부됩니다.
 

@@ -16,6 +16,7 @@ import com.serinder.calendarimport.CalendarImportFailedException;
 import com.serinder.calendarimport.ConcurrentImportException;
 import com.serinder.calendarimport.ImportTooLargeException;
 import com.serinder.calendarimport.InvalidCalendarException;
+import com.serinder.calendarsubscription.CalendarSubscriptionRefreshException;
 import org.springframework.web.multipart.MaxUploadSizeExceededException;
 
 @RestControllerAdvice
@@ -69,6 +70,12 @@ public class GlobalExceptionHandler {
     ResponseEntity<ApiError> importFailed(HttpServletRequest request) {
         return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).body(error(
                 "IMPORT_FAILED", "Calendar import failed", Map.of(), request));
+    }
+
+    @ExceptionHandler(CalendarSubscriptionRefreshException.class)
+    ResponseEntity<ApiError> subscriptionRefreshFailed(HttpServletRequest request) {
+        return ResponseEntity.status(HttpStatus.BAD_GATEWAY).body(error(
+                "CALENDAR_REFRESH_FAILED", "Calendar subscription refresh failed", Map.of(), request));
     }
 
     @ExceptionHandler(ResourceNotFoundException.class)
