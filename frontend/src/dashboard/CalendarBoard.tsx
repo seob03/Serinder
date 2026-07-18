@@ -1,4 +1,5 @@
 import type { CalendarItem } from '../api/calendar';
+import { CALENDAR_DRAG_TYPE } from '../todos/todoScheduling';
 
 interface CalendarBoardProps {
   month: Date;
@@ -10,6 +11,7 @@ interface CalendarBoardProps {
   onExpandWeek(): void;
   onSelectDate(date: string): void;
   onSelectItem(item: CalendarItem): void;
+  onDropItem?(itemKey: string, date: string): void;
 }
 
 export function CalendarBoard(props: CalendarBoardProps) {
@@ -34,14 +36,18 @@ export function CalendarBoard(props: CalendarBoardProps) {
         const dayItems = itemsForDate(items, key);
         const chips = monthChips(dayItems);
         const outside = date.getMonth() !== month.getMonth();
-        return <div key={key} className={`day-cell${outside ? ' outside-month' : ''}${key === selectedDate ? ' selected-day' : ''}`}>
+        return <div key={key} aria-label={`${key} Todo 놓기`}
+          className={`day-cell${outside ? ' outside-month' : ''}${key === selectedDate ? ' selected-day' : ''}`}
+          onDragOver={(event) => { event.preventDefault(); event.dataTransfer.dropEffect = 'move'; }}
+          onDrop={(event) => { event.preventDefault(); props.onDropItem?.(event.dataTransfer.getData(CALENDAR_DRAG_TYPE), key); }}>
           <button className="day-number" type="button" aria-label={`${date.getFullYear()}년 ${date.getMonth() + 1}월 ${date.getDate()}일 선택`}
             onClick={() => props.onSelectDate(key)}>{date.getDate()}</button>
           <div className="day-items">
             {chips.slice(0, 3).map((chip) => <button key={chip.key} type="button"
               aria-label={chip.ariaLabel}
               className={`calendar-chip${chip.completed ? ' completed' : ''}`} style={{ '--item-color': chip.color } as React.CSSProperties}
-              onClick={() => chip.item ? props.onSelectItem(chip.item) : props.onSelectDate(key)}>{chip.title}</button>)}
+              onClick={() => chip.item ? props.onSelectItem(chip.item) : props.onSelectDate(key)}>
+              {chip.item?.important && <span aria-label="중요">★ </span>}{chip.title}</button>)}
             {chips.length > 3 && <span className="overflow-count">외 {chips.length - 3}개</span>}
           </div>
         </div>;

@@ -1,4 +1,5 @@
 import type { CalendarItem } from '../api/calendar';
+import { CALENDAR_DRAG_TYPE, calendarItemKey } from '../todos/todoScheduling';
 
 interface TodayPanelProps {
   date: string;
@@ -7,6 +8,7 @@ interface TodayPanelProps {
   onToggle(item: CalendarItem): void;
   onSelect(item: CalendarItem): void;
   onCreate(): void;
+  onReorder?(draggedKey: string, targetKey: string): void;
 }
 
 export function TodayPanel(props: TodayPanelProps) {
@@ -19,11 +21,22 @@ export function TodayPanel(props: TodayPanelProps) {
     <progress max={Math.max(props.items.length, 1)} value={completed}>{completed} / {props.items.length}</progress>
     {props.error && <p className="form-error" role="alert">{props.error}</p>}
     {props.items.length === 0 ? <p className="empty-day">이 날짜에는 일정이 없습니다.</p> : <ul className="today-list">
-      {props.items.map((item) => <li key={`${item.type}-${item.id}`}>
+      {[...props.items].sort((left, right) => left.displayOrder - right.displayOrder || left.startsAt.localeCompare(right.startsAt))
+        .map((item) => <li key={`${item.type}-${item.id}`} draggable aria-label={`${item.title} 순서 이동`}
+        style={{ '--item-color': item.color } as React.CSSProperties}
+        onDragStart={(event) => {
+          event.dataTransfer.effectAllowed = 'move';
+          event.dataTransfer.setData(CALENDAR_DRAG_TYPE, calendarItemKey(item));
+        }}
+        onDragOver={(event) => event.preventDefault()}
+        onDrop={(event) => {
+          event.preventDefault();
+          props.onReorder?.(event.dataTransfer.getData(CALENDAR_DRAG_TYPE), calendarItemKey(item));
+        }}>
         <input type="checkbox" checked={item.completed} aria-label={`${item.title} 완료`}
           onChange={() => props.onToggle(item)} />
         <button type="button" onClick={() => props.onSelect(item)}>
-          <span>{item.title} · {item.type === 'PERSONAL_TODO' ? '할 일' : item.courseName}</span>
+          <span>{item.important && <span aria-label="중요">★ </span>}{item.title} · {item.type === 'PERSONAL_TODO' ? '할 일' : item.courseName}</span>
           <small>{formatTime(item)}</small>
         </button>
       </li>)}

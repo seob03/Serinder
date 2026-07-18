@@ -1,5 +1,6 @@
 import type { CalendarItem } from '../api/calendar';
 import { addDaysToDateKey, itemsForDate } from './CalendarBoard';
+import { CALENDAR_DRAG_TYPE, calendarItemKey } from '../todos/todoScheduling';
 
 interface WeekBoardProps {
   weekStart: string;
@@ -11,6 +12,8 @@ interface WeekBoardProps {
   onShowMonth(): void;
   onSelectDate(date: string): void;
   onSelectItem(item: CalendarItem, renderedDate: string): void;
+  onDropItem?(itemKey: string, date: string): void;
+  onReorder?(draggedKey: string, targetKey: string, date: string): void;
 }
 
 const weekdays = ['일', '월', '화', '수', '목', '금', '토'];
@@ -32,8 +35,12 @@ export function WeekBoard(props: WeekBoardProps) {
     <div className="week-grid">
       {days.map((key, index) => {
         const [year, month, day] = key.split('-').map(Number);
-        const dayItems = itemsForDate(props.items, key);
-        return <article key={key} className={`week-day${key === props.selectedDate ? ' selected-day' : ''}`}>
+        const dayItems = itemsForDate(props.items, key).sort((left, right) => left.displayOrder - right.displayOrder
+          || left.startsAt.localeCompare(right.startsAt));
+        return <article key={key} aria-label={`${key} Todo 놓기`}
+          className={`week-day${key === props.selectedDate ? ' selected-day' : ''}`}
+          onDragOver={(event) => { event.preventDefault(); event.dataTransfer.dropEffect = 'move'; }}
+          onDrop={(event) => { event.preventDefault(); props.onDropItem?.(event.dataTransfer.getData(CALENDAR_DRAG_TYPE), key); }}>
           <header className="week-day-header">
             <span>{weekdays[index]}</span>
             <button className="day-number" type="button"
@@ -41,10 +48,21 @@ export function WeekBoard(props: WeekBoardProps) {
               onClick={() => props.onSelectDate(key)}>{day}</button>
           </header>
           <div className="day-items">
-            {dayItems.map((item) => <button key={`${item.type}-${item.id}`} type="button"
+            {dayItems.map((item) => <button key={`${item.type}-${item.id}`} type="button" draggable
+              aria-label={item.title}
               className={`calendar-chip${item.completed ? ' completed' : ''}`}
               style={{ '--item-color': item.color } as React.CSSProperties}
-              onClick={() => props.onSelectItem(item, key)}>{item.title}</button>)}
+              onDragStart={(event) => {
+                event.dataTransfer.effectAllowed = 'move';
+                event.dataTransfer.setData(CALENDAR_DRAG_TYPE, calendarItemKey(item));
+              }}
+              onDragOver={(event) => event.preventDefault()}
+              onDrop={(event) => {
+                event.preventDefault(); event.stopPropagation();
+                props.onReorder?.(event.dataTransfer.getData(CALENDAR_DRAG_TYPE), calendarItemKey(item), key);
+              }}
+              onClick={() => props.onSelectItem(item, key)}>
+              {item.important && <span aria-label="중요">★ </span>}{item.title}</button>)}
           </div>
         </article>;
       })}

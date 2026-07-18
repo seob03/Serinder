@@ -58,6 +58,7 @@ button:disabled { cursor: wait; opacity: 0.65; }
 .dashboard-left, .dashboard-right { position: relative; min-width: 0; }
 .dashboard-left { min-height: 100vh; overflow: hidden; background: var(--color-burgundy); }
 .dashboard-left > div, .dashboard-sidebar { min-height: 100%; }
+.dashboard-left > div { height: 100vh; overflow-y: auto; }
 .dashboard-sidebar { padding: 2rem 3.5rem 2rem 1.25rem; color: white; background: var(--color-burgundy); }
 .panel-toggle { position: absolute; z-index: 2; display: grid; place-items: center; width: 2.1rem; height: 2.1rem; padding: 0; border-radius: 50%; font-size: 1.5rem; font-weight: 800; line-height: 1; }
 .panel-toggle:focus-visible { outline: 3px solid #e5b8c2; outline-offset: 2px; }
@@ -72,6 +73,22 @@ button:disabled { cursor: wait; opacity: 0.65; }
 .course-filters h2 { font-size: 0.8rem; letter-spacing: 0.12em; text-transform: uppercase; opacity: 0.75; }
 .course-filter { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 0.6rem; padding: 0.55rem 0; font-size: 0.9rem; }
 .course-filter input[type="color"] { width: 1.5rem; height: 1.5rem; padding: 0; border: 1px solid #ffffff66; border-radius: 50%; overflow: hidden; }
+.todo-folders { margin-top: 1.5rem; }
+.sidebar-section-title { display: flex; align-items: center; justify-content: space-between; }
+.sidebar-section-title h2, .course-filters h2 { font-size: 0.8rem; letter-spacing: 0.12em; text-transform: uppercase; opacity: 0.75; }
+.sidebar-section-title button, .todo-folder-header button, .folder-name-form button { padding: 0.2rem 0.35rem; color: white; background: transparent; border: 0; border-radius: 0.35rem; }
+.sidebar-section-title button:hover, .todo-folder-header button:hover, .folder-name-form button:hover { background: #ffffff1f; }
+.todo-folder { margin-top: 0.55rem; }
+.todo-folder-header { display: grid; grid-template-columns: minmax(0, 1fr) auto auto auto; align-items: center; gap: 0.15rem; min-height: 1.8rem; }
+.todo-folder-header > button:first-child, .todo-folder-header > span:first-child { overflow: hidden; text-align: left; text-overflow: ellipsis; white-space: nowrap; font-weight: 750; }
+.folder-count { display: inline-grid; place-items: center; min-width: 1.45rem; height: 1.45rem; padding-inline: 0.35rem; color: var(--color-burgundy); background: white; border-radius: 999px; font-size: 0.72rem; font-weight: 900; }
+.folder-name-form { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0.25rem; margin: 0.35rem 0; }
+.folder-name-form input { min-width: 0; padding: 0.4rem 0.5rem; color: var(--color-navy); border: 1px solid #ffffff66; border-radius: 0.35rem; }
+.sidebar-todo-list { display: grid; gap: 0.25rem; margin: 0.3rem 0 0; padding: 0; list-style: none; }
+.sidebar-todo-list li { min-width: 0; background: #ffffff12; border-left: 3px solid var(--item-color); border-radius: 0.25rem; }
+.sidebar-todo-list button { display: block; width: 100%; overflow: hidden; padding: 0.42rem 0.5rem; color: white; text-align: left; text-overflow: ellipsis; white-space: nowrap; background: transparent; border: 0; cursor: grab; }
+.sidebar-todo-list button:active { cursor: grabbing; }
+.empty-folder { margin: 0.25rem 0 0.4rem; padding-left: 0.55rem; font-size: 0.72rem; opacity: 0.65; }
 .dashboard-main { min-width: 0; padding: 3.75rem 1.5rem 2rem; }
 .dashboard-actions { display: flex; justify-content: flex-end; margin-bottom: 0.75rem; }
 .calendar-board { overflow: hidden; background: var(--color-paper); border: 1px solid var(--color-border); border-radius: var(--radius-panel); box-shadow: 0 0.75rem 2rem #17233c0d; }
@@ -110,24 +127,33 @@ button:disabled { cursor: wait; opacity: 0.65; }
 .progress-label { margin-bottom: 0.35rem; color: var(--color-muted); font-size: 0.8rem; font-weight: 800; }
 .today-panel progress { width: 100%; accent-color: var(--color-burgundy); }
 .today-list { display: grid; gap: 0.4rem; padding: 0; list-style: none; }
-.today-list li { display: grid; grid-template-columns: auto 1fr; align-items: center; gap: 0.5rem; padding: 0.55rem; background: white; border: 1px solid var(--color-border); border-radius: 0.5rem; }
+.today-list li { display: grid; grid-template-columns: auto 1fr; align-items: center; gap: 0.5rem; padding: 0.55rem; background: color-mix(in srgb, var(--item-color) 5%, white); border: 1px solid var(--color-border); border-left: 3px solid var(--item-color); border-radius: 0.5rem; cursor: grab; }
+.today-list li:active { cursor: grabbing; }
 .today-list li > button { display: grid; gap: 0.15rem; min-width: 0; padding: 0; text-align: left; background: transparent; border: 0; }
 .today-list span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 700; }
 .today-list small, .empty-day { color: var(--color-muted); }
 .empty-day { padding: 2rem 0; text-align: center; }
 .item-detail label, .todo-editor label { display: grid; gap: 0.35rem; margin-top: 0.9rem; font-weight: 700; }
-.item-detail input, .item-detail textarea, .todo-editor input, .todo-editor textarea { width: 100%; padding: 0.65rem; color: var(--color-navy); background: white; border: 1px solid var(--color-border); border-radius: 0.45rem; }
+.item-detail input, .item-detail textarea, .todo-editor input, .todo-editor textarea, .todo-editor select { width: 100%; padding: 0.65rem; color: var(--color-navy); background: white; border: 1px solid var(--color-border); border-radius: 0.45rem; }
 .item-detail textarea, .todo-editor textarea { min-height: 7rem; resize: vertical; }
 .item-detail .primary-button, .todo-editor .primary-button { width: 100%; }
 .todo-editor .check-label { display: flex; align-items: center; }
 .todo-editor .check-label input { width: auto; }
+.todo-date-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.5rem; }
+.todo-palette { display: flex; flex-wrap: wrap; gap: 0.45rem; margin: 0.9rem 0 0; padding: 0; border: 0; }
+.todo-palette legend { width: 100%; margin-bottom: 0.25rem; font-weight: 700; }
+.todo-palette label { position: relative; display: block; margin: 0; cursor: pointer; }
+.todo-palette input { position: absolute; width: 1px; height: 1px; opacity: 0; }
+.todo-palette span { display: block; width: 1.65rem; height: 1.65rem; background: var(--todo-color); border: 2px solid white; border-radius: 50%; box-shadow: 0 0 0 1px var(--color-border); }
+.todo-palette input:checked + span { box-shadow: 0 0 0 3px var(--color-navy); }
+.todo-palette input:focus-visible + span { outline: 3px solid #7b233647; outline-offset: 3px; }
 .delete-actions { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; margin-top: 1rem; color: #a11a2f; }
 @media (max-width: 1100px) {
   .dashboard-layout { grid-template-columns: var(--left-panel-width) minmax(32rem, 1fr) var(--right-panel-width); }
   .dashboard-layout.left-panel-open { --left-panel-width: 12rem; }
   .dashboard-layout.right-panel-open { --right-panel-width: 19rem; }
 }
-@media (max-width: 900px) { .session-bar { position: static; justify-content: flex-end; padding: 0.5rem 1rem; } .dashboard-layout { grid-template-columns: 1fr; } .dashboard-left { min-height: 3rem; } .dashboard-sidebar { padding: 1rem 3.5rem 1rem 1rem; } .dashboard-sidebar nav { grid-template-columns: 1fr 1fr; } .course-filters { margin-top: 1rem; } .course-filter { display: inline-grid; margin-right: 1rem; } .dashboard-main { order: 3; padding-top: 1rem; } .dashboard-right { order: 2; min-height: 3rem; padding: 1rem; } .right-panel-open .dashboard-right { padding-top: 4rem; } .panel-toggle-right { top: 1rem; right: 1rem; left: auto; } .today-panel, .item-detail, .todo-editor { position: static; } }
+@media (max-width: 900px) { .session-bar { position: static; justify-content: flex-end; padding: 0.5rem 1rem; } .dashboard-layout { grid-template-columns: 1fr; } .dashboard-left { min-height: 3rem; } .dashboard-left > div { height: auto; } .dashboard-sidebar { padding: 1rem 3.5rem 1rem 1rem; } .dashboard-sidebar nav { grid-template-columns: 1fr 1fr; } .course-filters { margin-top: 1rem; } .course-filter { display: inline-grid; margin-right: 1rem; } .dashboard-main { order: 3; padding-top: 1rem; } .dashboard-right { order: 2; min-height: 3rem; padding: 1rem; } .right-panel-open .dashboard-right { padding-top: 4rem; } .panel-toggle-right { top: 1rem; right: 1rem; left: auto; } .today-panel, .item-detail, .todo-editor { position: static; } }
 @media (max-width: 480px) {
   .dashboard-main { padding-inline: 0.5rem; }
   .calendar-toolbar { grid-template-columns: minmax(0, 1fr) auto; gap: 0.75rem; padding: 0.8rem; }

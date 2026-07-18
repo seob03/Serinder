@@ -1,10 +1,11 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import type { CalendarItem, Course } from '../api/calendar';
+import type { CalendarItem, Course, TodoFolder } from '../api/calendar';
 import { DashboardPage } from './DashboardPage';
 
 let items: CalendarItem[];
 let courses: Course[];
+let folders: TodoFolder[];
 let failCompletion = false;
 let expireTodoSession = false;
 const requests: Request[] = [];
@@ -21,6 +22,7 @@ beforeEach(() => {
     { id: 'course-ds', name: '자료구조', color: '#2563EB' },
     { id: 'course-os', name: '운영체제', color: '#16A34A' },
   ];
+  folders = [{ id: 'folder-study', name: '학업', collapsed: false }];
   items = [
     imported('event-ds', '3주차 퀴즈 제출', '2026-07-14T01:00:00Z', courses[0]),
     imported('event-os', '운영체제 강의', '2026-07-14T03:00:00Z', courses[1]),
@@ -267,15 +269,68 @@ it('creates, edits, and deletes a personal todo', async () => {
   fireEvent.click(screen.getByRole('button', { name: '새 할 일' }));
   fireEvent.change(screen.getByLabelText('할 일 제목'), { target: { value: '책 반납' } });
   fireEvent.click(screen.getByRole('button', { name: '할 일 저장' }));
-  expect(await screen.findByText('책 반납')).toBeInTheDocument();
+  expect(await screen.findByRole('button', { name: '책 반납' })).toBeInTheDocument();
 
-  fireEvent.click(screen.getByText('책 반납'));
+  fireEvent.click(screen.getByRole('button', { name: '책 반납' }));
   fireEvent.change(screen.getByLabelText('할 일 제목'), { target: { value: '도서관 책 반납' } });
   fireEvent.click(screen.getByRole('button', { name: '변경 저장' }));
-  expect(await screen.findByText('도서관 책 반납')).toBeInTheDocument();
+  expect(await screen.findByRole('button', { name: '도서관 책 반납' })).toBeInTheDocument();
   fireEvent.click(screen.getByRole('button', { name: '할 일 삭제' }));
   fireEvent.click(screen.getByRole('button', { name: '삭제 확인' }));
-  await waitFor(() => expect(screen.queryByText('도서관 책 반납')).not.toBeInTheDocument());
+  await waitFor(() => expect(screen.queryByRole('button', { name: '도서관 책 반납' })).not.toBeInTheDocument());
+});
+
+it('loads, collapses, creates, and renames todo folders', async () => {
+  items = [personal('todo-study', '시험 준비', '2026-07-14T00:00:00Z', {
+    folderId: 'folder-study', folderName: '학업',
+  })];
+  render(<DashboardPage />);
+  expect(await screen.findByRole('button', { name: '시험 준비 할 일 열기' })).toBeInTheDocument();
+
+  fireEvent.click(screen.getByRole('button', { name: '학업 폴더 접기' }));
+  expect(await screen.findByLabelText('학업 미완료 1개')).toBeInTheDocument();
+
+  fireEvent.click(screen.getByRole('button', { name: '새 Todo 폴더' }));
+  fireEvent.change(screen.getByLabelText('새 폴더 이름'), { target: { value: '개인' } });
+  fireEvent.submit(screen.getByLabelText('새 폴더 이름').closest('form')!);
+  expect(await screen.findByRole('button', { name: '개인 폴더 접기' })).toBeInTheDocument();
+
+  fireEvent.click(screen.getByRole('button', { name: '개인 폴더 이름 변경' }));
+  fireEvent.change(screen.getByLabelText('개인 폴더 이름'), { target: { value: '생활' } });
+  fireEvent.submit(screen.getByLabelText('개인 폴더 이름').closest('form')!);
+  expect(await screen.findByRole('button', { name: '생활 폴더 접기' })).toBeInTheDocument();
+});
+
+it('moves a sidebar todo onto a month date and persists native day ordering for todos and imported events', async () => {
+  items = [
+    personal('todo-first', '첫 번째', '2026-07-14T01:00:00Z', { displayOrder: 0 }),
+    { ...imported('event-second', '두 번째', '2026-07-14T02:00:00Z', courses[0]), displayOrder: 1 },
+  ];
+  render(<DashboardPage />);
+  const orderDrag = {
+    setData: vi.fn(), getData: vi.fn().mockReturnValue('IMPORTED_EVENT:event-second'), effectAllowed: '', dropEffect: '',
+  };
+  fireEvent.dragStart(await screen.findByLabelText('두 번째 순서 이동'), { dataTransfer: orderDrag });
+  fireEvent.drop(screen.getByLabelText('첫 번째 순서 이동'), { dataTransfer: orderDrag });
+  await waitFor(() => {
+    expect(requests.some((request) => new URL(request.url).pathname === '/api/events/event-second/state'
+      && request.method === 'PATCH')).toBe(true);
+    expect(requests.some((request) => new URL(request.url).pathname === '/api/todos/todo-first'
+      && request.method === 'PATCH')).toBe(true);
+  });
+
+  const dragData = {
+    setData: vi.fn(), getData: vi.fn().mockReturnValue('PERSONAL_TODO:todo-first'), effectAllowed: '', dropEffect: '',
+  };
+  fireEvent.dragStart(await screen.findByRole('button', { name: '첫 번째 할 일 열기' }), { dataTransfer: dragData });
+  const requestCountBeforeMove = requests.length;
+  fireEvent.drop(screen.getByLabelText('2026-07-18 Todo 놓기'), { dataTransfer: dragData });
+  await waitFor(async () => {
+    const movePatches = requests.slice(requestCountBeforeMove).filter((request) =>
+      new URL(request.url).pathname === '/api/todos/todo-first' && request.method === 'PATCH');
+    const bodies = await Promise.all(movePatches.map((request) => request.clone().json() as Promise<Record<string, unknown>>));
+    expect(bodies).toContainEqual(expect.objectContaining({ dueAt: '2026-07-18T01:00:00.000Z' }));
+  });
 });
 
 it('rolls an optimistic completion back when the API fails', async () => {
@@ -309,10 +364,29 @@ it('shows an empty date and preserves a todo draft after session expiry', async 
 
 async function handleFetch(input: RequestInfo | URL, init?: RequestInit) {
   const request = new Request(input, init);
-  requests.push(request);
+  requests.push(request.clone());
   const { pathname } = new URL(request.url);
   if (pathname === '/api/auth/csrf') return json({ token: 'csrf-token' });
   if (pathname === '/api/courses' && request.method === 'GET') return json(courses);
+  if (pathname === '/api/todo-folders' && request.method === 'GET') return json(folders);
+  if (pathname === '/api/todo-folders' && request.method === 'POST') {
+    const body = await request.json() as { name: string };
+    const created = { id: `folder-${body.name}`, name: body.name, collapsed: false };
+    folders = [...folders, created];
+    return json(created, 201);
+  }
+  if (pathname.startsWith('/api/todo-folders/') && request.method === 'PATCH') {
+    const id = pathname.split('/').at(-1)!;
+    const patch = await request.json() as Partial<TodoFolder>;
+    folders = folders.map((folder) => folder.id === id ? { ...folder, ...patch } : folder);
+    return json(folders.find((folder) => folder.id === id));
+  }
+  if (pathname.startsWith('/api/todo-folders/') && request.method === 'DELETE') {
+    const id = pathname.split('/').at(-1)!;
+    folders = folders.filter((folder) => folder.id !== id);
+    items = items.map((item) => item.folderId === id ? { ...item, folderId: null, folderName: null } : item);
+    return new Response(null, { status: 204 });
+  }
   if (pathname === '/api/calendar-items') return json(items);
   if (pathname.startsWith('/api/courses/') && request.method === 'PATCH') {
     const id = pathname.split('/').at(-1)!;
@@ -329,19 +403,26 @@ async function handleFetch(input: RequestInfo | URL, init?: RequestInit) {
   }
   if (pathname === '/api/todos' && request.method === 'POST') {
     if (expireTodoSession) return json({ code: 'UNAUTHORIZED', message: 'expired', fieldErrors: {}, traceId: 'trace-auth' }, 401);
-    const body = await request.json() as { title: string; note: string; dueAt: string; allDay: boolean };
+    const body = await request.json() as { title: string; note: string; dueAt: string; endsAt: string | null; allDay: boolean;
+      color: string; important: boolean; folderId: string | null };
     const created: CalendarItem = {
       type: 'PERSONAL_TODO', id: 'todo-new', title: body.title, note: body.note,
-      startsAt: `${body.dueAt}T00:00:00Z`, endsAt: null, allDay: body.allDay,
-      completed: false, completedAt: null, color: '#7B2336', courseId: null, courseName: null,
+      startsAt: body.allDay ? `${body.dueAt}T00:00:00Z` : body.dueAt, endsAt: body.endsAt, allDay: body.allDay,
+      completed: false, completedAt: null, color: body.color, courseId: null, courseName: null,
+      important: body.important, folderId: body.folderId,
+      folderName: folders.find((folder) => folder.id === body.folderId)?.name ?? null, displayOrder: 0,
     };
     items = [...items, created];
     return json(created, 201);
   }
   if (pathname.startsWith('/api/todos/') && request.method === 'PATCH') {
     const id = pathname.split('/').at(-1)!;
-    const patch = await request.json() as Partial<CalendarItem>;
-    items = items.map((item) => item.id === id ? { ...item, ...patch } : item);
+    const patch = await request.json() as Partial<CalendarItem> & { dueAt?: string };
+    items = items.map((item) => item.id === id ? {
+      ...item, ...patch, startsAt: patch.dueAt ?? item.startsAt,
+      folderName: patch.folderId === undefined ? item.folderName
+        : folders.find((folder) => folder.id === patch.folderId)?.name ?? null,
+    } : item);
     return json(items.find((item) => item.id === id));
   }
   if (pathname.startsWith('/api/todos/') && request.method === 'DELETE') {
@@ -355,13 +436,15 @@ async function handleFetch(input: RequestInfo | URL, init?: RequestInit) {
 function imported(id: string, title: string, startsAt: string, course: Course): CalendarItem {
   return { type: 'IMPORTED_EVENT', id, title, startsAt, endsAt: null, allDay: false,
     completed: false, completedAt: null, note: null, color: course.color,
-    courseId: course.id, courseName: course.name };
+    courseId: course.id, courseName: course.name, important: false, folderId: null,
+    folderName: null, displayOrder: 0 };
 }
 
-function personal(id: string, title: string, startsAt: string): CalendarItem {
+function personal(id: string, title: string, startsAt: string, overrides: Partial<CalendarItem> = {}): CalendarItem {
   return { type: 'PERSONAL_TODO', id, title, startsAt, endsAt: null, allDay: false,
     completed: false, completedAt: null, note: null, color: '#7B2336',
-    courseId: null, courseName: null };
+    courseId: null, courseName: null, important: false, folderId: null,
+    folderName: null, displayOrder: 0, ...overrides };
 }
 
 function json(body: unknown, status = 200) {
