@@ -39,6 +39,7 @@ export function CalendarBoard(props: CalendarBoardProps) {
             onClick={() => props.onSelectDate(key)}>{date.getDate()}</button>
           <div className="day-items">
             {chips.slice(0, 3).map((chip) => <button key={chip.key} type="button"
+              aria-label={chip.ariaLabel}
               className={`calendar-chip${chip.completed ? ' completed' : ''}`} style={{ '--item-color': chip.color } as React.CSSProperties}
               onClick={() => chip.item ? props.onSelectItem(chip.item) : props.onSelectDate(key)}>{chip.title}</button>)}
             {chips.length > 3 && <span className="overflow-count">외 {chips.length - 3}개</span>}
@@ -54,6 +55,7 @@ interface MonthChip {
   title: string;
   color: string;
   completed: boolean;
+  ariaLabel?: string;
   item?: CalendarItem;
 }
 
@@ -72,11 +74,13 @@ function monthChips(items: CalendarItem[]): MonthChip[] {
     emittedCourses.add(item.courseId);
     const group = importedByCourse.get(item.courseId) ?? [item];
     if (group.length === 1) return [itemChip(item)];
+    const completed = group.every((groupItem) => groupItem.completed);
     return [{
       key: `course-${item.courseId}`,
       title: `${item.courseName ?? item.title} · ${group.length}개`,
       color: item.color,
-      completed: group.every((groupItem) => groupItem.completed),
+      completed,
+      ariaLabel: `${item.courseName ?? item.title} · ${group.length}개, ${completed ? '전체 완료' : '미완료 포함'}`,
     }];
   });
 }
@@ -101,6 +105,21 @@ export function seoulDateKey(value: string) {
   }).formatToParts(new Date(value));
   const part = (type: string) => parts.find((entry) => entry.type === type)?.value;
   return `${part('year')}-${part('month')}-${part('day')}`;
+}
+
+export function addDaysToDateKey(date: string, days: number) {
+  const [year, month, day] = date.split('-').map(Number);
+  const shifted = new Date(Date.UTC(year, month - 1, day + days));
+  return `${shifted.getUTCFullYear()}-${String(shifted.getUTCMonth() + 1).padStart(2, '0')}-${String(shifted.getUTCDate()).padStart(2, '0')}`;
+}
+
+export function startOfWeekKey(date: string) {
+  const [year, month, day] = date.split('-').map(Number);
+  return addDaysToDateKey(date, -new Date(Date.UTC(year, month - 1, day)).getUTCDay());
+}
+
+export function seoulMidnight(date: string) {
+  return new Date(`${date}T00:00:00+09:00`);
 }
 
 export function itemsForDate(items: CalendarItem[], date: string) {

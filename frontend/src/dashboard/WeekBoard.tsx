@@ -1,8 +1,8 @@
 import type { CalendarItem } from '../api/calendar';
-import { itemsForDate, localDateKey } from './CalendarBoard';
+import { addDaysToDateKey, itemsForDate } from './CalendarBoard';
 
 interface WeekBoardProps {
-  weekStart: Date;
+  weekStart: string;
   items: CalendarItem[];
   selectedDate: string;
   onPrevious(): void;
@@ -10,13 +10,13 @@ interface WeekBoardProps {
   onThisWeek(): void;
   onShowMonth(): void;
   onSelectDate(date: string): void;
-  onSelectItem(item: CalendarItem): void;
+  onSelectItem(item: CalendarItem, renderedDate: string): void;
 }
 
 const weekdays = ['일', '월', '화', '수', '목', '금', '토'];
 
 export function WeekBoard(props: WeekBoardProps) {
-  const days = Array.from({ length: 7 }, (_, index) => addDays(props.weekStart, index));
+  const days = Array.from({ length: 7 }, (_, index) => addDaysToDateKey(props.weekStart, index));
   const weekEnd = days[6];
 
   return <section className="calendar-board week-board" aria-label="주간 달력">
@@ -30,21 +30,21 @@ export function WeekBoard(props: WeekBoardProps) {
       <button className="calendar-view-toggle" type="button" onClick={props.onShowMonth}>월간 보기</button>
     </header>
     <div className="week-grid">
-      {days.map((date, index) => {
-        const key = localDateKey(date);
+      {days.map((key, index) => {
+        const [year, month, day] = key.split('-').map(Number);
         const dayItems = itemsForDate(props.items, key);
         return <article key={key} className={`week-day${key === props.selectedDate ? ' selected-day' : ''}`}>
           <header className="week-day-header">
             <span>{weekdays[index]}</span>
             <button className="day-number" type="button"
-              aria-label={`${date.getFullYear()}년 ${date.getMonth() + 1}월 ${date.getDate()}일 선택`}
-              onClick={() => props.onSelectDate(key)}>{date.getDate()}</button>
+              aria-label={`${year}년 ${month}월 ${day}일 선택`}
+              onClick={() => props.onSelectDate(key)}>{day}</button>
           </header>
           <div className="day-items">
             {dayItems.map((item) => <button key={`${item.type}-${item.id}`} type="button"
               className={`calendar-chip${item.completed ? ' completed' : ''}`}
               style={{ '--item-color': item.color } as React.CSSProperties}
-              onClick={() => props.onSelectItem(item)}>{item.title}</button>)}
+              onClick={() => props.onSelectItem(item, key)}>{item.title}</button>)}
           </div>
         </article>;
       })}
@@ -52,16 +52,14 @@ export function WeekBoard(props: WeekBoardProps) {
   </section>;
 }
 
-function addDays(date: Date, days: number) {
-  return new Date(date.getFullYear(), date.getMonth(), date.getDate() + days);
-}
-
-function weekLabel(start: Date, end: Date) {
-  if (start.getFullYear() !== end.getFullYear()) {
-    return `${start.getFullYear()}년 ${start.getMonth() + 1}월 ${start.getDate()}일 – ${end.getFullYear()}년 ${end.getMonth() + 1}월 ${end.getDate()}일`;
+function weekLabel(start: string, end: string) {
+  const [startYear, startMonth, startDay] = start.split('-').map(Number);
+  const [endYear, endMonth, endDay] = end.split('-').map(Number);
+  if (startYear !== endYear) {
+    return `${startYear}년 ${startMonth}월 ${startDay}일 – ${endYear}년 ${endMonth}월 ${endDay}일`;
   }
-  if (start.getMonth() !== end.getMonth()) {
-    return `${start.getFullYear()}년 ${start.getMonth() + 1}월 ${start.getDate()}일 – ${end.getMonth() + 1}월 ${end.getDate()}일`;
+  if (startMonth !== endMonth) {
+    return `${startYear}년 ${startMonth}월 ${startDay}일 – ${endMonth}월 ${endDay}일`;
   }
-  return `${start.getFullYear()}년 ${start.getMonth() + 1}월 ${start.getDate()}일 – ${end.getDate()}일`;
+  return `${startYear}년 ${startMonth}월 ${startDay}일 – ${endDay}일`;
 }

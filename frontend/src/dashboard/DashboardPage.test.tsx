@@ -104,6 +104,20 @@ it('opens a seven-day weekly calendar and navigates weeks', async () => {
   expect(screen.getByRole('region', { name: '월간 달력' })).toBeInTheDocument();
 });
 
+it('requests weekly items from Seoul midnight boundaries', async () => {
+  vi.setSystemTime(new Date('2026-07-11T16:00:00Z'));
+  render(<DashboardPage />);
+  fireEvent.click(await screen.findByRole('button', { name: '주간 확대' }));
+
+  await waitFor(() => {
+    const request = requests.filter((candidate) => new URL(candidate.url).pathname === '/api/calendar-items').at(-1)!;
+    const query = new URL(request.url).searchParams;
+    expect(query.get('from')).toBe('2026-07-11T15:00:00.000Z');
+    expect(query.get('to')).toBe('2026-07-18T15:00:00.000Z');
+  });
+  expect(screen.getByRole('button', { name: '2026년 7월 12일 선택' })).toBeInTheDocument();
+});
+
 it('summarizes same-course imports in month and keeps personal todos individual', async () => {
   items = [
     imported('event-ds-1', '퀴즈', '2026-07-15T01:00:00Z', courses[0]),
@@ -113,8 +127,8 @@ it('summarizes same-course imports in month and keeps personal todos individual'
 
   render(<DashboardPage />);
   const dateCell = (await screen.findByRole('button', { name: '2026년 7월 15일 선택' })).parentElement!;
-  expect(within(dateCell).getAllByRole('button', { name: '자료구조 · 2개' })).toHaveLength(1);
-  expect(within(dateCell).getByRole('button', { name: '자료구조 · 2개' })).not.toHaveClass('completed');
+  expect(within(dateCell).getAllByRole('button', { name: '자료구조 · 2개, 미완료 포함' })).toHaveLength(1);
+  expect(within(dateCell).getByRole('button', { name: '자료구조 · 2개, 미완료 포함' })).not.toHaveClass('completed');
   expect(within(dateCell).getByRole('button', { name: '책 반납' })).toBeInTheDocument();
 });
 
@@ -126,7 +140,7 @@ it('marks a monthly course summary complete only when every event is complete', 
 
   render(<DashboardPage />);
   const dateCell = (await screen.findByRole('button', { name: '2026년 7월 15일 선택' })).parentElement!;
-  expect(within(dateCell).getByRole('button', { name: '자료구조 · 2개' })).toHaveClass('completed');
+  expect(within(dateCell).getByRole('button', { name: '자료구조 · 2개, 전체 완료' })).toHaveClass('completed');
 });
 
 it('shows range items individually in week and selecting a spanned date fills its list', async () => {
@@ -140,7 +154,9 @@ it('shows range items individually in week and selecting a spanned date fills it
   const week = screen.getByRole('region', { name: '주간 달력' });
   expect(within(week).getAllByRole('button', { name: '여름 집중 세미나' })).toHaveLength(3);
 
-  fireEvent.click(within(week).getByRole('button', { name: '2026년 7월 16일 선택' }));
+  const dateColumn = within(week).getByRole('button', { name: '2026년 7월 16일 선택' }).closest('article')!;
+  fireEvent.click(within(dateColumn).getByRole('button', { name: '여름 집중 세미나' }));
+  fireEvent.click(screen.getByRole('button', { name: '닫기' }));
   expect(screen.getByRole('heading', { name: '7월 16일 일정' })).toBeInTheDocument();
   expect(screen.getByText('여름 집중 세미나 · 자료구조')).toBeInTheDocument();
 });

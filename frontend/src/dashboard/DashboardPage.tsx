@@ -4,7 +4,10 @@ import {
   updateImportedEvent, updateTodo, type CalendarItem, type Course, type TodoInput,
 } from '../api/calendar';
 import { TodoEditor } from '../todos/TodoEditor';
-import { CalendarBoard, itemsForDate, localDateKey, seoulDateKey } from './CalendarBoard';
+import {
+  addDaysToDateKey, CalendarBoard, itemsForDate, localDateKey, seoulDateKey,
+  seoulMidnight, startOfWeekKey,
+} from './CalendarBoard';
 import { ItemDetail } from './ItemDetail';
 import { Sidebar } from './Sidebar';
 import { TodayPanel } from './TodayPanel';
@@ -17,10 +20,11 @@ interface DashboardPageProps {
 
 export function DashboardPage({ revision = 0, onOpenImport }: DashboardPageProps) {
   const today = useMemo(() => new Date(), []);
-  const [month, setMonth] = useState(() => new Date(today.getFullYear(), today.getMonth(), 1));
+  const todayKey = useMemo(() => seoulDateKey(today.toISOString()), [today]);
+  const [month, setMonth] = useState(() => dateFromKey(`${todayKey.slice(0, 7)}-01`));
   const [calendarView, setCalendarView] = useState<'month' | 'week'>('month');
-  const [weekStart, setWeekStart] = useState(() => startOfWeek(today));
-  const [selectedDate, setSelectedDate] = useState(() => localDateKey(today));
+  const [weekStart, setWeekStart] = useState(() => startOfWeekKey(todayKey));
+  const [selectedDate, setSelectedDate] = useState(todayKey);
   const [courses, setCourses] = useState<Course[]>([]);
   const [items, setItems] = useState<CalendarItem[]>([]);
   const [visibleCourseIds, setVisibleCourseIds] = useState<Set<string>>(new Set());
@@ -49,14 +53,14 @@ export function DashboardPage({ revision = 0, onOpenImport }: DashboardPageProps
 
   useEffect(() => {
     let active = true;
-    const from = calendarView === 'month'
-      ? new Date(month.getFullYear(), month.getMonth(), 1)
+    const fromKey = calendarView === 'month'
+      ? localDateKey(new Date(month.getFullYear(), month.getMonth(), 1))
       : weekStart;
-    const to = calendarView === 'month'
-      ? new Date(month.getFullYear(), month.getMonth() + 1, 1)
-      : addDays(weekStart, 7);
+    const toKey = calendarView === 'month'
+      ? localDateKey(new Date(month.getFullYear(), month.getMonth() + 1, 1))
+      : addDaysToDateKey(weekStart, 7);
     setLoading(true);
-    getCalendarItems(from, to).then((loaded) => { if (active) setItems(loaded); })
+    getCalendarItems(seoulMidnight(fromKey), seoulMidnight(toKey)).then((loaded) => { if (active) setItems(loaded); })
       .catch(() => { if (active) setError('일정을 불러오지 못했습니다.'); })
       .finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
@@ -123,10 +127,10 @@ export function DashboardPage({ revision = 0, onOpenImport }: DashboardPageProps
     }
   }
 
-  function selectItem(item: CalendarItem) {
+  function selectItem(item: CalendarItem, renderedDate = seoulDateKey(item.startsAt)) {
     setSelectedItem(item);
     setCreating(false);
-    setSelectedDate(seoulDateKey(item.startsAt));
+    setSelectedDate(renderedDate);
   }
 
   return <div className="dashboard-layout">
@@ -140,14 +144,14 @@ export function DashboardPage({ revision = 0, onOpenImport }: DashboardPageProps
       {calendarView === 'month' ? <CalendarBoard month={month} items={visibleItems} selectedDate={selectedDate}
         onPrevious={() => setMonth(new Date(month.getFullYear(), month.getMonth() - 1, 1))}
         onNext={() => setMonth(new Date(month.getFullYear(), month.getMonth() + 1, 1))}
-        onToday={() => { setMonth(new Date(today.getFullYear(), today.getMonth(), 1)); setSelectedDate(localDateKey(today)); }}
-        onExpandWeek={() => { setWeekStart(startOfWeek(dateFromKey(selectedDate))); setCalendarView('week'); }}
+        onToday={() => { setMonth(dateFromKey(`${todayKey.slice(0, 7)}-01`)); setSelectedDate(todayKey); }}
+        onExpandWeek={() => { setWeekStart(startOfWeekKey(selectedDate)); setCalendarView('week'); }}
         onSelectDate={(date) => { setSelectedDate(date); setSelectedItem(null); setCreating(false); }}
         onSelectItem={selectItem} /> : <WeekBoard weekStart={weekStart} items={visibleItems} selectedDate={selectedDate}
-        onPrevious={() => setWeekStart((current) => addDays(current, -7))}
-        onNext={() => setWeekStart((current) => addDays(current, 7))}
-        onThisWeek={() => { setWeekStart(startOfWeek(today)); setSelectedDate(localDateKey(today)); }}
-        onShowMonth={() => { setMonth(new Date(weekStart.getFullYear(), weekStart.getMonth(), 1)); setCalendarView('month'); }}
+        onPrevious={() => setWeekStart((current) => addDaysToDateKey(current, -7))}
+        onNext={() => setWeekStart((current) => addDaysToDateKey(current, 7))}
+        onThisWeek={() => { setWeekStart(startOfWeekKey(todayKey)); setSelectedDate(todayKey); }}
+        onShowMonth={() => { setMonth(dateFromKey(`${weekStart.slice(0, 7)}-01`)); setCalendarView('month'); }}
         onSelectDate={(date) => { setSelectedDate(date); setSelectedItem(null); setCreating(false); }}
         onSelectItem={selectItem} />}
     </main>
@@ -165,12 +169,4 @@ export function DashboardPage({ revision = 0, onOpenImport }: DashboardPageProps
 function dateFromKey(date: string) {
   const [year, month, day] = date.split('-').map(Number);
   return new Date(year, month - 1, day);
-}
-
-function addDays(date: Date, days: number) {
-  return new Date(date.getFullYear(), date.getMonth(), date.getDate() + days);
-}
-
-function startOfWeek(date: Date) {
-  return addDays(date, -date.getDay());
 }
