@@ -48,6 +48,53 @@ it('filters courses and completes an imported item', async () => {
   expect(await screen.findByText('1 / 1 완료')).toBeInTheDocument();
 });
 
+it('collapses the left and right panels independently and keeps their open controls available', async () => {
+  render(<DashboardPage />);
+  expect(await screen.findByRole('heading', { name: '세린더' })).toBeInTheDocument();
+  expect(screen.getByRole('heading', { name: '7월 14일 일정' })).toBeInTheDocument();
+
+  fireEvent.click(screen.getByRole('button', { name: '왼쪽 패널 닫기' }));
+  expect(screen.queryByRole('heading', { name: '세린더' })).not.toBeInTheDocument();
+  expect(screen.getByRole('button', { name: '왼쪽 패널 열기' })).toBeInTheDocument();
+  expect(screen.getByRole('heading', { name: '7월 14일 일정' })).toBeInTheDocument();
+
+  fireEvent.click(screen.getByRole('button', { name: '오른쪽 패널 닫기' }));
+  expect(screen.queryByRole('heading', { name: '7월 14일 일정' })).not.toBeInTheDocument();
+  expect(screen.getByRole('button', { name: '오른쪽 패널 열기' })).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: '왼쪽 패널 열기' })).toBeInTheDocument();
+
+  fireEvent.click(screen.getByRole('button', { name: '왼쪽 패널 열기' }));
+  expect(screen.getByRole('heading', { name: '세린더' })).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: '오른쪽 패널 열기' })).toBeInTheDocument();
+});
+
+it('hides both panels in weekly focus and restores the saved monthly panel state', async () => {
+  render(<DashboardPage />);
+  await screen.findByRole('heading', { name: '세린더' });
+  fireEvent.click(screen.getByRole('button', { name: '왼쪽 패널 닫기' }));
+  fireEvent.click(screen.getByRole('button', { name: '주간 확대' }));
+
+  expect(screen.queryByRole('heading', { name: '세린더' })).not.toBeInTheDocument();
+  expect(screen.queryByRole('heading', { name: '7월 14일 일정' })).not.toBeInTheDocument();
+  expect(screen.getByRole('button', { name: '왼쪽 패널 열기' })).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: '오른쪽 패널 열기' })).toBeInTheDocument();
+
+  fireEvent.click(screen.getByRole('button', { name: '월간 보기' }));
+  expect(screen.queryByRole('heading', { name: '세린더' })).not.toBeInTheDocument();
+  expect(screen.getByRole('heading', { name: '7월 14일 일정' })).toBeInTheDocument();
+});
+
+it('shows only incomplete items in the remaining view', async () => {
+  items = items.map((item) => item.id === 'event-ds' ? { ...item, completed: true } : item);
+  render(<DashboardPage />);
+  await screen.findByText('3주차 퀴즈 제출');
+
+  fireEvent.click(screen.getByRole('button', { name: '남은 일정' }));
+
+  expect(screen.queryByText('3주차 퀴즈 제출')).not.toBeInTheDocument();
+  expect(screen.getByText('운영체제 강의')).toBeInTheDocument();
+});
+
 it('navigates months, returns to today, selects a date, and summarizes overflow', async () => {
   items = Array.from({ length: 4 }, (_, index) =>
     personal(`todo-${index}`, `할 일 ${index + 1}`, `2026-07-15T0${index + 1}:00:00Z`));

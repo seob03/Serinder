@@ -28,7 +28,11 @@ export function DashboardPage({ revision = 0, onOpenImport }: DashboardPageProps
   const [courses, setCourses] = useState<Course[]>([]);
   const [items, setItems] = useState<CalendarItem[]>([]);
   const [visibleCourseIds, setVisibleCourseIds] = useState<Set<string>>(new Set());
-  const [view, setView] = useState<'all' | 'completed'>('all');
+  const [view, setView] = useState<'all' | 'remaining'>('all');
+  const [leftPanelOpen, setLeftPanelOpen] = useState(true);
+  const [rightPanelOpen, setRightPanelOpen] = useState(true);
+  const [weekLeftPanelOpen, setWeekLeftPanelOpen] = useState(false);
+  const [weekRightPanelOpen, setWeekRightPanelOpen] = useState(false);
   const [selectedItem, setSelectedItem] = useState<CalendarItem | null>(null);
   const [creating, setCreating] = useState(false);
   const [error, setError] = useState('');
@@ -68,8 +72,10 @@ export function DashboardPage({ revision = 0, onOpenImport }: DashboardPageProps
 
   const visibleItems = items.filter((item) =>
     (item.type === 'PERSONAL_TODO' || (item.courseId && visibleCourseIds.has(item.courseId)))
-    && (view === 'all' || item.completed));
+    && (view === 'all' || !item.completed));
   const dayItems = itemsForDate(visibleItems, selectedDate);
+  const leftPanelVisible = calendarView === 'month' ? leftPanelOpen : weekLeftPanelOpen;
+  const rightPanelVisible = calendarView === 'month' ? rightPanelOpen : weekRightPanelOpen;
 
   function replaceItem(updated: CalendarItem) {
     setItems((current) => current.map((item) => item.id === updated.id && item.type === updated.type ? updated : item));
@@ -131,13 +137,31 @@ export function DashboardPage({ revision = 0, onOpenImport }: DashboardPageProps
     setSelectedItem(item);
     setCreating(false);
     setSelectedDate(renderedDate);
+    if (calendarView === 'week') setWeekRightPanelOpen(true);
   }
 
-  return <div className="dashboard-layout">
-    <Sidebar courses={courses} visibleCourseIds={visibleCourseIds} view={view} onView={setView}
-      onToggleCourse={(id) => setVisibleCourseIds((current) => {
-        const next = new Set(current); next.has(id) ? next.delete(id) : next.add(id); return next;
-      })} onColor={(id, color) => void colorCourse(id, color)} />
+  function showMonth() {
+    setMonth(dateFromKey(`${weekStart.slice(0, 7)}-01`));
+    setCalendarView('month');
+  }
+
+  function setPanelOpen(side: 'left' | 'right', open: boolean) {
+    if (calendarView === 'month') {
+      (side === 'left' ? setLeftPanelOpen : setRightPanelOpen)(open);
+    } else {
+      (side === 'left' ? setWeekLeftPanelOpen : setWeekRightPanelOpen)(open);
+    }
+  }
+
+  return <div className={`dashboard-layout ${leftPanelVisible ? 'left-panel-open' : 'left-panel-closed'} ${rightPanelVisible ? 'right-panel-open' : 'right-panel-closed'}`}>
+    <div className="dashboard-left">
+      <PanelToggle side="left" expanded={leftPanelVisible} controls="dashboard-sidebar"
+        onToggle={() => setPanelOpen('left', !leftPanelVisible)} />
+      {leftPanelVisible && <div id="dashboard-sidebar"><Sidebar courses={courses} visibleCourseIds={visibleCourseIds} view={view} onView={setView}
+        onToggleCourse={(id) => setVisibleCourseIds((current) => {
+          const next = new Set(current); next.has(id) ? next.delete(id) : next.add(id); return next;
+        })} onColor={(id, color) => void colorCourse(id, color)} /></div>}
+    </div>
     <main className="dashboard-main">
       <div className="dashboard-actions"><button type="button" onClick={onOpenImport}>ICS 가져오기</button></div>
       {loading && <p role="status">일정을 불러오는 중…</p>}
@@ -145,25 +169,49 @@ export function DashboardPage({ revision = 0, onOpenImport }: DashboardPageProps
         onPrevious={() => setMonth(new Date(month.getFullYear(), month.getMonth() - 1, 1))}
         onNext={() => setMonth(new Date(month.getFullYear(), month.getMonth() + 1, 1))}
         onToday={() => { setMonth(dateFromKey(`${todayKey.slice(0, 7)}-01`)); setSelectedDate(todayKey); }}
-        onExpandWeek={() => { setWeekStart(startOfWeekKey(selectedDate)); setCalendarView('week'); }}
+        onExpandWeek={() => {
+          setWeekStart(startOfWeekKey(selectedDate));
+          setWeekLeftPanelOpen(false);
+          setWeekRightPanelOpen(false);
+          setCalendarView('week');
+        }}
         onSelectDate={(date) => { setSelectedDate(date); setSelectedItem(null); setCreating(false); }}
         onSelectItem={selectItem} /> : <WeekBoard weekStart={weekStart} items={visibleItems} selectedDate={selectedDate}
         onPrevious={() => setWeekStart((current) => addDaysToDateKey(current, -7))}
         onNext={() => setWeekStart((current) => addDaysToDateKey(current, 7))}
         onThisWeek={() => { setWeekStart(startOfWeekKey(todayKey)); setSelectedDate(todayKey); }}
-        onShowMonth={() => { setMonth(dateFromKey(`${weekStart.slice(0, 7)}-01`)); setCalendarView('month'); }}
+        onShowMonth={showMonth}
         onSelectDate={(date) => { setSelectedDate(date); setSelectedItem(null); setCreating(false); }}
         onSelectItem={selectItem} />}
     </main>
     <div className="dashboard-right">
-      {creating ? <TodoEditor selectedDate={selectedDate} onSave={saveTodo} onClose={() => setCreating(false)} />
+      <PanelToggle side="right" expanded={rightPanelVisible} controls="dashboard-selected-day"
+        onToggle={() => setPanelOpen('right', !rightPanelVisible)} />
+      {rightPanelVisible && <div id="dashboard-selected-day">{creating ? <TodoEditor selectedDate={selectedDate} onSave={saveTodo} onClose={() => setCreating(false)} />
         : selectedItem?.type === 'IMPORTED_EVENT' ? <ItemDetail item={selectedItem} onSaveNote={saveNote} onClose={() => setSelectedItem(null)} />
         : selectedItem?.type === 'PERSONAL_TODO' ? <TodoEditor item={selectedItem} selectedDate={selectedDate}
           onSave={saveTodo} onDelete={removeTodo} onClose={() => setSelectedItem(null)} />
         : <TodayPanel date={selectedDate} items={dayItems} error={error} onToggle={(item) => void toggleCompletion(item)}
-          onSelect={selectItem} onCreate={() => { setCreating(true); setSelectedItem(null); }} />}
+          onSelect={selectItem} onCreate={() => { setCreating(true); setSelectedItem(null); }} />}</div>}
     </div>
   </div>;
+}
+
+interface PanelToggleProps {
+  side: 'left' | 'right';
+  expanded: boolean;
+  controls: string;
+  onToggle(): void;
+}
+
+function PanelToggle({ side, expanded, controls, onToggle }: PanelToggleProps) {
+  const sideLabel = side === 'left' ? '왼쪽' : '오른쪽';
+  const icon = side === 'left' ? (expanded ? '‹' : '›') : (expanded ? '›' : '‹');
+  return <button className={`panel-toggle panel-toggle-${side}`} type="button"
+    aria-label={`${sideLabel} 패널 ${expanded ? '닫기' : '열기'}`}
+    aria-controls={controls} aria-expanded={expanded} onClick={onToggle}>
+    <span aria-hidden="true">{icon}</span>
+  </button>;
 }
 
 function dateFromKey(date: string) {

@@ -3,19 +3,19 @@ import type { Course } from '../api/calendar';
 interface SidebarProps {
   courses: Course[];
   visibleCourseIds: Set<string>;
-  view: 'all' | 'completed';
-  onView(view: 'all' | 'completed'): void;
+  view: 'all' | 'remaining';
+  onView(view: 'all' | 'remaining'): void;
   onToggleCourse(id: string): void;
   onColor(id: string, color: string): void;
 }
 
 export function Sidebar(props: SidebarProps) {
-  return <aside className="dashboard-sidebar">
+  return <aside className="dashboard-sidebar" aria-label="일정 필터 패널">
     <h1>세린더</h1>
     <h2 className="dashboard-title">내 일정</h2>
     <nav aria-label="일정 보기">
       <button className={props.view === 'all' ? 'active' : ''} type="button" onClick={() => props.onView('all')}>모든 일정</button>
-      <button className={props.view === 'completed' ? 'active' : ''} type="button" onClick={() => props.onView('completed')}>완료한 일정</button>
+      <button className={props.view === 'remaining' ? 'active' : ''} type="button" onClick={() => props.onView('remaining')}>남은 일정</button>
     </nav>
     <section className="course-filters" aria-labelledby="course-filter-title">
       <h2 id="course-filter-title">강좌</h2>
