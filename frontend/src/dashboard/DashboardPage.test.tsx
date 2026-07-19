@@ -221,13 +221,17 @@ it('updates a course color from the shared fixed palette', async () => {
 });
 
 it('refetches courses after import and makes a newly imported course visible', async () => {
-  const { rerender } = render(<DashboardPage revision={0} />);
+  render(<DashboardPage />);
   await screen.findByText('3주차 퀴즈 제출');
   const newCourse = { id: 'course-new', name: '컴퓨터구조', color: '#AA3377' };
   courses = [...courses, newCourse];
   items = [...items, imported('event-new', '파이프라인 과제', '2026-07-14T06:00:00Z', newCourse)];
 
-  rerender(<DashboardPage revision={1} />);
+  fireEvent.click(screen.getByRole('button', { name: 'ICS 연동하기' }));
+  fireEvent.change(screen.getByLabelText('ICS 파일'), {
+    target: { files: [new File(['BEGIN:VCALENDAR\nEND:VCALENDAR'], 'new-course.ics', { type: 'text/calendar' })] },
+  });
+  fireEvent.click(screen.getByRole('button', { name: '일정 가져오기' }));
 
   expect(await screen.findByLabelText('컴퓨터구조 강좌 숨기기')).toBeInTheDocument();
   expect(await screen.findByText('파이프라인 과제')).toBeInTheDocument();
@@ -359,15 +363,36 @@ it('loads the full todo library independently from the visible calendar range', 
 
 it('manages a masked ICS subscription and refreshes calendar data', async () => {
   render(<DashboardPage />);
-  const url = await screen.findByLabelText('ICS 구독 URL');
+  await screen.findByRole('heading', { name: '세린더' });
+  expect(screen.queryByLabelText('ICS 구독 URL')).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'ICS 연동하기' }));
+  fireEvent.click(screen.getByRole('tab', { name: 'URL 자동 구독' }));
+  const url = screen.getByLabelText('ICS 구독 URL');
   fireEvent.change(url, { target: { value: 'https://example.com/private.ics' } });
-  fireEvent.click(screen.getByRole('button', { name: '구독 저장' }));
+  fireEvent.click(screen.getByRole('button', { name: '자동 구독 시작' }));
   expect(await screen.findByText('https://••••••')).toBeInTheDocument();
   fireEvent.click(screen.getByRole('button', { name: '지금 새로고침' }));
   await waitFor(() => expect(requests.some((request) =>
     new URL(request.url).pathname === '/api/calendar-subscriptions/refresh' && request.method === 'POST')).toBe(true));
   fireEvent.click(screen.getByRole('button', { name: '구독 삭제' }));
   expect(await screen.findByLabelText('ICS 구독 URL')).toBeInTheDocument();
+});
+
+it('reloads calendar data after importing a file from the integration dialog', async () => {
+  render(<DashboardPage />);
+  await screen.findByText('3주차 퀴즈 제출');
+  const readsBeforeImport = requests.filter((request) =>
+    new URL(request.url).pathname === '/api/calendar-items' && request.method === 'GET').length;
+
+  fireEvent.click(screen.getByRole('button', { name: 'ICS 연동하기' }));
+  fireEvent.change(screen.getByLabelText('ICS 파일'), {
+    target: { files: [new File(['BEGIN:VCALENDAR\nEND:VCALENDAR'], 'new.ics', { type: 'text/calendar' })] },
+  });
+  fireEvent.click(screen.getByRole('button', { name: '일정 가져오기' }));
+
+  await screen.findByText('가져오기가 완료되었습니다.');
+  await waitFor(() => expect(requests.filter((request) =>
+    new URL(request.url).pathname === '/api/calendar-items' && request.method === 'GET').length).toBeGreaterThan(readsBeforeImport));
 });
 
 it('rolls an optimistic completion back when the API fails', async () => {
@@ -404,6 +429,9 @@ async function handleFetch(input: RequestInfo | URL, init?: RequestInit) {
   requests.push(request.clone());
   const { pathname } = new URL(request.url);
   if (pathname === '/api/auth/csrf') return json({ token: 'csrf-token' });
+  if (pathname === '/api/calendar-imports' && request.method === 'POST') {
+    return json({ created: 1, updated: 0, archived: 0, restored: 0, skipped: 0, skippedEvents: [] });
+  }
   if (pathname === '/api/courses' && request.method === 'GET') return json(courses);
   if (pathname === '/api/todos/library' && request.method === 'GET') return json(todoLibrary);
   if (pathname === '/api/calendar-subscriptions' && request.method === 'GET') return json(subscription);

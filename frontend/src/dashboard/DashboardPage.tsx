@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   createTodo, createTodoFolder, deleteTodo, deleteTodoFolder, getCalendarItems, getCourses, getTodoFolders,
   getTodoLibrary, getCalendarSubscription, reorderCalendarItems, refreshCalendarSubscription,
@@ -6,6 +6,7 @@ import {
   type CalendarItem, type CalendarSubscription, type Course, type TodoFolder, type TodoInput,
 } from '../api/calendar';
 import { TodoEditor } from '../todos/TodoEditor';
+import { CalendarIntegrationDialog } from '../import/CalendarIntegrationDialog';
 import { moveTodoToDate, reorderForDate, type DropPlacement } from '../todos/todoScheduling';
 import {
   addDaysToDateKey, CalendarBoard, itemsForDate, localDateKey, seoulDateKey,
@@ -16,12 +17,7 @@ import { Sidebar } from './Sidebar';
 import { TodayPanel } from './TodayPanel';
 import { WeekBoard } from './WeekBoard';
 
-interface DashboardPageProps {
-  revision?: number;
-  onOpenImport?(): void;
-}
-
-export function DashboardPage({ revision = 0, onOpenImport }: DashboardPageProps) {
+export function DashboardPage() {
   const today = useMemo(() => new Date(), []);
   const todayKey = useMemo(() => seoulDateKey(today.toISOString()), [today]);
   const [month, setMonth] = useState(() => dateFromKey(`${todayKey.slice(0, 7)}-01`));
@@ -34,7 +30,8 @@ export function DashboardPage({ revision = 0, onOpenImport }: DashboardPageProps
   const [items, setItems] = useState<CalendarItem[]>([]);
   const [todoLibrary, setTodoLibrary] = useState<CalendarItem[]>([]);
   const [subscription, setSubscription] = useState<CalendarSubscription>({ configured: false });
-  const [subscriptionUrl, setSubscriptionUrl] = useState('');
+  const [dataRevision, setDataRevision] = useState(0);
+  const [integrationOpen, setIntegrationOpen] = useState(false);
   const [visibleCourseIds, setVisibleCourseIds] = useState<Set<string>>(new Set());
   const [view, setView] = useState<'all' | 'remaining'>('all');
   const [leftPanelOpen, setLeftPanelOpen] = useState(true);
@@ -59,28 +56,28 @@ export function DashboardPage({ revision = 0, onOpenImport }: DashboardPageProps
       });
     }).catch(() => { if (active) setError('강좌 정보를 불러오지 못했습니다.'); });
     return () => { active = false; };
-  }, [revision]);
+  }, [dataRevision]);
 
   useEffect(() => {
     let active = true;
     getCalendarSubscription().then((loaded) => { if (active) setSubscription(loaded); })
       .catch(() => { if (active) setError('ICS 구독 정보를 불러오지 못했습니다.'); });
     return () => { active = false; };
-  }, [revision]);
+  }, [dataRevision]);
 
   useEffect(() => {
     let active = true;
     getTodoLibrary().then((loaded) => { if (active) setTodoLibrary(loaded); })
       .catch(() => { if (active) setError('Todo 목록을 불러오지 못했습니다.'); });
     return () => { active = false; };
-  }, [revision]);
+  }, [dataRevision]);
 
   useEffect(() => {
     let active = true;
     getTodoFolders().then((loaded) => { if (active) setFolders(loaded); })
       .catch(() => { if (active) setError('Todo 폴더를 불러오지 못했습니다.'); });
     return () => { active = false; };
-  }, [revision]);
+  }, [dataRevision]);
 
   useEffect(() => {
     let active = true;
@@ -95,7 +92,7 @@ export function DashboardPage({ revision = 0, onOpenImport }: DashboardPageProps
       .catch(() => { if (active) setError('일정을 불러오지 못했습니다.'); })
       .finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
-  }, [calendarView, month, revision, weekStart]);
+  }, [calendarView, dataRevision, month, weekStart]);
 
   const visibleItems = items.filter((item) =>
     (item.type === 'PERSONAL_TODO' || (item.courseId && visibleCourseIds.has(item.courseId)))
@@ -250,27 +247,30 @@ export function DashboardPage({ revision = 0, onOpenImport }: DashboardPageProps
     }
   }
 
-  async function saveSubscription(event: FormEvent) {
-    event.preventDefault();
+  async function saveSubscription(url: string) {
     try {
-      const saved = await saveCalendarSubscription(subscriptionUrl);
-      setSubscription(saved); setSubscriptionUrl('');
-    } catch { setError('ICS 구독 URL을 저장하지 못했습니다.'); }
+      const saved = await saveCalendarSubscription(url);
+      setSubscription(saved);
+    } catch (cause) {
+      setError('ICS 구독 URL을 저장하지 못했습니다.');
+      throw cause;
+    }
   }
 
   async function refreshSubscription() {
     try {
       const refreshed = await refreshCalendarSubscription();
       setSubscription(refreshed);
-      const fromKey = calendarView === 'month' ? localDateKey(new Date(month.getFullYear(), month.getMonth(), 1)) : weekStart;
-      const toKey = calendarView === 'month' ? localDateKey(new Date(month.getFullYear(), month.getMonth() + 1, 1)) : addDaysToDateKey(weekStart, 7);
-      setItems(await getCalendarItems(seoulMidnight(fromKey), seoulMidnight(toKey)));
-    } catch { setError('ICS 일정을 갱신하지 못했습니다.'); }
+      setDataRevision((current) => current + 1);
+    } catch (cause) {
+      setError('ICS 일정을 갱신하지 못했습니다.');
+      throw cause;
+    }
   }
 
   async function removeSubscription() {
     try { await deleteCalendarSubscription(); setSubscription({ configured: false }); }
-    catch { setError('ICS 구독을 삭제하지 못했습니다.'); }
+    catch (cause) { setError('ICS 구독을 삭제하지 못했습니다.'); throw cause; }
   }
 
   function selectItem(item: CalendarItem, renderedDate = seoulDateKey(item.startsAt)) {
@@ -288,7 +288,7 @@ export function DashboardPage({ revision = 0, onOpenImport }: DashboardPageProps
     (calendarView === 'month' ? setLeftPanelOpen : setWeekLeftPanelOpen)(open);
   }
 
-  return <div className={`dashboard-layout ${leftPanelVisible ? 'left-panel-open' : 'left-panel-closed'} right-panel-open`}>
+  return <><div className={`dashboard-layout ${leftPanelVisible ? 'left-panel-open' : 'left-panel-closed'} right-panel-open`}>
     <div className="dashboard-left">
       <PanelToggle side="left" expanded={leftPanelVisible} controls="dashboard-sidebar"
         onToggle={() => setLeftPanelVisible(!leftPanelVisible)} />
@@ -298,18 +298,9 @@ export function DashboardPage({ revision = 0, onOpenImport }: DashboardPageProps
         onSelectTodo={selectItem}
         onToggleCourse={(id) => setVisibleCourseIds((current) => {
           const next = new Set(current); next.has(id) ? next.delete(id) : next.add(id); return next;
-        })} onColor={(id, color) => void colorCourse(id, color)} /></div>}
+        })} onColor={(id, color) => void colorCourse(id, color)} onOpenIntegration={() => setIntegrationOpen(true)} /></div>}
     </div>
     <main className="dashboard-main">
-      <div className="dashboard-actions"><button type="button" onClick={onOpenImport}>ICS 가져오기</button>
-        <form className="subscription-controls" onSubmit={(event) => void saveSubscription(event)}>
-          <label>ICS 구독 URL<input aria-label="ICS 구독 URL" type="url" required placeholder={subscription.maskedUrl ?? 'https://...'} value={subscriptionUrl}
-            onChange={(event) => setSubscriptionUrl(event.target.value)} /></label>
-          <button type="submit">구독 저장</button>
-          {subscription.configured && <><span>{subscription.maskedUrl}</span><button type="button" onClick={() => void refreshSubscription()}>지금 새로고침</button>
-            <button type="button" onClick={() => void removeSubscription()}>구독 삭제</button>
-            {subscription.lastRefreshedAt && <small>마지막 갱신: {subscription.lastRefreshedAt}</small>}</>}
-        </form></div>
       {loading && <p role="status">일정을 불러오는 중…</p>}
       {calendarView === 'month' ? <CalendarBoard month={month} items={visibleItems} selectedDate={selectedDate}
         onPrevious={() => setMonth(new Date(month.getFullYear(), month.getMonth() - 1, 1))}
@@ -347,7 +338,12 @@ export function DashboardPage({ revision = 0, onOpenImport }: DashboardPageProps
           onReorder={(draggedKey, targetKey, placement) => void reorderDay(draggedKey, targetKey, selectedDate, placement)}
           onSelect={selectItem} onCreate={() => { setCreating(true); setSelectedItem(null); }} />}</div>
     </div>
-  </div>;
+  </div>
+  <CalendarIntegrationDialog open={integrationOpen} subscription={subscription}
+    onClose={() => setIntegrationOpen(false)} onImported={() => setDataRevision((current) => current + 1)}
+    onSaveSubscription={saveSubscription} onRefreshSubscription={refreshSubscription}
+    onDeleteSubscription={removeSubscription} />
+  </>;
 }
 
 interface PanelToggleProps {

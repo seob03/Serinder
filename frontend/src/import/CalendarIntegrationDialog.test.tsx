@@ -55,6 +55,43 @@ it('uploads a selected ICS and keeps merge feedback in the dialog', async () => 
   expect(props.onImported).toHaveBeenCalledTimes(1);
 });
 
+it('rejects invalid or oversized files before upload', () => {
+  renderDialog();
+  fireEvent.change(screen.getByLabelText('ICS 파일'), {
+    target: { files: [new File(['calendar'], 'calendar.txt', { type: 'text/plain' })] },
+  });
+  expect(screen.getByRole('alert')).toHaveTextContent('ICS 파일만 선택할 수 있습니다.');
+  expect(fetchMock).not.toHaveBeenCalled();
+
+  fireEvent.change(screen.getByLabelText('ICS 파일'), {
+    target: { files: [new File([new Uint8Array(5 * 1024 * 1024 + 1)], 'large.ics', { type: 'text/calendar' })] },
+  });
+  expect(screen.getByRole('alert')).toHaveTextContent('5MB 이하');
+  expect(fetchMock).not.toHaveBeenCalled();
+});
+
+it('retains the selected file and retries after a server parse error', async () => {
+  let attempts = 0;
+  fetchMock.mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) => {
+    const request = new Request(input, init);
+    if (new URL(request.url).pathname === '/api/auth/csrf') return json({ token: 'csrf-token' });
+    attempts += 1;
+    return attempts === 1
+      ? json({ code: 'INVALID_ICS', message: 'ICS 파일을 해석할 수 없습니다.', fieldErrors: {} }, 422)
+      : json({ created: 1, updated: 0, archived: 0, restored: 0, skipped: 0, skippedEvents: [] });
+  });
+  renderDialog();
+  fireEvent.change(screen.getByLabelText('ICS 파일'), {
+    target: { files: [new File(['BEGIN:VCALENDAR'], 'retry.ics', { type: 'text/calendar' })] },
+  });
+  fireEvent.click(screen.getByRole('button', { name: '일정 가져오기' }));
+
+  expect(await screen.findByRole('alert')).toHaveTextContent('ICS 파일을 해석할 수 없습니다.');
+  fireEvent.click(screen.getByRole('button', { name: '다시 시도' }));
+  expect(await screen.findByText('새 일정 1개')).toBeInTheDocument();
+  expect(attempts).toBe(2);
+});
+
 it('saves the URL and preserves the draft while switching tabs', async () => {
   const props = renderDialog();
   fireEvent.click(screen.getByRole('tab', { name: 'URL 자동 구독' }));
