@@ -2,6 +2,7 @@ import { useEffect, useRef, type ReactNode } from 'react';
 
 interface WeeklyItemDialogProps {
   label: string;
+  returnFocusLabel?: string;
   onClose(): void;
   children: ReactNode;
 }
@@ -15,7 +16,7 @@ const focusableSelector = [
   '[tabindex]:not([tabindex="-1"])',
 ].join(',');
 
-export function WeeklyItemDialog({ label, onClose, children }: WeeklyItemDialogProps) {
+export function WeeklyItemDialog({ label, returnFocusLabel, onClose, children }: WeeklyItemDialogProps) {
   const dialogRef = useRef<HTMLDivElement>(null);
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
@@ -36,7 +37,10 @@ export function WeeklyItemDialog({ label, onClose, children }: WeeklyItemDialogP
       if (controls.length === 0) return;
       const first = controls[0];
       const last = controls[controls.length - 1];
-      if (event.shiftKey && document.activeElement === first) {
+      if (!dialog.contains(document.activeElement)) {
+        event.preventDefault();
+        first.focus();
+      } else if (event.shiftKey && document.activeElement === first) {
         event.preventDefault();
         last.focus();
       } else if (!event.shiftKey && document.activeElement === last) {
@@ -48,9 +52,13 @@ export function WeeklyItemDialog({ label, onClose, children }: WeeklyItemDialogP
     document.addEventListener('keydown', onKeyDown);
     return () => {
       document.removeEventListener('keydown', onKeyDown);
-      returnFocus?.focus();
+      window.setTimeout(() => {
+        if (returnFocus?.isConnected) returnFocus.focus();
+        else if (returnFocusLabel) Array.from(document.querySelectorAll<HTMLElement>('[aria-label]'))
+          .find((element) => element.getAttribute('aria-label') === returnFocusLabel)?.focus();
+      }, 0);
     };
-  }, []);
+  }, [returnFocusLabel]);
 
   return <div className="weekly-dialog-backdrop" onMouseDown={(event) => {
     if (event.target === event.currentTarget) onClose();

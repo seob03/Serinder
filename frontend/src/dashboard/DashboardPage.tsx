@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   createTodo, createTodoFolder, deleteTodo, deleteTodoFolder, getCalendarItems, getCourses, getTodoFolders,
   getTodoLibrary, getCalendarSubscription, reorderCalendarItems, refreshCalendarSubscription,
@@ -41,6 +41,17 @@ export function DashboardPage() {
   const [creating, setCreating] = useState(false);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(true);
+  const weeklyDialogWasOpen = useRef(false);
+
+  useEffect(() => {
+    const open = calendarView === 'week' && (creating || selectedItem !== null);
+    if (weeklyDialogWasOpen.current && !open) {
+      const label = weeklyAddLabel(selectedDate);
+      Array.from(document.querySelectorAll<HTMLElement>('[aria-label]'))
+        .find((element) => element.getAttribute('aria-label') === label)?.focus();
+    }
+    weeklyDialogWasOpen.current = open;
+  }, [calendarView, creating, selectedDate, selectedItem]);
 
   useEffect(() => {
     let active = true;
@@ -233,6 +244,7 @@ export function DashboardPage() {
     } catch {
       replaceItem(item);
       setError('중요 상태를 저장하지 못했습니다. 다시 시도해 주세요.');
+      throw new Error('importance update failed');
     }
   }
 
@@ -348,7 +360,8 @@ export function DashboardPage() {
     </div>}
   </div>
   {calendarView === 'week' && (creating || selectedItem) && <WeeklyItemDialog
-    label={creating ? '주간 새 할 일' : '주간 일정 편집'} onClose={closeWeeklyDialog}>
+    label={creating ? '주간 새 할 일' : '주간 일정 편집'} returnFocusLabel={weeklyAddLabel(selectedDate)}
+    onClose={closeWeeklyDialog}>
     {creating ? <TodoEditor selectedDate={selectedDate} folders={folders} onSave={saveTodo} onClose={closeWeeklyDialog} />
       : selectedItem?.type === 'IMPORTED_EVENT' ? <ItemDetail item={selectedItem}
         onSaveNote={async (item, note) => { await saveNote(item, note); closeWeeklyDialog(); }}
@@ -383,6 +396,11 @@ function PanelToggle({ side, expanded, controls, onToggle }: PanelToggleProps) {
 function dateFromKey(date: string) {
   const [year, month, day] = date.split('-').map(Number);
   return new Date(year, month - 1, day);
+}
+
+function weeklyAddLabel(date: string) {
+  const [year, month, day] = date.split('-').map(Number);
+  return `${year}년 ${month}월 ${day}일 새 할 일`;
 }
 
 function findItem(items: CalendarItem[], itemKey: string) {

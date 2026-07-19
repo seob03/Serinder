@@ -12,10 +12,19 @@ interface ItemDetailProps {
 export function ItemDetail({ item, onSaveNote, onToggleImportant, onClose }: ItemDetailProps) {
   const [note, setNote] = useState(item.note ?? '');
   const [saving, setSaving] = useState(false);
+  const [error, setError] = useState('');
   useEffect(() => setNote(item.note ?? ''), [item.id]);
   async function save() {
     setSaving(true);
-    try { await onSaveNote(item, note); } finally { setSaving(false); }
+    setError('');
+    try { await onSaveNote(item, note); }
+    catch { setError('메모를 저장하지 못했습니다. 다시 시도해 주세요.'); }
+    finally { setSaving(false); }
+  }
+  async function toggleImportant(important: boolean) {
+    setError('');
+    try { await onToggleImportant(item, important); }
+    catch { setError('중요 상태를 저장하지 못했습니다. 다시 시도해 주세요.'); }
   }
   return <section className="item-detail" aria-labelledby="item-detail-title">
     <header><h2 id="item-detail-title">가져온 일정 상세</h2><button type="button" onClick={onClose}>닫기</button></header>
@@ -23,8 +32,9 @@ export function ItemDetail({ item, onSaveNote, onToggleImportant, onClose }: Ite
     <label>일정 날짜<input aria-label="일정 날짜" value={seoulDateKey(item.startsAt)} disabled /></label>
     <label>강좌<input value={item.courseName ?? ''} disabled /></label>
     <label className="check-label"><input aria-label="중요 일정" type="checkbox" checked={item.important}
-      onChange={(event) => void onToggleImportant(item, event.target.checked)} />중요 일정</label>
+      onChange={(event) => void toggleImportant(event.target.checked)} />중요 일정</label>
     <label>메모<textarea aria-label="메모" value={note} onChange={(event) => setNote(event.target.value)} maxLength={2000} /></label>
+    {error && <p className="form-error" role="alert">{error}</p>}
     <button className="primary-button" type="button" disabled={saving} onClick={() => void save()}>메모 저장</button>
   </section>;
 }

@@ -51,6 +51,8 @@ it('gives weekly focus one full-width track and keeps the add control compact', 
     </main></div>`;
 
   expect(getComputedStyle(document.querySelector('.weekly-focus')!).gridTemplateColumns).toBe('minmax(0, 1fr)');
-  expect(getComputedStyle(document.querySelector('.week-grid')!).gridTemplateColumns).toBe('repeat(7, minmax(0, 1fr))');
+  expect(getComputedStyle(document.querySelector('.week-grid')!).gridTemplateColumns).toBe('repeat(7, minmax(10.5rem, 1fr))');
+  expect(getComputedStyle(document.querySelector('.week-grid')!).overflowX).toBe('auto');
+  expect(getComputedStyle(document.querySelector('.week-todo-column')!).display).toBe('flex');
   expect(parseFloat(getComputedStyle(document.querySelector('.week-add-todo')!).width)).toBeLessThanOrEqual(28.8);
 });

@@ -1,0 +1,25 @@
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { expect, it, vi } from 'vitest';
+import type { CalendarItem } from '../api/calendar';
+import { ItemDetail } from './ItemDetail';
+
+const item: CalendarItem = {
+  type: 'IMPORTED_EVENT', id: 'event-1', title: '과제', startsAt: '2026-07-19T00:00:00Z', endsAt: null,
+  allDay: true, completed: false, completedAt: null, note: null, color: '#2563EB', courseId: 'course-1',
+  courseName: '자료구조', important: false, folderId: null, folderName: null, displayOrder: 0, displayOrderByDate: {},
+};
+
+it('keeps the detail open and explains a failed note save', async () => {
+  render(<ItemDetail item={item} onSaveNote={vi.fn().mockRejectedValue(new Error('failed'))}
+    onToggleImportant={vi.fn()} onClose={vi.fn()} />);
+  fireEvent.click(screen.getByRole('button', { name: '메모 저장' }));
+  expect(await screen.findByRole('alert')).toHaveTextContent('메모를 저장하지 못했습니다');
+  expect(screen.getByRole('heading', { name: '가져온 일정 상세' })).toBeInTheDocument();
+});
+
+it('explains a failed importance update without creating an unhandled rejection', async () => {
+  render(<ItemDetail item={item} onSaveNote={vi.fn()} onToggleImportant={vi.fn().mockRejectedValue(new Error('failed'))}
+    onClose={vi.fn()} />);
+  fireEvent.click(screen.getByRole('checkbox', { name: '중요 일정' }));
+  await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('중요 상태를 저장하지 못했습니다'));
+});

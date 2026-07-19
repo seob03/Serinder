@@ -115,6 +115,18 @@ it('completes an imported event directly in weekly focus', async () => {
     new URL(request.url).pathname === '/api/events/event-ds/state' && request.method === 'PATCH')).toBe(true));
 });
 
+it('returns focus to the date add action after deleting a weekly todo card', async () => {
+  items = [personal('todo-delete', '삭제할 할 일', '2026-07-14T01:00:00Z')];
+  render(<DashboardPage />);
+  fireEvent.click(await screen.findByRole('button', { name: '주간 확대' }));
+  fireEvent.click(screen.getByRole('button', { name: '삭제할 할 일 일정 열기' }));
+  fireEvent.click(screen.getByRole('button', { name: '할 일 삭제' }));
+  fireEvent.click(screen.getByRole('button', { name: '삭제 확인' }));
+
+  await waitFor(() => expect(screen.queryByRole('dialog', { name: '주간 일정 편집' })).not.toBeInTheDocument());
+  await waitFor(() => expect(screen.getByRole('button', { name: '2026년 7월 14일 새 할 일' })).toHaveFocus());
+});
+
 it('shows only incomplete items in the remaining view', async () => {
   items = items.map((item) => item.id === 'event-ds' ? { ...item, completed: true } : item);
   render(<DashboardPage />);
