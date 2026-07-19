@@ -248,29 +248,25 @@ export function DashboardPage() {
   }
 
   async function saveSubscription(url: string) {
-    try {
-      const saved = await saveCalendarSubscription(url);
-      setSubscription(saved);
-    } catch (cause) {
-      setError('ICS 구독 URL을 저장하지 못했습니다.');
-      throw cause;
-    }
+    const saved = await saveCalendarSubscription(url);
+    setSubscription(saved);
+    reloadCalendarData();
   }
 
   async function refreshSubscription() {
-    try {
-      const refreshed = await refreshCalendarSubscription();
-      setSubscription(refreshed);
-      setDataRevision((current) => current + 1);
-    } catch (cause) {
-      setError('ICS 일정을 갱신하지 못했습니다.');
-      throw cause;
-    }
+    const refreshed = await refreshCalendarSubscription();
+    setSubscription(refreshed);
+    reloadCalendarData();
   }
 
   async function removeSubscription() {
-    try { await deleteCalendarSubscription(); setSubscription({ configured: false }); }
-    catch (cause) { setError('ICS 구독을 삭제하지 못했습니다.'); throw cause; }
+    await deleteCalendarSubscription();
+    setSubscription({ configured: false });
+    reloadCalendarData();
+  }
+
+  function reloadCalendarData() {
+    setDataRevision((current) => current + 1);
   }
 
   function selectItem(item: CalendarItem, renderedDate = seoulDateKey(item.startsAt)) {
@@ -340,7 +336,7 @@ export function DashboardPage() {
     </div>
   </div>
   <CalendarIntegrationDialog open={integrationOpen} subscription={subscription}
-    onClose={() => setIntegrationOpen(false)} onImported={() => setDataRevision((current) => current + 1)}
+    onClose={() => setIntegrationOpen(false)} onImported={reloadCalendarData}
     onSaveSubscription={saveSubscription} onRefreshSubscription={refreshSubscription}
     onDeleteSubscription={removeSubscription} />
   </>;

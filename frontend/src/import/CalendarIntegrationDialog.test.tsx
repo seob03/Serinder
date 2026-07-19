@@ -106,6 +106,22 @@ it('saves the URL and preserves the draft while switching tabs', async () => {
   await waitFor(() => expect(props.onSaveSubscription).toHaveBeenCalledWith('https://ecampus.example/calendar.ics?token=secret'));
 });
 
+it('keeps subscription failures inside the URL panel and prevents duplicate actions', async () => {
+  let rejectSave!: (reason?: unknown) => void;
+  const save = vi.fn(() => new Promise<void>((_, reject) => { rejectSave = reject; }));
+  renderDialog({ onSaveSubscription: save });
+  fireEvent.click(screen.getByRole('tab', { name: 'URL 자동 구독' }));
+  fireEvent.change(screen.getByLabelText('ICS 구독 URL'), { target: { value: 'https://example.com/calendar.ics' } });
+  const submit = screen.getByRole('button', { name: '자동 구독 시작' });
+  fireEvent.click(submit);
+
+  expect(await screen.findByRole('button', { name: '연결 중…' })).toBeDisabled();
+  fireEvent.click(screen.getByRole('button', { name: '연결 중…' }));
+  expect(save).toHaveBeenCalledTimes(1);
+  rejectSave(new Error('failed'));
+  expect(await screen.findByRole('alert')).toHaveTextContent('URL을 저장하지 못했습니다.');
+});
+
 it('shows a masked active subscription with refresh and delete controls', async () => {
   const props = renderDialog({
     subscription: {
@@ -129,12 +145,45 @@ it('shows a masked active subscription with refresh and delete controls', async 
 });
 
 it('closes with Escape and traps focus within the active tab', async () => {
+  const launcher = document.createElement('button');
+  launcher.textContent = '연동 열기';
+  document.body.append(launcher);
+  launcher.focus();
   const props = renderDialog();
   const close = screen.getByRole('button', { name: 'ICS 연동 창 닫기' });
   await waitFor(() => expect(close).toHaveFocus());
 
   fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' });
   expect(props.onClose).toHaveBeenCalledTimes(1);
+});
+
+it('labels tab panels and supports arrow-key tab navigation', () => {
+  renderDialog();
+  const fileTab = screen.getByRole('tab', { name: 'ICS 파일 가져오기' });
+  const filePanel = screen.getByRole('tabpanel');
+  expect(filePanel).toHaveAttribute('aria-labelledby', fileTab.id);
+
+  fireEvent.keyDown(fileTab, { key: 'ArrowRight' });
+  expect(screen.getByRole('tab', { name: 'URL 자동 구독' })).toHaveAttribute('aria-selected', 'true');
+  expect(screen.getByRole('tabpanel')).toHaveAccessibleName('URL 자동 구독');
+});
+
+it('restores focus to the launcher when the dialog closes', async () => {
+  const launcher = document.createElement('button');
+  launcher.textContent = '연동 열기';
+  document.body.append(launcher);
+  launcher.focus();
+  const props = {
+    subscription: { configured: false }, onClose: vi.fn(), onImported: vi.fn(),
+    onSaveSubscription: vi.fn().mockResolvedValue(undefined),
+    onRefreshSubscription: vi.fn().mockResolvedValue(undefined),
+    onDeleteSubscription: vi.fn().mockResolvedValue(undefined),
+  };
+  const { rerender } = render(<CalendarIntegrationDialog {...props} open />);
+  await waitFor(() => expect(screen.getByRole('button', { name: 'ICS 연동 창 닫기' })).toHaveFocus());
+
+  rerender(<CalendarIntegrationDialog {...props} open={false} />);
+  expect(launcher).toHaveFocus();
 });
 
 function json(body: unknown, status = 200) {

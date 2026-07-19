@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, type DragEvent, type FormEvent, type KeyboardEvent } from 'react';
+import { useEffect, useId, useRef, useState, type DragEvent, type FormEvent, type KeyboardEvent, type RefObject } from 'react';
 import { uploadCalendar, type CalendarSubscription, type ImportResult as ImportResultData } from '../api/calendar';
 import { ApiRequestError } from '../api/client';
 import { ImportResult } from './ImportResult';
@@ -21,12 +21,22 @@ const MAX_FILE_SIZE = 5 * 1024 * 1024;
 export function CalendarIntegrationDialog(props: CalendarIntegrationDialogProps) {
   const titleId = useId();
   const closeRef = useRef<HTMLButtonElement>(null);
+  const fileTabRef = useRef<HTMLButtonElement>(null);
+  const urlTabRef = useRef<HTMLButtonElement>(null);
+  const previousFocusRef = useRef<HTMLElement | null>(null);
   const [tab, setTab] = useState<IntegrationTab>('file');
+  const fileTabId = `${titleId}-file-tab`;
+  const urlTabId = `${titleId}-url-tab`;
 
   useEffect(() => {
-    if (!props.open) return;
-    setTab('file');
-    queueMicrotask(() => closeRef.current?.focus());
+    if (props.open) {
+      previousFocusRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+      setTab('file');
+      queueMicrotask(() => closeRef.current?.focus());
+      return;
+    }
+    previousFocusRef.current?.focus();
+    previousFocusRef.current = null;
   }, [props.open]);
 
   if (!props.open) return null;
@@ -63,20 +73,30 @@ export function CalendarIntegrationDialog(props: CalendarIntegrationDialogProps)
       </header>
       <p className="dialog-description">파일을 한 번 가져오거나, 학교 캘린더 URL을 연결해 최신 일정을 계속 받아보세요.</p>
       <div className="integration-tabs" role="tablist" aria-label="ICS 연동 방식">
-        <button type="button" role="tab" aria-selected={tab === 'file'} aria-controls="integration-file-panel"
-          onClick={() => setTab('file')}>ICS 파일 가져오기</button>
-        <button type="button" role="tab" aria-selected={tab === 'url'} aria-controls="integration-url-panel"
-          onClick={() => setTab('url')}>URL 자동 구독</button>
+        <button ref={fileTabRef} id={fileTabId} type="button" role="tab" aria-selected={tab === 'file'}
+          aria-controls="integration-file-panel" tabIndex={tab === 'file' ? 0 : -1}
+          onKeyDown={(event) => moveTab(event, 'url', urlTabRef)} onClick={() => setTab('file')}>ICS 파일 가져오기</button>
+        <button ref={urlTabRef} id={urlTabId} type="button" role="tab" aria-selected={tab === 'url'}
+          aria-controls="integration-url-panel" tabIndex={tab === 'url' ? 0 : -1}
+          onKeyDown={(event) => moveTab(event, 'file', fileTabRef)} onClick={() => setTab('url')}>URL 자동 구독</button>
       </div>
-      <section id="integration-file-panel" role="tabpanel" hidden={tab !== 'file'}>
+      <section id="integration-file-panel" role="tabpanel" aria-labelledby={fileTabId} hidden={tab !== 'file'}>
         <FileImportPanel onImported={props.onImported} />
       </section>
-      <section id="integration-url-panel" role="tabpanel" hidden={tab !== 'url'}>
+      <section id="integration-url-panel" role="tabpanel" aria-labelledby={urlTabId} hidden={tab !== 'url'}>
         <SubscriptionPanel subscription={props.subscription} onSave={props.onSaveSubscription}
           onRefresh={props.onRefreshSubscription} onDelete={props.onDeleteSubscription} />
       </section>
     </div>
   </div>;
+
+  function moveTab(event: KeyboardEvent<HTMLButtonElement>, nextTab: IntegrationTab,
+    nextRef: RefObject<HTMLButtonElement | null>) {
+    if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
+    event.preventDefault();
+    setTab(nextTab);
+    queueMicrotask(() => nextRef.current?.focus());
+  }
 }
 
 function FileImportPanel({ onImported }: { onImported(): void }) {

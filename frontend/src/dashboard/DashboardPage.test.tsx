@@ -364,6 +364,9 @@ it('loads the full todo library independently from the visible calendar range', 
 it('manages a masked ICS subscription and refreshes calendar data', async () => {
   render(<DashboardPage />);
   await screen.findByRole('heading', { name: '세린더' });
+  const calendarReads = () => requests.filter((request) =>
+    new URL(request.url).pathname === '/api/calendar-items' && request.method === 'GET').length;
+  let previousReads = calendarReads();
   expect(screen.queryByLabelText('ICS 구독 URL')).not.toBeInTheDocument();
   fireEvent.click(screen.getByRole('button', { name: 'ICS 연동하기' }));
   fireEvent.click(screen.getByRole('tab', { name: 'URL 자동 구독' }));
@@ -371,11 +374,16 @@ it('manages a masked ICS subscription and refreshes calendar data', async () => 
   fireEvent.change(url, { target: { value: 'https://example.com/private.ics' } });
   fireEvent.click(screen.getByRole('button', { name: '자동 구독 시작' }));
   expect(await screen.findByText('https://••••••')).toBeInTheDocument();
+  await waitFor(() => expect(calendarReads()).toBeGreaterThan(previousReads));
+  previousReads = calendarReads();
   fireEvent.click(screen.getByRole('button', { name: '지금 새로고침' }));
   await waitFor(() => expect(requests.some((request) =>
     new URL(request.url).pathname === '/api/calendar-subscriptions/refresh' && request.method === 'POST')).toBe(true));
+  await waitFor(() => expect(calendarReads()).toBeGreaterThan(previousReads));
+  previousReads = calendarReads();
   fireEvent.click(screen.getByRole('button', { name: '구독 삭제' }));
   expect(await screen.findByLabelText('ICS 구독 URL')).toBeInTheDocument();
+  await waitFor(() => expect(calendarReads()).toBeGreaterThan(previousReads));
 });
 
 it('reloads calendar data after importing a file from the integration dialog', async () => {
