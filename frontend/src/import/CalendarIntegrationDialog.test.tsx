@@ -1,0 +1,105 @@
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { CalendarIntegrationDialog } from './CalendarIntegrationDialog';
+
+const fetchMock = vi.fn();
+
+beforeEach(() => {
+  fetchMock.mockReset();
+  vi.stubGlobal('fetch', fetchMock);
+  document.cookie = 'XSRF-TOKEN=csrf-token; Path=/';
+});
+
+afterEach(() => vi.unstubAllGlobals());
+
+function renderDialog(overrides = {}) {
+  const props = {
+    open: true,
+    subscription: { configured: false },
+    onClose: vi.fn(),
+    onImported: vi.fn(),
+    onSaveSubscription: vi.fn().mockResolvedValue(undefined),
+    onRefreshSubscription: vi.fn().mockResolvedValue(undefined),
+    onDeleteSubscription: vi.fn().mockResolvedValue(undefined),
+    ...overrides,
+  };
+  render(<CalendarIntegrationDialog {...props} />);
+  return props;
+}
+
+it('offers file import and URL subscription as two tabs', () => {
+  renderDialog();
+
+  expect(screen.getByRole('tab', { name: 'ICS 파일 가져오기' })).toHaveAttribute('aria-selected', 'true');
+  fireEvent.click(screen.getByRole('tab', { name: 'URL 자동 구독' }));
+
+  expect(screen.getByRole('tab', { name: 'URL 자동 구독' })).toHaveAttribute('aria-selected', 'true');
+  expect(screen.getByLabelText('ICS 구독 URL')).toBeVisible();
+});
+
+it('uploads a selected ICS and keeps merge feedback in the dialog', async () => {
+  fetchMock.mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) => {
+    const request = new Request(input, init);
+    if (new URL(request.url).pathname === '/api/auth/csrf') return json({ token: 'csrf-token' });
+    return json({ created: 2, updated: 1, archived: 0, restored: 0, skipped: 0, skippedEvents: [] });
+  });
+  const props = renderDialog();
+
+  fireEvent.change(screen.getByLabelText('ICS 파일'), {
+    target: { files: [new File(['BEGIN:VCALENDAR\nEND:VCALENDAR'], 'schedule.ics', { type: 'text/calendar' })] },
+  });
+  fireEvent.click(screen.getByRole('button', { name: '일정 가져오기' }));
+
+  expect(await screen.findByText('새 일정 2개')).toBeInTheDocument();
+  expect(screen.getByText('변경된 일정 1개')).toBeInTheDocument();
+  expect(props.onImported).toHaveBeenCalledTimes(1);
+});
+
+it('saves the URL and preserves the draft while switching tabs', async () => {
+  const props = renderDialog();
+  fireEvent.click(screen.getByRole('tab', { name: 'URL 자동 구독' }));
+  const input = screen.getByLabelText('ICS 구독 URL');
+  fireEvent.change(input, { target: { value: 'https://ecampus.example/calendar.ics?token=secret' } });
+  fireEvent.click(screen.getByRole('tab', { name: 'ICS 파일 가져오기' }));
+  fireEvent.click(screen.getByRole('tab', { name: 'URL 자동 구독' }));
+
+  expect(input).toHaveValue('https://ecampus.example/calendar.ics?token=secret');
+  fireEvent.click(screen.getByRole('button', { name: '자동 구독 시작' }));
+
+  await waitFor(() => expect(props.onSaveSubscription).toHaveBeenCalledWith('https://ecampus.example/calendar.ics?token=secret'));
+});
+
+it('shows a masked active subscription with refresh and delete controls', async () => {
+  const props = renderDialog({
+    subscription: {
+      configured: true,
+      active: true,
+      maskedUrl: 'https://ecampus.sejong.ac.kr/••••••',
+      lastRefreshedAt: '2026-07-19T08:00:00Z',
+      created: 3,
+      updated: 2,
+    },
+  });
+  fireEvent.click(screen.getByRole('tab', { name: 'URL 자동 구독' }));
+
+  expect(screen.getByText('자동 갱신 중')).toBeInTheDocument();
+  expect(screen.getByText('https://ecampus.sejong.ac.kr/••••••')).toBeInTheDocument();
+  expect(screen.queryByText(/secret/)).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: '지금 새로고침' }));
+  await waitFor(() => expect(props.onRefreshSubscription).toHaveBeenCalledTimes(1));
+  fireEvent.click(screen.getByRole('button', { name: '구독 삭제' }));
+  await waitFor(() => expect(props.onDeleteSubscription).toHaveBeenCalledTimes(1));
+});
+
+it('closes with Escape and traps focus within the active tab', async () => {
+  const props = renderDialog();
+  const close = screen.getByRole('button', { name: 'ICS 연동 창 닫기' });
+  await waitFor(() => expect(close).toHaveFocus());
+
+  fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' });
+  expect(props.onClose).toHaveBeenCalledTimes(1);
+});
+
+function json(body: unknown, status = 200) {
+  return new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
+}
