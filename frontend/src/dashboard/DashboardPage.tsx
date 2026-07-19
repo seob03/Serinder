@@ -16,6 +16,7 @@ import { ItemDetail } from './ItemDetail';
 import { Sidebar } from './Sidebar';
 import { TodayPanel } from './TodayPanel';
 import { WeekBoard } from './WeekBoard';
+import { WeeklyItemDialog } from './WeeklyItemDialog';
 
 export function DashboardPage() {
   const today = useMemo(() => new Date(), []);
@@ -136,6 +137,7 @@ export function DashboardPage() {
       setSelectedItem(created);
     }
     setCreating(false);
+    if (calendarView === 'week') setSelectedItem(null);
   }
 
   async function removeTodo() {
@@ -280,12 +282,21 @@ export function DashboardPage() {
     setCalendarView('month');
   }
 
+  function closeWeeklyDialog() {
+    setCreating(false);
+    setSelectedItem(null);
+  }
+
   function setLeftPanelVisible(open: boolean) {
     (calendarView === 'month' ? setLeftPanelOpen : setWeekLeftPanelOpen)(open);
   }
 
-  return <><div className={`dashboard-layout ${leftPanelVisible ? 'left-panel-open' : 'left-panel-closed'} right-panel-open`}>
-    <div className="dashboard-left">
+  const layoutClass = calendarView === 'week'
+    ? 'dashboard-layout weekly-focus'
+    : `dashboard-layout ${leftPanelVisible ? 'left-panel-open' : 'left-panel-closed'} right-panel-open`;
+
+  return <><div className={layoutClass}>
+    {calendarView === 'month' && <div className="dashboard-left">
       <PanelToggle side="left" expanded={leftPanelVisible} controls="dashboard-sidebar"
         onToggle={() => setLeftPanelVisible(!leftPanelVisible)} />
       {leftPanelVisible && <div id="dashboard-sidebar"><Sidebar courses={courses} visibleCourseIds={visibleCourseIds} view={view} onView={setView}
@@ -295,7 +306,7 @@ export function DashboardPage() {
         onToggleCourse={(id) => setVisibleCourseIds((current) => {
           const next = new Set(current); next.has(id) ? next.delete(id) : next.add(id); return next;
         })} onColor={(id, color) => void colorCourse(id, color)} onOpenIntegration={() => setIntegrationOpen(true)} /></div>}
-    </div>
+    </div>}
     <main className="dashboard-main">
       {loading && <p role="status">일정을 불러오는 중…</p>}
       {calendarView === 'month' ? <CalendarBoard month={month} items={visibleItems} selectedDate={selectedDate}
@@ -304,7 +315,6 @@ export function DashboardPage() {
         onToday={() => { setMonth(dateFromKey(`${todayKey.slice(0, 7)}-01`)); setSelectedDate(todayKey); }}
         onExpandWeek={() => {
           setWeekStart(startOfWeekKey(selectedDate));
-          setWeekLeftPanelOpen(false);
           setCalendarView('week');
         }}
         onDropItem={(itemKey, date) => void moveDroppedTodo(itemKey, date)}
@@ -318,12 +328,14 @@ export function DashboardPage() {
           setWeekStart(startOfWeekKey(todayKey)); setSelectedDate(todayKey);
         }}
         onShowMonth={showMonth}
+        onToggle={(item) => void toggleCompletion(item)}
+        onCreate={(date) => { setSelectedDate(date); setSelectedItem(null); setCreating(true); }}
         onDropItem={(itemKey, date) => void moveDroppedTodo(itemKey, date)}
-        onReorder={(draggedKey, targetKey, date) => void reorderDay(draggedKey, targetKey, date)}
+        onReorder={(draggedKey, targetKey, date, placement) => void reorderDay(draggedKey, targetKey, date, placement)}
         onSelectDate={(date) => { setSelectedDate(date); setSelectedItem(null); setCreating(false); }}
         onSelectItem={selectItem} />}
     </main>
-    <div className="dashboard-right">
+    {calendarView === 'month' && <div className="dashboard-right">
       <div id="dashboard-selected-day">{creating ? <TodoEditor selectedDate={selectedDate} folders={folders} onSave={saveTodo} onClose={() => setCreating(false)} />
         : selectedItem?.type === 'IMPORTED_EVENT' ? <ItemDetail item={selectedItem} onSaveNote={saveNote}
           onToggleImportant={toggleImportance} onClose={() => setSelectedItem(null)} />
@@ -333,8 +345,17 @@ export function DashboardPage() {
           onDropItem={(itemKey) => void moveDroppedTodo(itemKey, selectedDate)}
           onReorder={(draggedKey, targetKey, placement) => void reorderDay(draggedKey, targetKey, selectedDate, placement)}
           onSelect={selectItem} onCreate={() => { setCreating(true); setSelectedItem(null); }} />}</div>
-    </div>
+    </div>}
   </div>
+  {calendarView === 'week' && (creating || selectedItem) && <WeeklyItemDialog
+    label={creating ? '주간 새 할 일' : '주간 일정 편집'} onClose={closeWeeklyDialog}>
+    {creating ? <TodoEditor selectedDate={selectedDate} folders={folders} onSave={saveTodo} onClose={closeWeeklyDialog} />
+      : selectedItem?.type === 'IMPORTED_EVENT' ? <ItemDetail item={selectedItem}
+        onSaveNote={async (item, note) => { await saveNote(item, note); closeWeeklyDialog(); }}
+        onToggleImportant={toggleImportance} onClose={closeWeeklyDialog} />
+      : selectedItem?.type === 'PERSONAL_TODO' ? <TodoEditor item={selectedItem} selectedDate={selectedDate} folders={folders}
+        onSave={saveTodo} onDelete={removeTodo} onClose={closeWeeklyDialog} /> : null}
+  </WeeklyItemDialog>}
   <CalendarIntegrationDialog open={integrationOpen} subscription={subscription}
     onClose={() => setIntegrationOpen(false)} onImported={reloadCalendarData}
     onSaveSubscription={saveSubscription} onRefreshSubscription={refreshSubscription}

@@ -70,20 +70,49 @@ it('collapses only the left panel and keeps the selected-day panel visible', asy
   expect(screen.getByRole('heading', { name: '7월 14일 일정' })).toBeInTheDocument();
 });
 
-it('keeps the selected-day panel visible in weekly focus and restores the saved monthly left state', async () => {
+it('hides both side panels in weekly focus and restores the saved monthly left state', async () => {
   render(<DashboardPage />);
   await screen.findByRole('heading', { name: '세린더' });
   fireEvent.click(screen.getByRole('button', { name: '왼쪽 패널 닫기' }));
   fireEvent.click(screen.getByRole('button', { name: '주간 확대' }));
 
   expect(screen.queryByRole('heading', { name: '세린더' })).not.toBeInTheDocument();
-  expect(screen.getByRole('heading', { name: '7월 14일 일정' })).toBeInTheDocument();
-  expect(screen.getByRole('button', { name: '왼쪽 패널 열기' })).toBeInTheDocument();
+  expect(screen.queryByLabelText('선택 날짜 패널')).not.toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: '왼쪽 패널 열기' })).not.toBeInTheDocument();
   expect(screen.queryByRole('button', { name: /오른쪽 패널/ })).not.toBeInTheDocument();
 
   fireEvent.click(screen.getByRole('button', { name: '월간 보기' }));
   expect(screen.queryByRole('heading', { name: '세린더' })).not.toBeInTheDocument();
   expect(screen.getByRole('heading', { name: '7월 14일 일정' })).toBeInTheDocument();
+});
+
+it('uses the full weekly board for seven checkable day columns with compact add actions', async () => {
+  render(<DashboardPage />);
+  fireEvent.click(await screen.findByRole('button', { name: '주간 확대' }));
+
+  const week = screen.getByRole('region', { name: '주간 달력' });
+  expect(within(week).getAllByRole('region', { name: /2026년 7월 \d+일 할 일/ })).toHaveLength(7);
+  expect(within(week).getByRole('checkbox', { name: '3주차 퀴즈 제출 완료' })).toBeInTheDocument();
+  expect(within(week).getByRole('button', { name: '2026년 7월 14일 새 할 일' })).toHaveClass('week-add-todo');
+});
+
+it('opens a centered editor for the date-specific weekly add action', async () => {
+  render(<DashboardPage />);
+  fireEvent.click(await screen.findByRole('button', { name: '주간 확대' }));
+  fireEvent.click(screen.getByRole('button', { name: '2026년 7월 16일 새 할 일' }));
+
+  const dialog = screen.getByRole('dialog', { name: '주간 새 할 일' });
+  expect(within(dialog).getByRole('heading', { name: '새 할 일' })).toBeInTheDocument();
+  expect(within(dialog).getByLabelText('할 일 날짜')).toHaveValue('2026-07-16');
+});
+
+it('completes an imported event directly in weekly focus', async () => {
+  render(<DashboardPage />);
+  fireEvent.click(await screen.findByRole('button', { name: '주간 확대' }));
+  fireEvent.click(screen.getByRole('checkbox', { name: '3주차 퀴즈 제출 완료' }));
+
+  await waitFor(() => expect(requests.some((request) =>
+    new URL(request.url).pathname === '/api/events/event-ds/state' && request.method === 'PATCH')).toBe(true));
 });
 
 it('shows only incomplete items in the remaining view', async () => {
@@ -138,8 +167,8 @@ it('opens a seven-day weekly calendar and navigates weeks', async () => {
   expect(within(week).getByRole('button', { name: '이전 주' })).toBeInTheDocument();
   expect(within(week).getByRole('button', { name: '다음 주' })).toBeInTheDocument();
   expect(within(week).getByRole('button', { name: '이번 주' })).toBeInTheDocument();
-  expect(within(week).getByRole('button', { name: '보강 공지' })).toBeInTheDocument();
-  expect(within(week).getByRole('button', { name: '과제 안내' })).toBeInTheDocument();
+  expect(within(week).getByRole('button', { name: '보강 공지 일정 열기' })).toBeInTheDocument();
+  expect(within(week).getByRole('button', { name: '과제 안내 일정 열기' })).toBeInTheDocument();
   expect(within(week).queryByRole('button', { name: '자료구조 · 2개' })).not.toBeInTheDocument();
 
   fireEvent.click(within(week).getByRole('button', { name: '이전 주' }));
@@ -201,13 +230,15 @@ it('shows range items individually in week and selecting a spanned date fills it
   render(<DashboardPage />);
   fireEvent.click(await screen.findByRole('button', { name: '주간 확대' }));
   const week = screen.getByRole('region', { name: '주간 달력' });
-  expect(within(week).getAllByRole('button', { name: '여름 집중 세미나' })).toHaveLength(3);
+  expect(within(week).getAllByRole('button', { name: '여름 집중 세미나 일정 열기' })).toHaveLength(3);
 
   const dateColumn = within(week).getByRole('button', { name: '2026년 7월 16일 선택' }).closest('article')!;
-  fireEvent.click(within(dateColumn).getByRole('button', { name: '여름 집중 세미나' }));
+  fireEvent.click(within(dateColumn).getByRole('button', { name: '여름 집중 세미나 일정 열기' }));
+  expect(screen.getByRole('dialog', { name: '주간 일정 편집' })).toBeInTheDocument();
+  expect(screen.getByRole('heading', { name: '가져온 일정 상세' })).toBeInTheDocument();
   fireEvent.click(screen.getByRole('button', { name: '닫기' }));
-  expect(screen.getByRole('heading', { name: '7월 16일 일정' })).toBeInTheDocument();
-  expect(screen.getByText('여름 집중 세미나 · 자료구조')).toBeInTheDocument();
+  expect(screen.queryByRole('dialog', { name: '주간 일정 편집' })).not.toBeInTheDocument();
+  expect(within(dateColumn).getByText('여름 집중 세미나 · 자료구조')).toBeInTheDocument();
 });
 
 it('updates a course color from the shared fixed palette', async () => {

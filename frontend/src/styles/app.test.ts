@@ -43,3 +43,14 @@ it('presents calendar integration as a polished tabbed workspace', () => {
   expect(getComputedStyle(document.querySelector('.subscription-status-card')!).borderTopWidth).not.toBe('0px');
   expect(getComputedStyle(document.querySelector('.subscription-input-row')!).display).toBe('grid');
 });
+
+it('gives weekly focus one full-width track and keeps the add control compact', () => {
+  document.body.innerHTML = `
+    <div class="dashboard-layout weekly-focus"><main class="dashboard-main">
+      <div class="week-grid"><article class="week-todo-column"><button class="week-add-todo">＋</button></article></div>
+    </main></div>`;
+
+  expect(getComputedStyle(document.querySelector('.weekly-focus')!).gridTemplateColumns).toBe('minmax(0, 1fr)');
+  expect(getComputedStyle(document.querySelector('.week-grid')!).gridTemplateColumns).toBe('repeat(7, minmax(0, 1fr))');
+  expect(parseFloat(getComputedStyle(document.querySelector('.week-add-todo')!).width)).toBeLessThanOrEqual(28.8);
+});

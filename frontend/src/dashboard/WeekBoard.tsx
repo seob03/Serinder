@@ -1,6 +1,7 @@
 import type { CalendarItem } from '../api/calendar';
 import { addDaysToDateKey, itemsForDate } from './CalendarBoard';
-import { CALENDAR_DRAG_TYPE, calendarItemKey, formatItemTimeRange, sortItemsForDate } from '../todos/todoScheduling';
+import type { DropPlacement } from '../todos/todoScheduling';
+import { DayTodoList } from './DayTodoList';
 
 interface WeekBoardProps {
   weekStart: string;
@@ -13,8 +14,10 @@ interface WeekBoardProps {
   onShowMonth(): void;
   onSelectDate(date: string): void;
   onSelectItem(item: CalendarItem, renderedDate: string): void;
+  onToggle(item: CalendarItem): void;
+  onCreate(date: string): void;
   onDropItem?(itemKey: string, date: string): void;
-  onReorder?(draggedKey: string, targetKey: string, date: string): void;
+  onReorder?(draggedKey: string, targetKey: string, date: string, placement: DropPlacement): void;
 }
 
 const weekdays = ['일', '월', '화', '수', '목', '금', '토'];
@@ -36,36 +39,24 @@ export function WeekBoard(props: WeekBoardProps) {
     <div className="week-grid">
       {days.map((key, index) => {
         const [year, month, day] = key.split('-').map(Number);
-        const dayItems = sortItemsForDate(itemsForDate(props.items, key), key);
-        return <article key={key} aria-label={`${key} Todo 놓기`}
-          className={`week-day${key === props.selectedDate ? ' selected-day' : ''}`}
-          onDragOver={(event) => { event.preventDefault(); event.dataTransfer.dropEffect = 'move'; }}
-          onDrop={(event) => { event.preventDefault(); props.onDropItem?.(event.dataTransfer.getData(CALENDAR_DRAG_TYPE), key); }}>
+        const dayItems = itemsForDate(props.items, key);
+        const completed = dayItems.filter((item) => item.completed).length;
+        return <article key={key} role="region" aria-label={`${year}년 ${month}월 ${day}일 할 일`}
+          className={`week-day week-todo-column${key === props.selectedDate ? ' selected-day' : ''}`}>
           <header className="week-day-header">
-            <span>{weekdays[index]}</span>
-            <button className="day-number" type="button"
-              aria-label={`${year}년 ${month}월 ${day}일 선택`}
-              onClick={() => props.onSelectDate(key)}>{day}</button>
+            <div><span>{weekdays[index]}</span>
+              <button className="day-number" type="button"
+                aria-label={`${year}년 ${month}월 ${day}일 선택`}
+                onClick={() => props.onSelectDate(key)}>{day}</button></div>
+            <button className="week-add-todo" type="button" aria-label={`${year}년 ${month}월 ${day}일 새 할 일`}
+              onClick={() => props.onCreate(key)}>＋</button>
           </header>
-          <div className="day-items">
-            {dayItems.map((item) => <button key={`${item.type}-${item.id}`} type="button" draggable
-              aria-label={item.title}
-              className={`calendar-chip${item.completed ? ' completed' : ''}`}
-              style={{ '--item-color': item.color } as React.CSSProperties}
-              onDragStart={(event) => {
-                event.dataTransfer.effectAllowed = 'move';
-                event.dataTransfer.setData(CALENDAR_DRAG_TYPE, calendarItemKey(item));
-              }}
-              onDragOver={(event) => event.preventDefault()}
-              onDrop={(event) => {
-                event.preventDefault(); event.stopPropagation();
-                props.onReorder?.(event.dataTransfer.getData(CALENDAR_DRAG_TYPE), calendarItemKey(item), key);
-              }}
-              onClick={() => props.onSelectItem(item, key)}>
-              {item.important && <span aria-label="중요">★ </span>}{item.title}
-              <small>{formatItemTimeRange(item)}</small>
-            </button>)}
-          </div>
+          <p className="week-progress-label">{completed} / {dayItems.length} 완료</p>
+          <progress max={Math.max(dayItems.length, 1)} value={completed}>{completed} / {dayItems.length}</progress>
+          <DayTodoList date={key} items={dayItems} onToggle={props.onToggle}
+            onSelect={(item) => props.onSelectItem(item, key)}
+            onDropItem={(itemKey) => props.onDropItem?.(itemKey, key)}
+            onReorder={(draggedKey, targetKey, placement) => props.onReorder?.(draggedKey, targetKey, key, placement)} />
         </article>;
       })}
     </div>

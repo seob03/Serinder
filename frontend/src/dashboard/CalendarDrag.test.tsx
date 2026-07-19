@@ -23,7 +23,8 @@ it('accepts a sidebar todo on month and week date surfaces', () => {
   expect(onDropItem).toHaveBeenCalledWith('PERSONAL_TODO:todo-1', '2026-07-18');
   unmount();
 
-  render(<WeekBoard {...common} weekStart="2026-07-12" onThisWeek={vi.fn()} onShowMonth={vi.fn()} />);
+  render(<WeekBoard {...common} weekStart="2026-07-12" onThisWeek={vi.fn()} onShowMonth={vi.fn()}
+    onToggle={vi.fn()} onCreate={vi.fn()} />);
   const weekDay = screen.getByLabelText('2026-07-18 Todo 놓기');
   fireEvent.drop(weekDay, { dataTransfer });
   expect(onDropItem).toHaveBeenCalledWith('PERSONAL_TODO:todo-1', '2026-07-18');
