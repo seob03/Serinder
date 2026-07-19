@@ -1,6 +1,9 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { expect, it, vi } from 'vitest';
+import { StrictMode } from 'react';
+import { afterEach, expect, it, vi } from 'vitest';
 import { WeeklyItemDialog } from './WeeklyItemDialog';
+
+afterEach(() => document.body.replaceChildren());
 
 it('focuses its first control, traps Tab, closes with Escape, and restores focus', async () => {
   const onClose = vi.fn();
@@ -53,4 +56,19 @@ it('redirects Tab into the dialog if focus has moved outside it', () => {
   outside.focus();
   fireEvent.keyDown(document, { key: 'Tab' });
   expect(screen.getByRole('button', { name: '첫 번째' })).toHaveFocus();
+});
+
+it('keeps focus inside during StrictMode effect replay and restores the original opener on close', async () => {
+  const trigger = document.createElement('button');
+  trigger.textContent = '원래 카드';
+  document.body.append(trigger);
+  trigger.focus();
+  const { unmount } = render(<StrictMode><WeeklyItemDialog label="주간 일정 편집" onClose={vi.fn()}>
+    <button type="button">닫기</button>
+  </WeeklyItemDialog></StrictMode>);
+
+  await new Promise((resolve) => window.setTimeout(resolve, 10));
+  expect(screen.getByRole('button', { name: '닫기' })).toHaveFocus();
+  unmount();
+  await waitFor(() => expect(trigger).toHaveFocus());
 });

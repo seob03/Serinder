@@ -18,12 +18,19 @@ const focusableSelector = [
 
 export function WeeklyItemDialog({ label, returnFocusLabel, onClose, children }: WeeklyItemDialogProps) {
   const dialogRef = useRef<HTMLDivElement>(null);
+  const returnFocusRef = useRef<HTMLElement | null>(null);
+  const restoreTimerRef = useRef<number | null>(null);
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
 
   useEffect(() => {
-    const returnFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     const dialog = dialogRef.current;
+    if (restoreTimerRef.current !== null) {
+      window.clearTimeout(restoreTimerRef.current);
+      restoreTimerRef.current = null;
+    }
+    if (!returnFocusRef.current && document.activeElement instanceof HTMLElement
+      && !dialog?.contains(document.activeElement)) returnFocusRef.current = document.activeElement;
     dialog?.querySelector<HTMLElement>(focusableSelector)?.focus();
 
     function onKeyDown(event: KeyboardEvent) {
@@ -52,10 +59,11 @@ export function WeeklyItemDialog({ label, returnFocusLabel, onClose, children }:
     document.addEventListener('keydown', onKeyDown);
     return () => {
       document.removeEventListener('keydown', onKeyDown);
-      window.setTimeout(() => {
-        if (returnFocus?.isConnected) returnFocus.focus();
+      restoreTimerRef.current = window.setTimeout(() => {
+        if (returnFocusRef.current?.isConnected) returnFocusRef.current.focus();
         else if (returnFocusLabel) Array.from(document.querySelectorAll<HTMLElement>('[aria-label]'))
           .find((element) => element.getAttribute('aria-label') === returnFocusLabel)?.focus();
+        restoreTimerRef.current = null;
       }, 0);
     };
   }, [returnFocusLabel]);
