@@ -38,9 +38,7 @@ export function DashboardPage({ revision = 0, onOpenImport }: DashboardPageProps
   const [visibleCourseIds, setVisibleCourseIds] = useState<Set<string>>(new Set());
   const [view, setView] = useState<'all' | 'remaining'>('all');
   const [leftPanelOpen, setLeftPanelOpen] = useState(true);
-  const [rightPanelOpen, setRightPanelOpen] = useState(true);
   const [weekLeftPanelOpen, setWeekLeftPanelOpen] = useState(false);
-  const [weekRightPanelOpen, setWeekRightPanelOpen] = useState(false);
   const [selectedItem, setSelectedItem] = useState<CalendarItem | null>(null);
   const [creating, setCreating] = useState(false);
   const [error, setError] = useState('');
@@ -104,7 +102,6 @@ export function DashboardPage({ revision = 0, onOpenImport }: DashboardPageProps
     && (view === 'all' || !item.completed));
   const dayItems = itemsForDate(visibleItems, selectedDate);
   const leftPanelVisible = calendarView === 'month' ? leftPanelOpen : weekLeftPanelOpen;
-  const rightPanelVisible = calendarView === 'month' ? rightPanelOpen : weekRightPanelOpen;
 
   function replaceItem(updated: CalendarItem) {
     setItems((current) => upsertExisting(current, updated));
@@ -280,7 +277,6 @@ export function DashboardPage({ revision = 0, onOpenImport }: DashboardPageProps
     setSelectedItem(item);
     setCreating(false);
     setSelectedDate(renderedDate);
-    if (calendarView === 'week') setWeekRightPanelOpen(true);
   }
 
   function showMonth() {
@@ -288,18 +284,14 @@ export function DashboardPage({ revision = 0, onOpenImport }: DashboardPageProps
     setCalendarView('month');
   }
 
-  function setPanelOpen(side: 'left' | 'right', open: boolean) {
-    if (calendarView === 'month') {
-      (side === 'left' ? setLeftPanelOpen : setRightPanelOpen)(open);
-    } else {
-      (side === 'left' ? setWeekLeftPanelOpen : setWeekRightPanelOpen)(open);
-    }
+  function setLeftPanelVisible(open: boolean) {
+    (calendarView === 'month' ? setLeftPanelOpen : setWeekLeftPanelOpen)(open);
   }
 
-  return <div className={`dashboard-layout ${leftPanelVisible ? 'left-panel-open' : 'left-panel-closed'} ${rightPanelVisible ? 'right-panel-open' : 'right-panel-closed'}`}>
+  return <div className={`dashboard-layout ${leftPanelVisible ? 'left-panel-open' : 'left-panel-closed'} right-panel-open`}>
     <div className="dashboard-left">
       <PanelToggle side="left" expanded={leftPanelVisible} controls="dashboard-sidebar"
-        onToggle={() => setPanelOpen('left', !leftPanelVisible)} />
+        onToggle={() => setLeftPanelVisible(!leftPanelVisible)} />
       {leftPanelVisible && <div id="dashboard-sidebar"><Sidebar courses={courses} visibleCourseIds={visibleCourseIds} view={view} onView={setView}
         folders={folders} todos={todoLibrary}
         onCreateFolder={addFolder} onUpdateFolder={changeFolder} onDeleteFolder={removeFolder}
@@ -326,7 +318,6 @@ export function DashboardPage({ revision = 0, onOpenImport }: DashboardPageProps
         onExpandWeek={() => {
           setWeekStart(startOfWeekKey(selectedDate));
           setWeekLeftPanelOpen(false);
-          setWeekRightPanelOpen(false);
           setCalendarView('week');
         }}
         onDropItem={(itemKey, date) => void moveDroppedTodo(itemKey, date)}
@@ -346,9 +337,7 @@ export function DashboardPage({ revision = 0, onOpenImport }: DashboardPageProps
         onSelectItem={selectItem} />}
     </main>
     <div className="dashboard-right">
-      <PanelToggle side="right" expanded={rightPanelVisible} controls="dashboard-selected-day"
-        onToggle={() => setPanelOpen('right', !rightPanelVisible)} />
-      {rightPanelVisible && <div id="dashboard-selected-day">{creating ? <TodoEditor selectedDate={selectedDate} folders={folders} onSave={saveTodo} onClose={() => setCreating(false)} />
+      <div id="dashboard-selected-day">{creating ? <TodoEditor selectedDate={selectedDate} folders={folders} onSave={saveTodo} onClose={() => setCreating(false)} />
         : selectedItem?.type === 'IMPORTED_EVENT' ? <ItemDetail item={selectedItem} onSaveNote={saveNote}
           onToggleImportant={toggleImportance} onClose={() => setSelectedItem(null)} />
         : selectedItem?.type === 'PERSONAL_TODO' ? <TodoEditor item={selectedItem} selectedDate={selectedDate} folders={folders}
@@ -356,21 +345,21 @@ export function DashboardPage({ revision = 0, onOpenImport }: DashboardPageProps
         : <TodayPanel date={selectedDate} items={dayItems} error={error} onToggle={(item) => void toggleCompletion(item)}
           onDropItem={(itemKey) => void moveDroppedTodo(itemKey, selectedDate)}
           onReorder={(draggedKey, targetKey, placement) => void reorderDay(draggedKey, targetKey, selectedDate, placement)}
-          onSelect={selectItem} onCreate={() => { setCreating(true); setSelectedItem(null); }} />}</div>}
+          onSelect={selectItem} onCreate={() => { setCreating(true); setSelectedItem(null); }} />}</div>
     </div>
   </div>;
 }
 
 interface PanelToggleProps {
-  side: 'left' | 'right';
+  side: 'left';
   expanded: boolean;
   controls: string;
   onToggle(): void;
 }
 
 function PanelToggle({ side, expanded, controls, onToggle }: PanelToggleProps) {
-  const sideLabel = side === 'left' ? '왼쪽' : '오른쪽';
-  const icon = side === 'left' ? (expanded ? '‹' : '›') : (expanded ? '›' : '‹');
+  const sideLabel = '왼쪽';
+  const icon = expanded ? '‹' : '›';
   return <button className={`panel-toggle panel-toggle-${side}`} type="button"
     aria-label={`${sideLabel} 패널 ${expanded ? '닫기' : '열기'}`}
     aria-controls={controls} aria-expanded={expanded} onClick={onToggle}>

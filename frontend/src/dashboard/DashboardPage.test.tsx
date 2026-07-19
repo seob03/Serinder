@@ -54,7 +54,7 @@ it('filters courses and completes an imported item', async () => {
   expect(await screen.findByText('1 / 1 완료')).toBeInTheDocument();
 });
 
-it('collapses the left and right panels independently and keeps their open controls available', async () => {
+it('collapses only the left panel and keeps the selected-day panel visible', async () => {
   render(<DashboardPage />);
   expect(await screen.findByRole('heading', { name: '세린더' })).toBeInTheDocument();
   expect(screen.getByRole('heading', { name: '7월 14일 일정' })).toBeInTheDocument();
@@ -63,27 +63,23 @@ it('collapses the left and right panels independently and keeps their open contr
   expect(screen.queryByRole('heading', { name: '세린더' })).not.toBeInTheDocument();
   expect(screen.getByRole('button', { name: '왼쪽 패널 열기' })).toBeInTheDocument();
   expect(screen.getByRole('heading', { name: '7월 14일 일정' })).toBeInTheDocument();
-
-  fireEvent.click(screen.getByRole('button', { name: '오른쪽 패널 닫기' }));
-  expect(screen.queryByRole('heading', { name: '7월 14일 일정' })).not.toBeInTheDocument();
-  expect(screen.getByRole('button', { name: '오른쪽 패널 열기' })).toBeInTheDocument();
-  expect(screen.getByRole('button', { name: '왼쪽 패널 열기' })).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: /오른쪽 패널/ })).not.toBeInTheDocument();
 
   fireEvent.click(screen.getByRole('button', { name: '왼쪽 패널 열기' }));
   expect(screen.getByRole('heading', { name: '세린더' })).toBeInTheDocument();
-  expect(screen.getByRole('button', { name: '오른쪽 패널 열기' })).toBeInTheDocument();
+  expect(screen.getByRole('heading', { name: '7월 14일 일정' })).toBeInTheDocument();
 });
 
-it('hides both panels in weekly focus and restores the saved monthly panel state', async () => {
+it('keeps the selected-day panel visible in weekly focus and restores the saved monthly left state', async () => {
   render(<DashboardPage />);
   await screen.findByRole('heading', { name: '세린더' });
   fireEvent.click(screen.getByRole('button', { name: '왼쪽 패널 닫기' }));
   fireEvent.click(screen.getByRole('button', { name: '주간 확대' }));
 
   expect(screen.queryByRole('heading', { name: '세린더' })).not.toBeInTheDocument();
-  expect(screen.queryByRole('heading', { name: '7월 14일 일정' })).not.toBeInTheDocument();
+  expect(screen.getByRole('heading', { name: '7월 14일 일정' })).toBeInTheDocument();
   expect(screen.getByRole('button', { name: '왼쪽 패널 열기' })).toBeInTheDocument();
-  expect(screen.getByRole('button', { name: '오른쪽 패널 열기' })).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: /오른쪽 패널/ })).not.toBeInTheDocument();
 
   fireEvent.click(screen.getByRole('button', { name: '월간 보기' }));
   expect(screen.queryByRole('heading', { name: '세린더' })).not.toBeInTheDocument();

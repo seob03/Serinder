@@ -16,6 +16,7 @@ interface SidebarProps {
   onUpdateFolder?(id: string, patch: { name?: string; collapsed?: boolean }): Promise<void> | void;
   onDeleteFolder?(id: string): Promise<void> | void;
   onSelectTodo?(todo: CalendarItem): void;
+  onOpenIntegration?(): void;
 }
 
 export function Sidebar(props: SidebarProps) {
@@ -43,6 +44,7 @@ export function Sidebar(props: SidebarProps) {
   }
 
   return <aside className="dashboard-sidebar" aria-label="일정 필터 패널">
+    <div className="sidebar-scroll-content">
     <h1>세린더</h1>
     <h2 className="dashboard-title">내 일정</h2>
     <nav aria-label="일정 보기">
@@ -103,6 +105,13 @@ export function Sidebar(props: SidebarProps) {
         </div>;
       })}
     </section>
+    </div>
+    <footer className="sidebar-footer">
+      <button className="integration-launch" type="button" aria-label="ICS 연동하기" onClick={props.onOpenIntegration}>
+        <span className="integration-launch-icon" aria-hidden="true">↗</span>
+        <span><strong>ICS 연동하기</strong><small>파일 또는 URL로 일정 가져오기</small></span>
+      </button>
+    </footer>
   </aside>;
 }
 

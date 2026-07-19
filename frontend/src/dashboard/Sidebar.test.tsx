@@ -53,3 +53,14 @@ it('uses the shared fixed palette instead of an unrestricted RGB picker', () => 
   fireEvent.click(screen.getByRole('radio', { name: '자료구조 빨간색' }));
   expect(onColor).toHaveBeenCalledWith('course-1', '#DC2626');
 });
+
+it('opens calendar integration from the sidebar footer', () => {
+  const onOpenIntegration = vi.fn();
+  render(<Sidebar courses={[]} visibleCourseIds={new Set()} view="all" onView={vi.fn()}
+    onToggleCourse={vi.fn()} onColor={vi.fn()} onOpenIntegration={onOpenIntegration} />);
+
+  const button = screen.getByRole('button', { name: 'ICS 연동하기' });
+  expect(button.closest('footer')).toHaveClass('sidebar-footer');
+  fireEvent.click(button);
+  expect(onOpenIntegration).toHaveBeenCalledTimes(1);
+});
