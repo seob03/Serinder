@@ -30,7 +30,7 @@ it('accepts a sidebar todo on month and week date surfaces', () => {
   expect(onDropItem).toHaveBeenCalledWith('PERSONAL_TODO:todo-1', '2026-07-18');
 });
 
-it('starts ordering only from the grip and never renders arrow controls', () => {
+it('starts ordering from the whole card while the grip remains a visual hint', () => {
   const onReorder = vi.fn();
   const dataTransfer = {
     setData: vi.fn(), getData: vi.fn(), effectAllowed: '', dropEffect: '',
@@ -39,8 +39,9 @@ it('starts ordering only from the grip and never renders arrow controls', () => 
     error="" onToggle={vi.fn()} onSelect={vi.fn()} onCreate={vi.fn()} onReorder={onReorder} />);
 
   expect(screen.queryByRole('button', { name: /위로 이동|아래로 이동/ })).not.toBeInTheDocument();
-  fireEvent.dragStart(screen.getByLabelText('첫 번째 일정 이동'), { dataTransfer });
+  fireEvent.dragStart(screen.getByRole('listitem', { name: '첫 번째 일정' }), { dataTransfer });
   expect(dataTransfer.setData).toHaveBeenCalledWith('application/x-serinder-item', 'PERSONAL_TODO:first');
+  expect(screen.queryByRole('button', { name: '첫 번째 일정 이동' })).not.toBeInTheDocument();
 });
 
 it('shows and drops into the exact insertion slot', () => {
@@ -71,21 +72,21 @@ it('drops on either half of a target card in one attempt', () => {
     error="" onToggle={vi.fn()} onSelect={vi.fn()} onCreate={vi.fn()}
     onDropItem={onDropItem} onReorder={onReorder} />);
 
-  const grip = screen.getByLabelText('첫 번째 일정 이동');
+  const card = screen.getByRole('listitem', { name: '첫 번째 일정' });
   const target = screen.getByLabelText('두 번째 완료').closest('li');
   expect(target).not.toBeNull();
   vi.spyOn(target!, 'getBoundingClientRect').mockReturnValue({
     top: 100, bottom: 180, left: 0, right: 300, width: 300, height: 80, x: 0, y: 100, toJSON: () => ({}),
   });
 
-  fireEvent.dragStart(grip, { dataTransfer });
+  fireEvent.dragStart(card, { dataTransfer });
   const upperHalf = createEvent.dragOver(target!, { dataTransfer });
   Object.defineProperty(upperHalf, 'clientY', { value: 120 });
   fireEvent(target!, upperHalf);
   fireEvent.drop(target!, { dataTransfer });
   expect(onReorder).toHaveBeenLastCalledWith('PERSONAL_TODO:first', 'PERSONAL_TODO:second', 'before');
 
-  fireEvent.dragStart(grip, { dataTransfer });
+  fireEvent.dragStart(card, { dataTransfer });
   const lowerHalf = createEvent.dragOver(target!, { dataTransfer });
   Object.defineProperty(lowerHalf, 'clientY', { value: 160 });
   fireEvent(target!, lowerHalf);

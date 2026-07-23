@@ -39,6 +39,9 @@ export interface CalendarItem {
   folderName: string | null;
   displayOrder: number;
   displayOrderByDate: Record<string, number>;
+  scheduledDate?: string | null;
+  inLibrary?: boolean;
+  userModified?: boolean;
 }
 
 export interface TodoInput {
@@ -102,7 +105,31 @@ export function getTodoFolders() {
 }
 
 export function getTodoLibrary() {
-  return apiRequest<CalendarItem[]>('/api/todos/library');
+  return apiRequest<CalendarItem[]>('/api/calendar-items/library');
+}
+
+export function createLibraryTodo(input: {
+  title: string;
+  note?: string | null;
+  color?: string;
+  important?: boolean;
+  folderId?: string | null;
+}) {
+  return apiRequest<CalendarItem>('/api/todos/library', {
+    method: 'POST', body: JSON.stringify(input),
+  });
+}
+
+export interface PlacementInput {
+  scheduledDate: string | null;
+  folderId: string | null;
+  displayOrder: number;
+}
+
+export function moveCalendarItem(type: CalendarItem['type'], id: string, input: PlacementInput) {
+  return apiRequest<CalendarItem>(`/api/calendar-items/${type}/${id}/placement`, {
+    method: 'PATCH', body: JSON.stringify(input),
+  });
 }
 
 export function reorderCalendarItems(date: string, items: Array<{

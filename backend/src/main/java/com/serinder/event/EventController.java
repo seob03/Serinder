@@ -1,7 +1,9 @@
 package com.serinder.event;
 
 import com.serinder.auth.UserRepository;
+import com.serinder.calendar.CalendarItemOrderOverride;
 import com.serinder.calendar.CalendarItemResponse;
+import com.serinder.calendar.CalendarItemService;
 import jakarta.validation.Valid;
 import com.fasterxml.jackson.annotation.JsonSetter;
 import jakarta.validation.constraints.Size;
@@ -20,23 +22,29 @@ import org.springframework.web.bind.annotation.RestController;
 @RequestMapping("/api/events")
 class EventController {
     private final EventStateService service;
+    private final CalendarItemService calendarItems;
     private final UserRepository users;
 
-    EventController(EventStateService service, UserRepository users) {
+    EventController(EventStateService service, CalendarItemService calendarItems, UserRepository users) {
         this.service = service;
+        this.calendarItems = calendarItems;
         this.users = users;
     }
 
     @GetMapping("/{eventId}")
     CalendarItemResponse get(@PathVariable UUID eventId, Authentication authentication) {
-        return service.get(userId(authentication), eventId);
+        return calendarItems.item(
+                userId(authentication), CalendarItemOrderOverride.ItemType.IMPORTED_EVENT, eventId);
     }
 
     @PatchMapping("/{eventId}/state")
     CalendarItemResponse update(
             @PathVariable UUID eventId, @Valid @RequestBody StateRequest request, Authentication authentication) {
-        return service.update(userId(authentication), eventId, request.completed(), request.note(),
+        UUID userId = userId(authentication);
+        service.update(userId, eventId, request.completed(), request.note(),
                 request.notePresent(), request.important());
+        return calendarItems.item(
+                userId, CalendarItemOrderOverride.ItemType.IMPORTED_EVENT, eventId);
     }
 
     private UUID userId(Authentication authentication) {

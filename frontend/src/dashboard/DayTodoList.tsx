@@ -65,8 +65,15 @@ export function DayTodoList(props: DayTodoListProps) {
         return <Fragment key={itemKey}>
           <DropSlot targetKey={itemKey} placement="before" label={`${item.title} 일정 앞에 놓기`}
             draggedKey={draggedKey} activeSlot={activeSlot} onActivate={setActiveSlot} onDrop={dropSlot} />
-          <li className="today-item" data-dragging={draggedKey === itemKey}
+          <li className="today-item" draggable aria-label={`${item.title} 일정`}
+            data-dragging={draggedKey === itemKey}
             style={{ '--item-color': item.color } as React.CSSProperties}
+            onDragStart={(event) => {
+              event.dataTransfer.effectAllowed = 'move';
+              event.dataTransfer.setData(CALENDAR_DRAG_TYPE, itemKey);
+              setDraggedKey(itemKey);
+            }}
+            onDragEnd={finishDrag}
             onDragOver={(event) => activateCardSlot(event, itemKey, nextKey)}
             onDrop={(event) => {
               if (draggedKey) dropSlot(event, itemKey, activeCardPlacement.current);
@@ -78,15 +85,7 @@ export function DayTodoList(props: DayTodoListProps) {
               <span>{item.important && <span aria-label="중요">★ </span>}{item.title} · {item.type === 'PERSONAL_TODO' ? '할 일' : item.courseName}</span>
               <small>{formatItemTimeRange(item)}</small>
             </button>
-            <button className="drag-grip" type="button" draggable aria-label={`${item.title} 일정 이동`}
-              onDragStart={(event) => {
-                event.dataTransfer.effectAllowed = 'move';
-                event.dataTransfer.setData(CALENDAR_DRAG_TYPE, itemKey);
-                setDraggedKey(itemKey);
-              }}
-              onDragEnd={finishDrag}>
-              <span aria-hidden="true">⠿</span>
-            </button>
+            <span className="drag-grip" aria-hidden="true">⠿</span>
           </li>
         </Fragment>;
       })}

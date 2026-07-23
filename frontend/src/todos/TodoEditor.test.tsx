@@ -40,10 +40,9 @@ it('submits a date only for an all-day todo', async () => {
   })));
 });
 
-it('submits an inclusive all-day range with a palette color, importance, and folder', async () => {
+it('submits an inclusive all-day range without mixing in library folder assignment', async () => {
   const onSave = vi.fn().mockResolvedValue(undefined);
-  render(<TodoEditor selectedDate="2026-07-14" folders={[{ id: 'folder-study', name: '학업', collapsed: false }]}
-    onSave={onSave} onClose={vi.fn()} />);
+  render(<TodoEditor selectedDate="2026-07-14" onSave={onSave} onClose={vi.fn()} />);
 
   fireEvent.change(screen.getByLabelText('할 일 제목'), { target: { value: '시험 준비' } });
   fireEvent.change(screen.getByLabelText('종료 날짜'), { target: { value: '2026-07-16' } });
@@ -51,7 +50,7 @@ it('submits an inclusive all-day range with a palette color, importance, and fol
   const important = screen.getByLabelText('중요한 할 일');
   expect(important.closest('label')).toHaveClass('check-label');
   fireEvent.click(important);
-  fireEvent.change(screen.getByLabelText('할 일 폴더'), { target: { value: 'folder-study' } });
+  expect(screen.queryByLabelText('할 일 폴더')).not.toBeInTheDocument();
   fireEvent.click(screen.getByRole('button', { name: '할 일 저장' }));
 
   await waitFor(() => expect(onSave).toHaveBeenCalledWith(expect.objectContaining({
@@ -60,13 +59,13 @@ it('submits an inclusive all-day range with a palette color, importance, and fol
     allDay: true,
     color: '#7C3AED',
     important: true,
-    folderId: 'folder-study',
+    folderId: null,
   })));
 });
 
 it('submits timed start and end instants in Korea time', async () => {
   const onSave = vi.fn().mockResolvedValue(undefined);
-  render(<TodoEditor selectedDate="2026-07-14" folders={[]} onSave={onSave} onClose={vi.fn()} />);
+  render(<TodoEditor selectedDate="2026-07-14" onSave={onSave} onClose={vi.fn()} />);
 
   fireEvent.change(screen.getByLabelText('할 일 제목'), { target: { value: '발표 연습' } });
   fireEvent.click(screen.getByLabelText('하루 종일'));

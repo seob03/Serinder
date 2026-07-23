@@ -510,6 +510,36 @@ class CalendarApiIntegrationTest {
     }
 
     @Test
+    void createsAnIndependentTodoDirectlyInTheLibrary() throws Exception {
+        String folderResponse = mvc.perform(post("/api/todo-folders")
+                        .with(user("a@example.com")).with(csrf())
+                        .contentType(APPLICATION_JSON).content("{\"name\":\"Physics\"}"))
+                .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString();
+        String folderId = new com.fasterxml.jackson.databind.ObjectMapper()
+                .readTree(folderResponse).get("id").asText();
+
+        String response = mvc.perform(post("/api/todos/library")
+                        .with(user("a@example.com")).with(csrf())
+                        .contentType(APPLICATION_JSON)
+                        .content("""
+                                {"title":"파동 복습","folderId":"%s","color":"#7C3AED"}
+                                """.formatted(folderId)))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.title").value("파동 복습"))
+                .andExpect(jsonPath("$.inLibrary").value(true))
+                .andExpect(jsonPath("$.scheduledDate").value(nullValue()))
+                .andExpect(jsonPath("$.folderId").value(folderId))
+                .andReturn().getResponse().getContentAsString();
+        String todoId = new com.fasterxml.jackson.databind.ObjectMapper().readTree(response).get("id").asText();
+
+        mvc.perform(get("/api/calendar-items").with(user("a@example.com"))
+                        .param("from", "2026-07-01T00:00:00Z")
+                        .param("to", "2026-08-01T00:00:00Z"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[*].id", org.hamcrest.Matchers.not(hasItem(todoId))));
+    }
+
+    @Test
     void allDayTodosNormalizeCreateAndTimedToAllDayRangesToSeoulBoundaries() throws Exception {
         mvc.perform(post("/api/todos").with(user("a@example.com")).with(csrf())
                         .contentType(APPLICATION_JSON)

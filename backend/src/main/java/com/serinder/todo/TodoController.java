@@ -2,7 +2,10 @@ package com.serinder.todo;
 
 import com.fasterxml.jackson.annotation.JsonSetter;
 import com.serinder.auth.UserRepository;
+import com.serinder.calendar.CalendarItemOrderOverride;
+import com.serinder.calendar.CalendarItemPlacementService;
 import com.serinder.calendar.CalendarItemResponse;
+import com.serinder.calendar.CalendarItemService;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
@@ -11,6 +14,8 @@ import jakarta.validation.constraints.Size;
 import java.util.List;
 import java.util.Locale;
 import java.util.UUID;
+import java.time.LocalDate;
+import java.time.ZoneId;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.userdetails.UsernameNotFoundException;
@@ -28,10 +33,18 @@ import org.springframework.web.bind.annotation.RestController;
 @RequestMapping("/api/todos")
 class TodoController {
     private final TodoService service;
+    private final CalendarItemPlacementService placementService;
+    private final CalendarItemService calendarItems;
     private final UserRepository users;
 
-    TodoController(TodoService service, UserRepository users) {
+    TodoController(
+            TodoService service,
+            CalendarItemPlacementService placementService,
+            CalendarItemService calendarItems,
+            UserRepository users) {
         this.service = service;
+        this.placementService = placementService;
+        this.calendarItems = calendarItems;
         this.users = users;
     }
 
@@ -43,13 +56,31 @@ class TodoController {
                 request.folderId());
     }
 
+    @PostMapping("/library")
+    @ResponseStatus(HttpStatus.CREATED)
+    CalendarItemResponse createLibrary(
+            @Valid @RequestBody LibraryCreateRequest request, Authentication authentication) {
+        UUID userId = userId(authentication);
+        CalendarItemResponse created = service.create(
+                userId, request.title(), request.note(),
+                LocalDate.now(ZoneId.of("Asia/Seoul")).toString(), null, true,
+                request.color(), Boolean.TRUE.equals(request.important()), request.folderId());
+        placementService.move(
+                userId, CalendarItemOrderOverride.ItemType.PERSONAL_TODO,
+                created.id(), null, request.folderId(), 0);
+        return calendarItems.item(
+                userId, CalendarItemOrderOverride.ItemType.PERSONAL_TODO, created.id());
+    }
+
     @PatchMapping("/{todoId}")
     CalendarItemResponse update(
             @PathVariable UUID todoId, @Valid @RequestBody UpdateRequest request, Authentication authentication) {
-        return service.update(userId(authentication), todoId, request.getTitle(), request.getNote(),
+        UUID userId = userId(authentication);
+        service.update(userId, todoId, request.getTitle(), request.getNote(),
                 request.isNotePresent(), request.getDueAt(), request.getEndsAt(), request.isEndsAtPresent(),
                 request.getAllDay(), request.getCompleted(), request.getColor(), request.getImportant(),
                 request.getFolderId(), request.isFolderIdPresent());
+        return calendarItems.item(userId, CalendarItemOrderOverride.ItemType.PERSONAL_TODO, todoId);
     }
 
     @GetMapping("/library")
@@ -74,6 +105,13 @@ class TodoController {
             @NotBlank String dueAt,
             String endsAt,
             @NotNull Boolean allDay,
+            String color,
+            Boolean important,
+            UUID folderId) {}
+
+    record LibraryCreateRequest(
+            @NotBlank @Size(max = 200) String title,
+            @Size(max = 2000) String note,
             String color,
             Boolean important,
             UUID folderId) {}

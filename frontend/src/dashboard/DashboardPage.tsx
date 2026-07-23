@@ -1,13 +1,14 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  createTodo, createTodoFolder, deleteTodo, deleteTodoFolder, getCalendarItems, getCourses, getTodoFolders,
+  createLibraryTodo, createTodo, createTodoFolder, deleteTodo, deleteTodoFolder, getCalendarItems, getCourses, getTodoFolders,
   getTodoLibrary, getCalendarSubscription, reorderCalendarItems, refreshCalendarSubscription,
-  saveCalendarSubscription, deleteCalendarSubscription, updateCourseColor, updateImportedEvent, updateTodo, updateTodoFolder,
+  saveCalendarSubscription, deleteCalendarSubscription, moveCalendarItem, updateCourseColor, updateImportedEvent,
+  updateTodo, updateTodoFolder,
   type CalendarItem, type CalendarSubscription, type Course, type TodoFolder, type TodoInput,
 } from '../api/calendar';
 import { TodoEditor } from '../todos/TodoEditor';
 import { CalendarIntegrationDialog } from '../import/CalendarIntegrationDialog';
-import { moveTodoToDate, reorderForDate, type DropPlacement } from '../todos/todoScheduling';
+import { reorderForDate, type DropPlacement } from '../todos/todoScheduling';
 import {
   addDaysToDateKey, CalendarBoard, itemsForDate, localDateKey, seoulDateKey,
   seoulMidnight, startOfWeekKey,
@@ -48,6 +49,7 @@ export function DashboardPage({ userEmail, onLogout }: DashboardPageProps = {}) 
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(true);
   const weeklyDialogWasOpen = useRef(false);
+  const placementSequence = useRef(new Map<string, number>());
 
   useEffect(() => {
     const open = calendarView === 'week' && (creating || selectedItem !== null);
@@ -120,7 +122,7 @@ export function DashboardPage({ userEmail, onLogout }: DashboardPageProps = {}) 
 
   function replaceItem(updated: CalendarItem) {
     setItems((current) => upsertExisting(current, updated));
-    if (updated.type === 'PERSONAL_TODO') setTodoLibrary((current) => upsert(current, updated));
+    setTodoLibrary((current) => upsertExisting(current, updated));
     setSelectedItem((current) => current?.id === updated.id && current.type === updated.type ? updated : current);
   }
 
@@ -172,6 +174,15 @@ export function DashboardPage({ userEmail, onLogout }: DashboardPageProps = {}) 
     } catch { setError('Todo 폴더를 만들지 못했습니다.'); }
   }
 
+  async function addLibraryTodo(title: string) {
+    try {
+      const created = await createLibraryTodo({ title });
+      setTodoLibrary((current) => upsert(current, created));
+    } catch {
+      setError('임시 Todo를 만들지 못했습니다.');
+    }
+  }
+
   async function changeFolder(id: string, patch: { name?: string; collapsed?: boolean }) {
     const before = folders;
     setFolders((current) => current.map((folder) => folder.id === id ? { ...folder, ...patch } : folder));
@@ -204,16 +215,55 @@ export function DashboardPage({ userEmail, onLogout }: DashboardPageProps = {}) 
 
   async function moveDroppedTodo(itemKey: string, date: string) {
     const item = findItem([...items, ...todoLibrary], itemKey);
-    if (!item || item.type !== 'PERSONAL_TODO') return;
-    const before = item;
-    const patch = moveTodoToDate(item, date);
-    replaceItem({ ...item, startsAt: instantFromTodoValue(patch.dueAt, item.allDay),
-      endsAt: patch.endsAt ? instantFromTodoValue(patch.endsAt, item.allDay) : null });
-    try { replaceItem(await updateTodo(item.id, patch)); }
-    catch {
-      replaceItem(before);
-      setError('할 일 날짜를 저장하지 못했습니다. 이전 날짜로 되돌렸습니다.');
+    if (!item) return;
+    await moveItem(item, { scheduledDate: date, folderId: null, displayOrder: itemsForDate(items, date).length });
+  }
+
+  async function moveToLibrary(itemKey: string, folderId: string | null, displayOrder: number) {
+    const item = findItem([...items, ...todoLibrary], itemKey);
+    if (!item) return;
+    await moveItem(item, { scheduledDate: null, folderId, displayOrder });
+  }
+
+  async function moveItem(
+    item: CalendarItem,
+    placement: { scheduledDate: string | null; folderId: string | null; displayOrder: number },
+  ) {
+    const key = `${item.type}:${item.id}`;
+    const sequence = (placementSequence.current.get(key) ?? 0) + 1;
+    placementSequence.current.set(key, sequence);
+    const beforeItems = items;
+    const beforeLibrary = todoLibrary;
+    const optimistic = placement.scheduledDate === null
+      ? { ...item, scheduledDate: null, inLibrary: true, userModified: true,
+        folderId: placement.folderId,
+        folderName: folders.find((folder) => folder.id === placement.folderId)?.name ?? null,
+        displayOrder: placement.displayOrder }
+      : { ...item, scheduledDate: placement.scheduledDate, inLibrary: false, userModified: true,
+        folderId: null, folderName: null, displayOrder: placement.displayOrder,
+        startsAt: moveInstantToDate(item.startsAt, placement.scheduledDate, item.allDay) };
+    placeInCollections(optimistic);
+    try {
+      const updated = await moveCalendarItem(item.type, item.id, placement);
+      if (placementSequence.current.get(key) === sequence) placeInCollections(updated);
+    } catch {
+      if (placementSequence.current.get(key) === sequence) {
+        setItems(beforeItems);
+        setTodoLibrary(beforeLibrary);
+        setError('일정 위치를 저장하지 못했습니다. 이전 위치로 되돌렸습니다.');
+      }
     }
+  }
+
+  function placeInCollections(updated: CalendarItem) {
+    if (updated.inLibrary) {
+      setItems((current) => current.filter((item) => !sameItem(item, updated)));
+      setTodoLibrary((current) => upsert(current, updated));
+    } else {
+      setTodoLibrary((current) => current.filter((item) => !sameItem(item, updated)));
+      setItems((current) => upsert(current, updated));
+    }
+    setSelectedItem((current) => current && sameItem(current, updated) ? updated : current);
   }
 
   async function reorderDay(
@@ -318,7 +368,8 @@ export function DashboardPage({ userEmail, onLogout }: DashboardPageProps = {}) 
         onToggle={() => setLeftPanelVisible(!leftPanelVisible)} />
       {leftPanelVisible && <div id="dashboard-sidebar"><Sidebar courses={courses} visibleCourseIds={visibleCourseIds} view={view} onView={setView}
         folders={folders} todos={todoLibrary}
-        onCreateFolder={addFolder} onUpdateFolder={changeFolder} onDeleteFolder={removeFolder}
+        onCreateTodo={addLibraryTodo} onCreateFolder={addFolder} onUpdateFolder={changeFolder}
+        onDeleteFolder={removeFolder} onMoveTodo={moveToLibrary}
         onSelectTodo={selectItem}
         onToggleCourse={(id) => setVisibleCourseIds((current) => {
           const next = new Set(current); next.has(id) ? next.delete(id) : next.add(id); return next;
@@ -354,10 +405,10 @@ export function DashboardPage({ userEmail, onLogout }: DashboardPageProps = {}) 
         onSelectItem={selectItem} />}
     </main>
     {calendarView === 'month' && <div className="dashboard-right">
-      <div id="dashboard-selected-day">{creating ? <TodoEditor selectedDate={selectedDate} folders={folders} onSave={saveTodo} onClose={() => setCreating(false)} />
+      <div id="dashboard-selected-day">{creating ? <TodoEditor selectedDate={selectedDate} onSave={saveTodo} onClose={() => setCreating(false)} />
         : selectedItem?.type === 'IMPORTED_EVENT' ? <ItemDetail item={selectedItem} onSaveNote={saveNote}
           onToggleImportant={toggleImportance} onClose={() => setSelectedItem(null)} />
-        : selectedItem?.type === 'PERSONAL_TODO' ? <TodoEditor item={selectedItem} selectedDate={selectedDate} folders={folders}
+        : selectedItem?.type === 'PERSONAL_TODO' ? <TodoEditor item={selectedItem} selectedDate={selectedDate}
           onSave={saveTodo} onDelete={removeTodo} onClose={() => setSelectedItem(null)} />
         : <TodayPanel date={selectedDate} items={dayItems} error={error} onToggle={(item) => void toggleCompletion(item)}
           onDropItem={(itemKey) => void moveDroppedTodo(itemKey, selectedDate)}
@@ -368,11 +419,11 @@ export function DashboardPage({ userEmail, onLogout }: DashboardPageProps = {}) 
   {calendarView === 'week' && (creating || selectedItem) && <WeeklyItemDialog
     label={creating ? '주간 새 할 일' : '주간 일정 편집'} returnFocusLabel={weeklyAddLabel(selectedDate)}
     onClose={closeWeeklyDialog}>
-    {creating ? <TodoEditor selectedDate={selectedDate} folders={folders} onSave={saveTodo} onClose={closeWeeklyDialog} />
+    {creating ? <TodoEditor selectedDate={selectedDate} onSave={saveTodo} onClose={closeWeeklyDialog} />
       : selectedItem?.type === 'IMPORTED_EVENT' ? <ItemDetail item={selectedItem}
         onSaveNote={async (item, note) => { await saveNote(item, note); closeWeeklyDialog(); }}
         onToggleImportant={toggleImportance} onClose={closeWeeklyDialog} />
-      : selectedItem?.type === 'PERSONAL_TODO' ? <TodoEditor item={selectedItem} selectedDate={selectedDate} folders={folders}
+      : selectedItem?.type === 'PERSONAL_TODO' ? <TodoEditor item={selectedItem} selectedDate={selectedDate}
         onSave={saveTodo} onDelete={removeTodo} onClose={closeWeeklyDialog} /> : null}
   </WeeklyItemDialog>}
   <CalendarIntegrationDialog open={integrationOpen} subscription={subscription}
@@ -425,8 +476,14 @@ function upsertExisting(items: CalendarItem[], updated: CalendarItem) {
   return items.some((item) => item.id === updated.id && item.type === updated.type) ? upsert(items, updated) : items;
 }
 
-function instantFromTodoValue(value: string, allDay: boolean) {
-  return allDay && /^\d{4}-\d{2}-\d{2}$/.test(value)
-    ? new Date(`${value}T00:00:00+09:00`).toISOString()
-    : value;
+function sameItem(left: CalendarItem, right: CalendarItem) {
+  return left.type === right.type && left.id === right.id;
+}
+
+function moveInstantToDate(value: string, date: string, allDay: boolean) {
+  if (allDay) return new Date(`${date}T00:00:00+09:00`).toISOString();
+  const time = new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'Asia/Seoul', hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23',
+  }).format(new Date(value));
+  return new Date(`${date}T${time}+09:00`).toISOString();
 }

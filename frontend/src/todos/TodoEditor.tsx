@@ -1,11 +1,10 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import type { CalendarItem, TodoFolder, TodoInput } from '../api/calendar';
+import type { CalendarItem, TodoInput } from '../api/calendar';
 import { addDaysToDateKey, seoulDateKey } from '../dashboard/CalendarBoard';
 
 interface TodoEditorProps {
   item?: CalendarItem;
   selectedDate: string;
-  folders?: TodoFolder[];
   onSave(input: TodoInput): Promise<void>;
   onDelete?(): Promise<void>;
   onClose(): void;
@@ -24,7 +23,7 @@ export const TODO_COLORS = [
   { value: '#0891B2', label: '청록색' },
 ] as const;
 
-export function TodoEditor({ item, selectedDate, folders = [], onSave, onDelete, onClose }: TodoEditorProps) {
+export function TodoEditor({ item, selectedDate, onSave, onDelete, onClose }: TodoEditorProps) {
   const draft = !item ? readDraft() : null;
   const [title, setTitle] = useState(item?.title ?? draft?.title ?? '');
   const [note, setNote] = useState(item?.note ?? draft?.note ?? '');
@@ -41,16 +40,15 @@ export function TodoEditor({ item, selectedDate, folders = [], onSave, onDelete,
   const [allDay, setAllDay] = useState(item?.allDay ?? draft?.allDay ?? true);
   const [color, setColor] = useState(item?.color ?? draft?.color ?? TODO_COLORS[0].value);
   const [important, setImportant] = useState(item?.important ?? draft?.important ?? false);
-  const [folderId, setFolderId] = useState(item?.folderId ?? draft?.folderId ?? '');
   const [pending, setPending] = useState(false);
   const [confirming, setConfirming] = useState(false);
   const [error, setError] = useState('');
 
   useEffect(() => {
     if (!item) sessionStorage.setItem(DRAFT_KEY, JSON.stringify({
-      title, note, startDate, endDate, startTime, endTime, allDay, color, important, folderId,
+      title, note, startDate, endDate, startTime, endTime, allDay, color, important,
     }));
-  }, [allDay, color, endDate, endTime, folderId, important, item, note, startDate, startTime, title]);
+  }, [allDay, color, endDate, endTime, important, item, note, startDate, startTime, title]);
 
   async function submit(event: FormEvent) {
     event.preventDefault();
@@ -67,7 +65,7 @@ export function TodoEditor({ item, selectedDate, folders = [], onSave, onDelete,
       }
       await onSave({
         title, note: note || null, dueAt: dueValue, endsAt: endsValue, allDay,
-        color, important, folderId: folderId || null,
+        color, important, folderId: null,
       });
       if (!item) sessionStorage.removeItem(DRAFT_KEY);
     } catch {
@@ -103,10 +101,6 @@ export function TodoEditor({ item, selectedDate, folders = [], onSave, onDelete,
           <span style={{ '--todo-color': option.value } as React.CSSProperties} />
         </label>)}
       </fieldset>
-      <label>폴더<select aria-label="할 일 폴더" value={folderId} onChange={(event) => setFolderId(event.target.value)}>
-        <option value="">미분류</option>
-        {folders.map((folder) => <option key={folder.id} value={folder.id}>{folder.name}</option>)}
-      </select></label>
       <label className="check-label"><input aria-label="중요한 할 일" type="checkbox" checked={important}
         onChange={(event) => setImportant(event.target.checked)} />중요</label>
       <label>메모<textarea aria-label="메모" maxLength={2000} value={note} onChange={(event) => setNote(event.target.value)} /></label>

@@ -40,7 +40,7 @@ it('shows and drops into the exact insertion slot', () => {
   render(<DayTodoList date="2026-07-14" items={[item('first', '첫 번째'), item('second', '두 번째')]}
     onToggle={vi.fn()} onSelect={vi.fn()} onReorder={onReorder} />);
 
-  fireEvent.dragStart(screen.getByLabelText('첫 번째 일정 이동'), { dataTransfer });
+  fireEvent.dragStart(screen.getByRole('listitem', { name: '첫 번째 일정' }), { dataTransfer });
   const slot = screen.getByLabelText('두 번째 일정 앞에 놓기');
   fireEvent.dragEnter(slot, { dataTransfer });
   expect(slot).toHaveAttribute('data-active', 'true');
@@ -61,7 +61,7 @@ it('uses either half of a target card as a precise drop target', () => {
     top: 100, bottom: 180, left: 0, right: 300, width: 300, height: 80, x: 0, y: 100, toJSON: () => ({}),
   });
 
-  fireEvent.dragStart(screen.getByLabelText('첫 번째 일정 이동'), { dataTransfer });
+  fireEvent.dragStart(screen.getByRole('listitem', { name: '첫 번째 일정' }), { dataTransfer });
   const lowerHalf = createEvent.dragOver(target, { dataTransfer });
   Object.defineProperty(lowerHalf, 'clientY', { value: 160 });
   fireEvent(target, lowerHalf);

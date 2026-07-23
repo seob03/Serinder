@@ -369,7 +369,7 @@ it('moves a sidebar todo onto a month date and persists native day ordering for 
   const orderDrag = {
     setData: vi.fn(), getData: vi.fn().mockReturnValue('IMPORTED_EVENT:event-second'), effectAllowed: '', dropEffect: '',
   };
-  fireEvent.dragStart(await screen.findByLabelText('두 번째 일정 이동'), { dataTransfer: orderDrag });
+  fireEvent.dragStart(await screen.findByRole('listitem', { name: '두 번째 일정' }), { dataTransfer: orderDrag });
   const firstSlot = screen.getByLabelText('첫 번째 일정 앞에 놓기');
   fireEvent.dragEnter(firstSlot, { dataTransfer: orderDrag });
   fireEvent.drop(firstSlot, { dataTransfer: orderDrag });
@@ -390,14 +390,17 @@ it('moves a sidebar todo onto a month date and persists native day ordering for 
   const dragData = {
     setData: vi.fn(), getData: vi.fn().mockReturnValue('PERSONAL_TODO:todo-first'), effectAllowed: '', dropEffect: '',
   };
-  fireEvent.dragStart(await screen.findByRole('button', { name: '첫 번째 할 일 열기' }), { dataTransfer: dragData });
+  fireEvent.dragStart((await screen.findByRole('button', { name: '첫 번째 할 일 열기' })).closest('li')!, { dataTransfer: dragData });
   const requestCountBeforeMove = requests.length;
   fireEvent.drop(screen.getByLabelText('2026-07-18 Todo 놓기'), { dataTransfer: dragData });
   await waitFor(async () => {
     const movePatches = requests.slice(requestCountBeforeMove).filter((request) =>
-      new URL(request.url).pathname === '/api/todos/todo-first' && request.method === 'PATCH');
+      new URL(request.url).pathname === '/api/calendar-items/PERSONAL_TODO/todo-first/placement'
+      && request.method === 'PATCH');
     const bodies = await Promise.all(movePatches.map((request) => request.clone().json() as Promise<Record<string, unknown>>));
-    expect(bodies).toContainEqual(expect.objectContaining({ dueAt: '2026-07-18T01:00:00.000Z' }));
+    expect(bodies).toContainEqual(expect.objectContaining({
+      scheduledDate: '2026-07-18', folderId: null,
+    }));
   });
 });
 
@@ -407,7 +410,7 @@ it('loads the full todo library independently from the visible calendar range', 
   })];
   render(<DashboardPage />);
   expect(await screen.findByRole('button', { name: '먼 훗날 할 일 할 일 열기' })).toBeInTheDocument();
-  expect(requests.some((request) => new URL(request.url).pathname === '/api/todos/library')).toBe(true);
+  expect(requests.some((request) => new URL(request.url).pathname === '/api/calendar-items/library')).toBe(true);
 });
 
 it('manages a masked ICS subscription and refreshes calendar data', async () => {
@@ -490,7 +493,7 @@ async function handleFetch(input: RequestInfo | URL, init?: RequestInit) {
     return json({ created: 1, updated: 0, archived: 0, restored: 0, skipped: 0, skippedEvents: [] });
   }
   if (pathname === '/api/courses' && request.method === 'GET') return json(courses);
-  if (pathname === '/api/todos/library' && request.method === 'GET') return json(todoLibrary);
+  if (pathname === '/api/calendar-items/library' && request.method === 'GET') return json(todoLibrary);
   if (pathname === '/api/calendar-subscriptions' && request.method === 'GET') return json(subscription);
   if (pathname === '/api/calendar-subscriptions' && request.method === 'PUT') {
     subscription = { configured: true, maskedUrl: 'https://••••••', active: true };
@@ -524,6 +527,27 @@ async function handleFetch(input: RequestInfo | URL, init?: RequestInit) {
     return new Response(null, { status: 204 });
   }
   if (pathname === '/api/calendar-items') return json(items);
+  if (pathname.startsWith('/api/calendar-items/') && pathname.endsWith('/placement')
+      && request.method === 'PATCH') {
+    const [, , , type, id] = pathname.split('/');
+    const placement = await request.json() as {
+      scheduledDate: string | null; folderId: string | null; displayOrder: number;
+    };
+    const source = [...items, ...todoLibrary].find((item) => item.type === type && item.id === id)!;
+    const updated: CalendarItem = {
+      ...source, scheduledDate: placement.scheduledDate, inLibrary: placement.scheduledDate === null,
+      userModified: true, folderId: placement.folderId, displayOrder: placement.displayOrder,
+      startsAt: placement.scheduledDate
+        ? `${placement.scheduledDate}${source.startsAt.slice(10)}` : source.startsAt,
+    };
+    items = placement.scheduledDate
+      ? [...items.filter((item) => item.id !== id || item.type !== type), updated]
+      : items.filter((item) => item.id !== id || item.type !== type);
+    todoLibrary = placement.scheduledDate === null
+      ? [...todoLibrary.filter((item) => item.id !== id || item.type !== type), updated]
+      : todoLibrary.filter((item) => item.id !== id || item.type !== type);
+    return json(updated);
+  }
   if (pathname === '/api/calendar-items/reorder' && request.method === 'POST') return new Response(null, { status: 204 });
   if (pathname.startsWith('/api/courses/') && request.method === 'PATCH') {
     const id = pathname.split('/').at(-1)!;
