@@ -14,4 +14,6 @@ public interface CalendarItemPlacementRepository extends Repository<CalendarItem
     List<CalendarItemPlacement> findByUserIdAndScheduledDateIsNull(UUID userId);
     List<CalendarItemPlacement> findByUserIdAndScheduledDateGreaterThanEqualAndScheduledDateLessThanEqual(
             UUID userId, LocalDate from, LocalDate to);
+    void deleteByUserIdAndItemTypeAndItemId(
+            UUID userId, CalendarItemOrderOverride.ItemType itemType, UUID itemId);
 }

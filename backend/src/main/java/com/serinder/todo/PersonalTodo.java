@@ -46,6 +46,18 @@ public class PersonalTodo {
     @Column(name = "display_order", nullable = false)
     private int displayOrder;
 
+    @Column(name = "recurring_group_id")
+    private UUID recurringGroupId;
+
+    @Column(name = "recurring_schedule_id")
+    private UUID recurringScheduleId;
+
+    @Column(name = "occurrence_number")
+    private Integer occurrenceNumber;
+
+    @Column(nullable = false)
+    private boolean detached;
+
     @Column(name = "completed_at")
     private Instant completedAt;
 
@@ -99,8 +111,32 @@ public class PersonalTodo {
         this.important = important;
         this.folderId = folderId;
         this.displayOrder = displayOrder;
+        this.detached = false;
         this.createdAt = now;
         this.updatedAt = now;
+    }
+
+    public void attachToRecurring(UUID scheduleId, int occurrenceNumber, Instant now) {
+        this.recurringGroupId = scheduleId;
+        this.recurringScheduleId = scheduleId;
+        this.occurrenceNumber = occurrenceNumber;
+        this.detached = false;
+        this.updatedAt = now;
+    }
+
+    public void detachFromRecurring(Instant now) {
+        this.recurringGroupId = null;
+        this.recurringScheduleId = null;
+        this.occurrenceNumber = null;
+        this.detached = true;
+        this.updatedAt = now;
+    }
+
+    public void markDetached(Instant now) {
+        if (recurringScheduleId != null) {
+            this.detached = true;
+            this.updatedAt = now;
+        }
     }
 
     public void update(
@@ -146,6 +182,9 @@ public class PersonalTodo {
     public boolean isImportant() { return important; }
     public UUID getFolderId() { return folderId; }
     public int getDisplayOrder() { return displayOrder; }
+    public UUID getRecurringScheduleId() { return recurringScheduleId; }
+    public Integer getOccurrenceNumber() { return occurrenceNumber; }
+    public boolean isDetached() { return detached; }
     public Instant getCreatedAt() { return createdAt; }
     public Instant getUpdatedAt() { return updatedAt; }
 }

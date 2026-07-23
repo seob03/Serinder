@@ -14,6 +14,7 @@ public interface TodoRepository extends Repository<PersonalTodo, UUID> {
     <S extends PersonalTodo> S saveAndFlush(S todo);
     Optional<PersonalTodo> findByIdAndUserId(UUID id, UUID userId);
     List<PersonalTodo> findByUserId(UUID userId);
+    List<PersonalTodo> findByRecurringScheduleIdOrderByOccurrenceNumberAsc(UUID recurringScheduleId);
     @Query("""
             select todo from PersonalTodo todo
             where todo.userId = :userId
@@ -34,4 +35,5 @@ public interface TodoRepository extends Repository<PersonalTodo, UUID> {
             """)
     int clearFolder(@Param("userId") UUID userId, @Param("folderId") UUID folderId);
     void deleteByIdAndUserId(UUID id, UUID userId);
+    void deleteById(UUID id);
 }

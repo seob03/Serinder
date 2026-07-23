@@ -71,6 +71,11 @@ public class TodoService {
         }
         validateRange(resultingDueAt, resultingEndsAt);
         boolean normalizeAllDay = targetAllDay;
+        if (todo.getRecurringScheduleId() != null
+                && (title != null || notePresent || dueAt != null || endsAtPresent || allDay != null
+                || color != null || important != null || folderPresent)) {
+            todo.markDetached(Instant.now());
+        }
         todo.update(title, note, notePresent, normalizeAllDay ? resultingDueAt : parsedDueAt,
                 normalizeAllDay ? resultingEndsAt : parsedEndsAt, endsAtPresent || (normalizeAllDay && resultingEndsAt != null),
                 allDay, completed, normalizedColor, important, folderId, folderPresent, Instant.now());
