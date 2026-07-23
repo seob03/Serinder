@@ -2,10 +2,7 @@ package com.serinder.todo;
 
 import com.serinder.calendar.CalendarItemResponse;
 import com.serinder.calendar.CalendarItemService;
-import com.serinder.calendar.CalendarItemOrderOverride;
-import com.serinder.calendar.CalendarItemPlacementRepository;
 import com.serinder.common.ResourceNotFoundException;
-import com.serinder.recurrence.RecurringScheduleService;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
@@ -21,24 +18,22 @@ public class TodoService {
     private static final ZoneId SEOUL = ZoneId.of("Asia/Seoul");
     private final TodoRepository todos;
     private final TodoFolderRepository folders;
-    private final RecurringScheduleService recurringSchedules;
-    private final CalendarItemPlacementRepository placements;
+    private final TodoDeletionService deletionService;
 
     TodoService(
             TodoRepository todos,
             TodoFolderRepository folders,
-            RecurringScheduleService recurringSchedules,
-            CalendarItemPlacementRepository placements) {
+            TodoDeletionService deletionService) {
         this.todos = todos;
         this.folders = folders;
-        this.recurringSchedules = recurringSchedules;
-        this.placements = placements;
+        this.deletionService = deletionService;
     }
 
     @Transactional
     public CalendarItemResponse create(
             UUID userId,
             String title,
+            String subject,
             String note,
             String dueAt,
             String endsAt,
@@ -57,14 +52,15 @@ public class TodoService {
         }
         validateRange(parsedDueAt, parsedEndsAt);
         PersonalTodo todo = todos.saveAndFlush(new PersonalTodo(
-                UUID.randomUUID(), userId, title, note, parsedDueAt, parsedEndsAt, allDay,
+                UUID.randomUUID(), userId, title, normalizeSubject(subject), note, parsedDueAt, parsedEndsAt, allDay,
                 false, null, TodoColorPalette.require(color), important, folderId, 0, now));
         return CalendarItemService.todo(todo, folder);
     }
 
     @Transactional
     public CalendarItemResponse update(
-            UUID userId, UUID todoId, String title, String note, boolean notePresent,
+            UUID userId, UUID todoId, String title, String subject, boolean subjectPresent,
+            String note, boolean notePresent,
             String dueAt, String endsAt, boolean endsAtPresent, Boolean allDay, Boolean completed,
             String color, Boolean important, UUID folderId, boolean folderPresent) {
         PersonalTodo todo = require(userId, todoId);
@@ -83,11 +79,12 @@ public class TodoService {
         validateRange(resultingDueAt, resultingEndsAt);
         boolean normalizeAllDay = targetAllDay;
         if (todo.getRecurringScheduleId() != null
-                && (title != null || notePresent || dueAt != null || endsAtPresent || allDay != null
+                && (title != null || subjectPresent || notePresent || dueAt != null || endsAtPresent || allDay != null
                 || color != null || important != null || folderPresent)) {
             todo.markDetached(Instant.now());
         }
-        todo.update(title, note, notePresent, normalizeAllDay ? resultingDueAt : parsedDueAt,
+        todo.update(title, normalizeSubject(subject), subjectPresent, note, notePresent,
+                normalizeAllDay ? resultingDueAt : parsedDueAt,
                 normalizeAllDay ? resultingEndsAt : parsedEndsAt, endsAtPresent || (normalizeAllDay && resultingEndsAt != null),
                 allDay, completed, normalizedColor, important, folderId, folderPresent, Instant.now());
         return CalendarItemService.todo(todos.saveAndFlush(todo), folder);
@@ -96,13 +93,7 @@ public class TodoService {
     @Transactional
     public void delete(UUID userId, UUID todoId) {
         PersonalTodo todo = require(userId, todoId);
-        if (todo.getRecurringScheduleId() != null && todo.getOccurrenceNumber() != null) {
-            recurringSchedules.excludeOccurrence(
-                    userId, todo.getRecurringScheduleId(), todo.getOccurrenceNumber());
-        }
-        placements.deleteByUserIdAndItemTypeAndItemId(
-                userId, CalendarItemOrderOverride.ItemType.PERSONAL_TODO, todoId);
-        todos.deleteByIdAndUserId(todoId, userId);
+        deletionService.delete(userId, todo);
     }
 
     @Transactional(readOnly = true)
@@ -129,6 +120,11 @@ public class TodoService {
     private TodoFolder requireFolder(UUID userId, UUID folderId) {
         if (folderId == null) return null;
         return folders.findByIdAndUserId(folderId, userId).orElseThrow(ResourceNotFoundException::new);
+    }
+
+    private String normalizeSubject(String subject) {
+        if (subject == null || subject.isBlank()) return null;
+        return subject.trim();
     }
 
     private Instant parseAt(String value, boolean allDay, String fieldName) {

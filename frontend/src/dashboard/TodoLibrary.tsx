@@ -1,14 +1,18 @@
 import { useEffect, useRef, useState, type DragEvent, type FormEvent } from 'react';
+import { createPortal } from 'react-dom';
 import type { CalendarItem, TodoFolder } from '../api/calendar';
 import { CALENDAR_DRAG_TYPE, calendarItemKey } from '../todos/todoScheduling';
 import { useCardAsDragPreview } from './dragPreview';
 import { ChevronIcon, EditIcon, FolderIcon, TrashIcon } from './Icons';
 import { OverflowTitle } from './OverflowTitle';
+import { deadlineLabel } from './deadline';
+import { seoulDateKey } from './CalendarBoard';
+import { DEFAULT_TODO_SUBJECT } from '../todos/TodoEditor';
 
 interface TodoLibraryProps {
   folders: TodoFolder[];
   items: CalendarItem[];
-  onCreateTodo(title: string): Promise<void> | void;
+  onCreateTodo(): void;
   onCreateFolder(name: string): Promise<void> | void;
   onUpdateFolder(id: string, patch: { name?: string; collapsed?: boolean }): Promise<void> | void;
   onDeleteFolder(id: string): Promise<void> | void;
@@ -26,17 +30,18 @@ export function TodoLibrary({
   onReorderFolders, onContextMenu, interactionResetKey,
 }: TodoLibraryProps) {
   const libraryRef = useRef<HTMLElement>(null);
-  const [creatingTodo, setCreatingTodo] = useState(false);
   const [creatingFolder, setCreatingFolder] = useState(false);
-  const [todoTitle, setTodoTitle] = useState('');
   const [folderName, setFolderName] = useState('');
   const [renamingId, setRenamingId] = useState<string | null>(null);
   const [rename, setRename] = useState('');
   const [activeDrop, setActiveDrop] = useState<string | null>(null);
+  const [folderDeleteRequest, setFolderDeleteRequest] = useState<{
+    folder: TodoFolder;
+    todoCount: number;
+  } | null>(null);
   const rootItems = sorted(items.filter((item) => item.folderId === null));
 
   function closeForms() {
-    setCreatingTodo(false);
     setCreatingFolder(false);
     setRenamingId(null);
   }
@@ -50,15 +55,6 @@ export function TodoLibrary({
     document.addEventListener('pointerdown', closeOnOutsidePointer);
     return () => document.removeEventListener('pointerdown', closeOnOutsidePointer);
   }, []);
-
-  function submitTodo(event: FormEvent) {
-    event.preventDefault();
-    const title = todoTitle.trim();
-    if (!title) return;
-    void onCreateTodo(title);
-    setTodoTitle('');
-    setCreatingTodo(false);
-  }
 
   function submitFolder(event: FormEvent) {
     event.preventDefault();
@@ -102,17 +98,12 @@ export function TodoLibrary({
       <h2 id="todo-library-title">Todo 보관함</h2>
       <div className="todo-library-actions">
         <button type="button" aria-label="새 Todo" title="새 Todo"
-          onClick={() => { setCreatingTodo((value) => !value); setCreatingFolder(false); }}>＋ Todo</button>
+          onClick={() => { closeForms(); onCreateTodo(); }}>＋ Todo</button>
         <button type="button" aria-label="새 Todo 폴더" title="새 Todo 폴더"
-          onClick={() => { setCreatingFolder((value) => !value); setCreatingTodo(false); }}>＋ 폴더</button>
+          onClick={() => setCreatingFolder((value) => !value)}>＋ 폴더</button>
       </div>
     </div>
 
-    {creatingTodo && <form className="library-create-form" onSubmit={submitTodo}>
-      <input autoFocus aria-label="Todo 제목" maxLength={200} value={todoTitle}
-        placeholder="일정 이름" onChange={(event) => setTodoTitle(event.target.value)} />
-      <button type="submit">추가</button>
-    </form>}
     {creatingFolder && <form className="library-create-form" onSubmit={submitFolder}>
       <input autoFocus aria-label="새 폴더 이름" maxLength={200} value={folderName}
         placeholder="폴더명" onChange={(event) => setFolderName(event.target.value)} />
@@ -167,7 +158,10 @@ export function TodoLibrary({
             <button type="button" aria-label={`${folder.name} 폴더 이름 변경`}
               title="이름 변경" onClick={() => { setRenamingId(folder.id); setRename(folder.name); }}><EditIcon /></button>
             <button type="button" aria-label={`${folder.name} 폴더 삭제`}
-              title="폴더 삭제" onClick={() => void onDeleteFolder(folder.id)}><TrashIcon /></button>
+              title="폴더 삭제" onClick={() => setFolderDeleteRequest({
+                folder,
+                todoCount: folderItems.filter((item) => item.type === 'PERSONAL_TODO').length,
+              })}><TrashIcon /></button>
           </div>
           {renamingId === folder.id && <form className="library-create-form"
             onSubmit={(event) => submitRename(event, folder)}>
@@ -181,7 +175,38 @@ export function TodoLibrary({
         </section>;
       })}
     </div>
+    {folderDeleteRequest && createPortal(<FolderDeleteDialog
+      folder={folderDeleteRequest.folder}
+      todoCount={folderDeleteRequest.todoCount}
+      onCancel={() => setFolderDeleteRequest(null)}
+      onConfirm={async () => {
+        await onDeleteFolder(folderDeleteRequest.folder.id);
+        setFolderDeleteRequest(null);
+      }} />, document.body)}
   </section>;
+}
+
+function FolderDeleteDialog({
+  folder, todoCount, onCancel, onConfirm,
+}: {
+  folder: TodoFolder;
+  todoCount: number;
+  onCancel(): void;
+  onConfirm(): Promise<void>;
+}) {
+  return <div className="confirm-backdrop" role="presentation" onMouseDown={(event) => {
+    if (event.target === event.currentTarget) onCancel();
+  }}>
+    <section className="delete-confirm" role="dialog" aria-modal="true"
+      aria-label={`${folder.name} 폴더 삭제 확인`}>
+      <h2>폴더를 삭제할까요?</h2>
+      <p><strong>{folder.name}</strong> 폴더와 저장된 Todo {todoCount}개도 함께 삭제됩니다.</p>
+      <div>
+        <button className="quiet-button" type="button" onClick={onCancel}>취소</button>
+        <button className="danger-button" type="button" onClick={() => void onConfirm()}>폴더 삭제</button>
+      </div>
+    </section>
+  </div>;
 }
 
 function TodoCards({ items, onSelect, onContextMenu }: {
@@ -191,22 +216,30 @@ function TodoCards({ items, onSelect, onContextMenu }: {
 }) {
   if (items.length === 0) return null;
   return <ul className="sidebar-todo-list">
-    {items.map((item) => <li key={calendarItemKey(item)} draggable aria-label={item.title} title={item.title}
-      style={{ '--item-color': item.color } as React.CSSProperties}
-      onContextMenu={(event) => {
-        event.preventDefault();
-        onContextMenu?.(item, event.clientX, event.clientY);
-      }}
-      onDragStart={(event) => {
-        useCardAsDragPreview(event);
-        event.dataTransfer.effectAllowed = 'move';
-        event.dataTransfer.setData(CALENDAR_DRAG_TYPE, calendarItemKey(item));
-      }}>
-      <button type="button" aria-label={`${item.title} 할 일 열기`} onClick={() => onSelect(item)}>
-        <span className="library-drag-hint" aria-hidden="true">⠿</span>
-        <OverflowTitle text={`${item.important ? '★ ' : ''}${item.title}`} />
-      </button>
-    </li>)}
+    {items.map((item) => {
+      const subject = item.courseName ?? (item.type === 'PERSONAL_TODO' ? DEFAULT_TODO_SUBJECT : null);
+      const deadline = deadlineLabel(item.endsAt, seoulDateKey(new Date().toISOString()), item.allDay);
+      return <li key={calendarItemKey(item)} draggable aria-label={item.title} title={item.title}
+        style={{ '--item-color': item.color } as React.CSSProperties}
+        onContextMenu={(event) => {
+          event.preventDefault();
+          onContextMenu?.(item, event.clientX, event.clientY);
+        }}
+        onDragStart={(event) => {
+          useCardAsDragPreview(event, 'sidebar-todo-list');
+          event.dataTransfer.effectAllowed = 'move';
+          event.dataTransfer.setData(CALENDAR_DRAG_TYPE, calendarItemKey(item));
+        }}>
+        <button type="button" aria-label={`${item.title} 할 일 열기`} onClick={() => onSelect(item)}>
+          <span className="library-drag-hint" aria-hidden="true">⠿</span>
+          <span className="library-todo-content">
+            <OverflowTitle text={`${item.important ? '★ ' : ''}${item.title}`} />
+            {subject && <OverflowTitle text={subject} className="course-name" />}
+            {deadline && <small className="deadline-status">{deadline}</small>}
+          </span>
+        </button>
+      </li>;
+    })}
   </ul>;
 }
 

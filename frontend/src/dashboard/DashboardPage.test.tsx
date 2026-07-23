@@ -10,6 +10,7 @@ let folders: TodoFolder[];
 let subscription: Record<string, unknown>;
 let failCompletion = false;
 let expireTodoSession = false;
+let resetPositionOnCompletion = false;
 const requests: Request[] = [];
 
 beforeEach(() => {
@@ -19,6 +20,7 @@ beforeEach(() => {
   sessionStorage.clear();
   failCompletion = false;
   expireTodoSession = false;
+  resetPositionOnCompletion = false;
   requests.length = 0;
   courses = [
     { id: 'course-ds', name: '자료구조', color: '#2563EB' },
@@ -138,7 +140,7 @@ it('returns focus to the date add action after deleting a weekly todo card', asy
   render(<DashboardPage />);
   fireEvent.click(await screen.findByRole('button', { name: '주간 확대' }));
   fireEvent.click(screen.getByRole('button', { name: '삭제할 할 일 일정 열기' }));
-  fireEvent.click(screen.getByRole('button', { name: '할 일 삭제' }));
+  fireEvent.click(screen.getByRole('button', { name: '삭제' }));
   fireEvent.click(screen.getByRole('button', { name: '삭제 확인' }));
 
   await waitFor(() => expect(screen.queryByRole('dialog', { name: '주간 일정 편집' })).not.toBeInTheDocument());
@@ -269,7 +271,7 @@ it('shows a range item once in week with its course on the compact card', async 
   fireEvent.click(screen.getByRole('button', { name: '닫기' }));
   expect(screen.queryByRole('dialog', { name: '주간 일정 편집' })).not.toBeInTheDocument();
   expect(within(dateColumn).getByText('여름 집중 세미나')).toBeInTheDocument();
-  expect(within(dateColumn).getByText('자료구조')).toHaveClass('course-name');
+  expect(within(dateColumn).getByText('자료구조').closest('.overflow-title')).toHaveClass('course-name');
 });
 
 it('updates a course color from the shared fixed palette', async () => {
@@ -340,30 +342,72 @@ it('creates, edits, and deletes a personal todo', async () => {
   await screen.findAllByText('3주차 퀴즈 제출');
   fireEvent.click(screen.getByRole('button', { name: '새 할 일' }));
   fireEvent.change(screen.getByLabelText('할 일 제목'), { target: { value: '책 반납' } });
+  fireEvent.change(screen.getByLabelText('부가 설명 또는 과목명'), { target: { value: '자료구조' } });
   fireEvent.click(screen.getByRole('button', { name: '할 일 저장' }));
   expect(await screen.findByRole('button', { name: '책 반납' })).toBeInTheDocument();
+  expect(screen.getByRole('heading', { name: '7월 14일 일정' })).toBeInTheDocument();
+  expect(screen.queryByRole('heading', { name: '할 일 편집' })).not.toBeInTheDocument();
   expect(screen.queryByRole('button', { name: '책 반납 할 일 열기' })).not.toBeInTheDocument();
 
   fireEvent.click(screen.getByRole('button', { name: '책 반납' }));
   fireEvent.change(screen.getByLabelText('할 일 제목'), { target: { value: '도서관 책 반납' } });
   fireEvent.click(screen.getByRole('button', { name: '변경 저장' }));
   expect(await screen.findByRole('button', { name: '도서관 책 반납' })).toBeInTheDocument();
-  fireEvent.click(screen.getByRole('button', { name: '할 일 삭제' }));
+  fireEvent.click(screen.getByRole('button', { name: '삭제' }));
   fireEvent.click(screen.getByRole('button', { name: '삭제 확인' }));
   await waitFor(() => expect(screen.queryByRole('button', { name: '도서관 책 반납' })).not.toBeInTheDocument());
 });
 
-it('deletes an imported event from its context menu', async () => {
+it('creates a fully detailed todo from the library action in a centered dialog', async () => {
+  render(<DashboardPage />);
+  await screen.findByRole('heading', { name: '세린더' });
+  fireEvent.click(screen.getByRole('button', { name: '새 Todo' }));
+
+  const dialog = screen.getByRole('dialog', { name: 'Todo 보관함 새 할 일' });
+  fireEvent.change(within(dialog).getByLabelText('할 일 제목'), { target: { value: '읽을 논문' } });
+  fireEvent.change(within(dialog).getByLabelText('부가 설명 또는 과목명'), { target: { value: '운영체제' } });
+  fireEvent.change(within(dialog).getByLabelText('종료 날짜'), { target: { value: '2026-07-18' } });
+  fireEvent.click(within(dialog).getByRole('button', { name: '할 일 저장' }));
+
+  expect(await screen.findByRole('button', { name: '읽을 논문 할 일 열기' })).toBeInTheDocument();
+  expect(screen.queryByRole('dialog', { name: 'Todo 보관함 새 할 일' })).not.toBeInTheDocument();
+  const createRequest = requests.find((request) =>
+    new URL(request.url).pathname === '/api/todos/library' && request.method === 'POST')!;
+  await expect(createRequest.clone().json()).resolves.toMatchObject({
+    title: '읽을 논문', subject: '운영체제', dueAt: '2026-07-14', endsAt: '2026-07-19',
+  });
+});
+
+it('keeps a user-arranged order when completion responses omit date placement data', async () => {
+  resetPositionOnCompletion = true;
+  items = [
+    personal('todo-first', '먼저 둔 일', '2026-07-14T03:00:00Z', {
+      displayOrder: 0, displayOrderByDate: { '2026-07-14': 0 },
+    }),
+    personal('todo-second', '나중에 둔 일', '2026-07-14T01:00:00Z', {
+      displayOrder: 1, displayOrderByDate: { '2026-07-14': 1 },
+    }),
+  ];
+  render(<DashboardPage />);
+  await screen.findByRole('checkbox', { name: '먼저 둔 일 완료' });
+  const cardOrder = () => Array.from(document.querySelectorAll('#dashboard-selected-day .today-item'))
+    .map((card) => card.getAttribute('aria-label'));
+  expect(cardOrder()).toEqual(['먼저 둔 일 일정', '나중에 둔 일 일정']);
+
+  fireEvent.click(screen.getByRole('checkbox', { name: '먼저 둔 일 완료' }));
+  await waitFor(() => expect(requests.some((request) =>
+    new URL(request.url).pathname === '/api/todos/todo-first' && request.method === 'PATCH')).toBe(true));
+  expect(cardOrder()).toEqual(['먼저 둔 일 일정', '나중에 둔 일 일정']);
+});
+
+it('does not offer deletion for an imported event context menu', async () => {
   render(<DashboardPage />);
   const importedCard = await screen.findByRole('button', { name: '운영체제 강의' });
   fireEvent.contextMenu(importedCard, { clientX: 20, clientY: 30 });
-  fireEvent.click(screen.getByRole('menuitem', { name: '삭제' }));
-  fireEvent.click(screen.getByRole('button', { name: '할 일 삭제' }));
-
-  await waitFor(() => expect(requests.some((request) =>
+  expect(screen.queryByRole('menuitem', { name: '삭제' })).not.toBeInTheDocument();
+  expect(requests.some((request) =>
     new URL(request.url).pathname === '/api/events/event-os'
-    && request.method === 'DELETE')).toBe(true));
-  expect(screen.queryByRole('button', { name: '운영체제 강의' })).not.toBeInTheDocument();
+    && request.method === 'DELETE')).toBe(false);
 });
 
 it('loads, collapses, creates, and renames todo folders', async () => {
@@ -601,7 +645,10 @@ async function handleFetch(input: RequestInfo | URL, init?: RequestInit) {
   if (pathname.startsWith('/api/todo-folders/') && request.method === 'DELETE') {
     const id = pathname.split('/').at(-1)!;
     folders = folders.filter((folder) => folder.id !== id);
-    items = items.map((item) => item.folderId === id ? { ...item, folderId: null, folderName: null } : item);
+    items = items.flatMap((item) => item.folderId !== id ? [item]
+      : item.type === 'PERSONAL_TODO' ? [] : [{ ...item, folderId: null, folderName: null }]);
+    todoLibrary = todoLibrary.flatMap((item) => item.folderId !== id ? [item]
+      : item.type === 'PERSONAL_TODO' ? [] : [{ ...item, folderId: null, folderName: null }]);
     return new Response(null, { status: 204 });
   }
   if (pathname === '/api/calendar-items') return json(items);
@@ -638,21 +685,38 @@ async function handleFetch(input: RequestInfo | URL, init?: RequestInit) {
     const patch = await request.json() as Partial<CalendarItem>;
     if (failCompletion && 'completed' in patch) return jsonError(500);
     items = items.map((item) => item.id === id ? { ...item, ...patch } : item);
-    return json(items.find((item) => item.id === id));
+    const updated = items.find((item) => item.id === id)!;
+    return json(resetPositionOnCompletion && 'completed' in patch
+      ? { ...updated, startsAt: '2026-07-30T00:00:00Z', displayOrder: 999, displayOrderByDate: {} }
+      : updated);
   }
   if (pathname === '/api/todos' && request.method === 'POST') {
     if (expireTodoSession) return json({ code: 'UNAUTHORIZED', message: 'expired', fieldErrors: {}, traceId: 'trace-auth' }, 401);
-    const body = await request.json() as { title: string; note: string; dueAt: string; endsAt: string | null; allDay: boolean;
+    const body = await request.json() as { title: string; subject: string | null; note: string; dueAt: string; endsAt: string | null; allDay: boolean;
       color: string; important: boolean; folderId: string | null };
     const created: CalendarItem = {
       type: 'PERSONAL_TODO', id: 'todo-new', title: body.title, note: body.note,
       startsAt: body.allDay ? `${body.dueAt}T00:00:00Z` : body.dueAt, endsAt: body.endsAt, allDay: body.allDay,
-      completed: false, completedAt: null, color: body.color, courseId: null, courseName: null,
+      completed: false, completedAt: null, color: body.color, courseId: null, courseName: body.subject ?? '미분류•기타',
       important: body.important, folderId: body.folderId,
       folderName: folders.find((folder) => folder.id === body.folderId)?.name ?? null, displayOrder: 0,
       displayOrderByDate: {},
     };
     items = [...items, created];
+    return json(created, 201);
+  }
+  if (pathname === '/api/todos/library' && request.method === 'POST') {
+    const body = await request.json() as { title: string; subject: string | null; note: string; dueAt: string;
+      endsAt: string | null; allDay: boolean; color: string; important: boolean; folderId: string | null };
+    const created: CalendarItem = {
+      type: 'PERSONAL_TODO', id: 'todo-library-new', title: body.title, note: body.note,
+      startsAt: body.allDay ? `${body.dueAt}T00:00:00Z` : body.dueAt, endsAt: body.endsAt,
+      allDay: body.allDay, completed: false, completedAt: null, color: body.color,
+      courseId: null, courseName: body.subject ?? '미분류•기타', important: body.important,
+      folderId: body.folderId, folderName: null, displayOrder: 0, displayOrderByDate: {},
+      scheduledDate: null, inLibrary: true, userModified: true,
+    };
+    todoLibrary = [...todoLibrary, created];
     return json(created, 201);
   }
   if (pathname.startsWith('/api/todos/') && request.method === 'PATCH') {
@@ -668,15 +732,12 @@ async function handleFetch(input: RequestInfo | URL, init?: RequestInit) {
       folderName: patch.folderId === undefined ? item.folderName
         : folders.find((folder) => folder.id === patch.folderId)?.name ?? null,
     } : item);
-    return json(items.find((item) => item.id === id) ?? todoLibrary.find((item) => item.id === id));
+    const updated = items.find((item) => item.id === id) ?? todoLibrary.find((item) => item.id === id);
+    return json(resetPositionOnCompletion && 'completed' in patch
+      ? { ...updated, startsAt: '2026-07-30T00:00:00Z', displayOrder: 999, displayOrderByDate: {} }
+      : updated);
   }
   if (pathname.startsWith('/api/todos/') && request.method === 'DELETE') {
-    const id = pathname.split('/').at(-1)!;
-    items = items.filter((item) => item.id !== id);
-    todoLibrary = todoLibrary.filter((item) => item.id !== id);
-    return new Response(null, { status: 204 });
-  }
-  if (pathname.startsWith('/api/events/') && request.method === 'DELETE') {
     const id = pathname.split('/').at(-1)!;
     items = items.filter((item) => item.id !== id);
     todoLibrary = todoLibrary.filter((item) => item.id !== id);

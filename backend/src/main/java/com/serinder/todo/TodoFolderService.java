@@ -1,10 +1,14 @@
 package com.serinder.todo;
 
+import com.serinder.calendar.CalendarItemOrderOverride;
+import com.serinder.calendar.CalendarItemPlacementRepository;
 import com.serinder.common.ResourceNotFoundException;
 import java.time.Instant;
 import java.util.HashSet;
 import java.util.List;
 import java.util.UUID;
+import java.util.function.Function;
+import java.util.stream.Collectors;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -14,10 +18,18 @@ import org.springframework.web.server.ResponseStatusException;
 public class TodoFolderService {
     private final TodoFolderRepository folders;
     private final TodoRepository todos;
+    private final TodoDeletionService deletionService;
+    private final CalendarItemPlacementRepository placements;
 
-    TodoFolderService(TodoFolderRepository folders, TodoRepository todos) {
+    TodoFolderService(
+            TodoFolderRepository folders,
+            TodoRepository todos,
+            TodoDeletionService deletionService,
+            CalendarItemPlacementRepository placements) {
         this.folders = folders;
         this.todos = todos;
+        this.deletionService = deletionService;
+        this.placements = placements;
     }
 
     @Transactional(readOnly = true)
@@ -48,7 +60,21 @@ public class TodoFolderService {
     @Transactional
     public void delete(UUID userId, UUID folderId) {
         require(userId, folderId);
-        todos.clearFolder(userId, folderId);
+        var placementByTodo = placements.findByUserId(userId).stream()
+                .filter(placement -> placement.getItemType()
+                        == CalendarItemOrderOverride.ItemType.PERSONAL_TODO)
+                .collect(Collectors.toMap(placement -> placement.getItemId(), Function.identity()));
+        todos.findByUserId(userId).stream()
+                .filter(todo -> {
+                    var placement = placementByTodo.get(todo.getId());
+                    UUID effectiveFolder = placement == null
+                            ? todo.getFolderId()
+                            : placement.getFolderId();
+                    return folderId.equals(effectiveFolder);
+                })
+                .forEach(todo -> deletionService.delete(userId, todo));
+        todos.clearStoredFolder(userId, folderId);
+        placements.clearFolder(userId, folderId);
         folders.deleteByIdAndUserId(folderId, userId);
     }
 

@@ -126,23 +126,6 @@ class CalendarImportServiceTest {
     }
 
     @Test
-    void userDeletedEventStaysDeletedWhenTheSameUidIsImportedAgain() {
-        service.importCalendar(userId, file("initial.ics", calendar("Original title", "20260720T010000Z")));
-        ImportedEvent deleted = events.findByUserIdAndSourceUid(userId, "event-1").orElseThrow();
-        jdbc.update("update imported_events set source_status = 'DELETED' where id = ?", deleted.getId());
-
-        ImportResult result = service.importCalendar(
-                userId, file("again.ics", calendar("Changed title", "20260721T010000Z")));
-
-        ImportedEvent reloaded = events.findByUserIdAndSourceUid(userId, "event-1").orElseThrow();
-        assertThat(reloaded.getSourceStatus()).isEqualTo(ImportedEvent.SourceStatus.DELETED);
-        assertThat(reloaded.getSummary()).isEqualTo("Original title");
-        assertThat(result.created()).isZero();
-        assertThat(result.updated()).isZero();
-        assertThat(result.restored()).isZero();
-    }
-
-    @Test
     void emptyCalendarIsRejectedWithoutArchivingExistingEvents() {
         service.importCalendar(userId, file("initial.ics", calendar("Original title", "20260720T010000Z")));
 

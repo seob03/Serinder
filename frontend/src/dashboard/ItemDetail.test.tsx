@@ -23,6 +23,7 @@ it('shows the original start, deadline, and deadline status without a placement-
   expect(screen.queryByLabelText('일정 날짜')).not.toBeInTheDocument();
   expect(screen.getByText('07/19')).toBeInTheDocument();
   expect(screen.getByText('07/26')).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: '닫기' })).toHaveClass('todo-editor-close');
 });
 
 it('explains a failed importance update without creating an unhandled rejection', async () => {

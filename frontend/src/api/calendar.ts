@@ -47,6 +47,7 @@ export interface CalendarItem {
 
 export interface TodoInput {
   title: string;
+  subject: string | null;
   note: string | null;
   dueAt: string;
   endsAt: string | null;
@@ -108,10 +109,6 @@ export function updateImportedEvent(id: string, patch: {
   return apiRequest<CalendarItem>(`/api/events/${id}/state`, { method: 'PATCH', body: JSON.stringify(patch) });
 }
 
-export function deleteImportedEvent(id: string) {
-  return apiRequest<void>(`/api/events/${id}`, { method: 'DELETE' });
-}
-
 export function createTodo(input: TodoInput) {
   return apiRequest<CalendarItem>('/api/todos', { method: 'POST', body: JSON.stringify(input) });
 }
@@ -132,13 +129,7 @@ export function getTodoLibrary() {
   return apiRequest<CalendarItem[]>('/api/calendar-items/library');
 }
 
-export function createLibraryTodo(input: {
-  title: string;
-  note?: string | null;
-  color?: string;
-  important?: boolean;
-  folderId?: string | null;
-}) {
+export function createLibraryTodo(input: TodoInput) {
   return apiRequest<CalendarItem>('/api/todos/library', {
     method: 'POST', body: JSON.stringify(input),
   });

@@ -174,7 +174,7 @@ public class CalendarItemService {
         return new CalendarItemResponse(
                 "PERSONAL_TODO", todo.getId(), todo.getTitle(), todo.getDueAt(), todo.getDueAt(),
                 todo.getEndsAt(), todo.isAllDay(),
-                todo.isCompleted(), todo.getCompletedAt(), todo.getNote(), todo.getColor(), null, null,
+                todo.isCompleted(), todo.getCompletedAt(), todo.getNote(), todo.getColor(), null, todoSubject(todo),
                 todo.isImportant(), todo.getFolderId(), folder == null ? null : folder.getName(),
                 todo.getDisplayOrder(), baselineOrderForStart(todo.getDueAt(), todo.getDisplayOrder()),
                 seoulDate(todo.getDueAt()), false, false);
@@ -229,11 +229,17 @@ public class CalendarItemService {
         return new CalendarItemResponse(
                 "PERSONAL_TODO", todo.getId(), todo.getTitle(), effectiveStart, todo.getDueAt(),
                 todo.getEndsAt(), todo.isAllDay(),
-                todo.isCompleted(), todo.getCompletedAt(), todo.getNote(), todo.getColor(), null, null,
+                todo.isCompleted(), todo.getCompletedAt(), todo.getNote(), todo.getColor(), null, todoSubject(todo),
                 todo.isImportant(), folderId, folder == null ? null : folder.getName(), effectiveOrder, orders,
                 placement == null ? seoulDate(todo.getDueAt()) : placement.getScheduledDate(),
                 placement != null && placement.getScheduledDate() == null,
                 placement != null && placement.isUserModified());
+    }
+
+    private static String todoSubject(PersonalTodo todo) {
+        return todo.getSubject() == null || todo.getSubject().isBlank()
+                ? "미분류•기타"
+                : todo.getSubject();
     }
 
     private Map<OrderKey, Integer> loadOrderOverrides(UUID userId, LocalDate fromDate, LocalDate toDate) {

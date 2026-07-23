@@ -1,4 +1,5 @@
 import { useState, type FormEvent } from 'react';
+import { createPortal } from 'react-dom';
 import type { RecurringSchedule, RecurringScheduleInput } from '../api/calendar';
 import { TODO_COLORS } from '../todos/TodoEditor';
 import { ChevronIcon, CloseIcon, TrashIcon } from './Icons';
@@ -78,13 +79,13 @@ export function RecurringSchedules({ schedules, onCreate, onUpdate, onDelete }: 
         </li>)}
       </ul>
     </>}
-    {editing && <RecurringScheduleForm schedule={editing === 'new' ? undefined : editing}
+    {editing && createPortal(<RecurringScheduleForm schedule={editing === 'new' ? undefined : editing}
       onCancel={() => setEditing(null)}
       onSubmit={async (input) => {
         if (editing === 'new') await onCreate(input);
         else await onUpdate(editing.id, input);
         setEditing(null);
-      }} />}
+      }} />, document.body)}
   </section>;
 }
 

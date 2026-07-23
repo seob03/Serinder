@@ -10,6 +10,9 @@ it('starts collapsed, remembers expansion, and submits a weekly weekday schedule
   fireEvent.click(screen.getByRole('button', { name: '반복 일정 펼치기' }));
   expect(localStorage.getItem('serinder.recurring-schedules-expanded')).toBe('true');
   fireEvent.click(screen.getByRole('button', { name: '새 반복 일정' }));
+  const editor = screen.getByRole('form', { name: '반복 일정 편집' });
+  expect(editor.closest('.recurring-schedules')).toBeNull();
+  expect(editor.parentElement?.parentElement).toBe(document.body);
 
   fireEvent.change(screen.getByLabelText('반복 일정 이름'), { target: { value: 'K-MOOC 물리학' } });
   fireEvent.change(screen.getByLabelText('언제부터 등록할까요?'), { target: { value: '2026-09-01' } });

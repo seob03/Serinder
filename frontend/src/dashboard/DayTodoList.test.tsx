@@ -83,21 +83,31 @@ it('clears an active insertion marker when the shared drag ends elsewhere', () =
   expect(slot).toHaveAttribute('data-active', 'false');
 });
 
-it('keeps only the deadline status below the title on compact cards', () => {
+it('keeps the deadline and a single-line hover-reveal course name on compact cards', () => {
   vi.useFakeTimers();
   vi.setSystemTime(new Date('2030-07-14T03:00:00Z'));
+  const courseName = '아주 긴 자료구조와 알고리즘 강좌 이름';
   const due = {
     ...item('due', '마감 일정'),
     endsAt: '2030-07-18T15:00:00Z',
     courseId: 'course-1',
-    courseName: '자료구조',
+    courseName,
   };
   render(<DayTodoList date="2026-07-14" items={[due]} onToggle={vi.fn()} onSelect={vi.fn()} />);
 
-  expect(screen.getByText('자료구조')).toHaveClass('course-name');
+  const course = screen.getByTitle(courseName);
+  expect(course).toHaveClass('overflow-title', 'course-name');
+  expect(course.querySelector('.overflow-title-measure')).toHaveTextContent(courseName);
   expect(screen.getByText('마감까지 4일')).toBeInTheDocument();
   expect(screen.queryByText(/오늘 기준/)).not.toBeInTheDocument();
-  expect(screen.queryByText('미분류')).not.toBeInTheDocument();
+  expect(screen.queryByText('미분류•기타')).not.toBeInTheDocument();
   expect(screen.queryByText('할 일')).not.toBeInTheDocument();
   vi.useRealTimers();
+});
+
+it('shows the default subject line for a custom todo without a chosen course', () => {
+  render(<DayTodoList date="2026-07-14" items={[item('plain', '개인 일정')]}
+    onToggle={vi.fn()} onSelect={vi.fn()} />);
+
+  expect(screen.getByTitle('미분류•기타')).toHaveClass('course-name');
 });

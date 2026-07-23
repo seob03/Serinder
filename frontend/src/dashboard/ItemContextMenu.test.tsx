@@ -25,7 +25,7 @@ it('offers archive and deletion for a personal todo and closes with Escape', () 
   expect(onClose).toHaveBeenCalled();
 });
 
-it('lets an imported event be archived or deleted', () => {
+it('lets an imported event be archived without offering deletion', () => {
   const imported = { ...item, type: 'IMPORTED_EVENT' as const, courseId: 'course-1', courseName: '자료구조' };
   const onArchive = vi.fn();
   const onRequestDelete = vi.fn();
@@ -34,6 +34,6 @@ it('lets an imported event be archived or deleted', () => {
 
   fireEvent.click(screen.getByRole('menuitem', { name: '보관' }));
   expect(onArchive).toHaveBeenCalledWith(imported);
-  fireEvent.click(screen.getByRole('menuitem', { name: '삭제' }));
-  expect(onRequestDelete).toHaveBeenCalledWith(imported);
+  expect(screen.queryByRole('menuitem', { name: '삭제' })).not.toBeInTheDocument();
+  expect(onRequestDelete).not.toHaveBeenCalled();
 });

@@ -35,7 +35,7 @@ export function ItemDetail({
   const deadline = deadlineLabel(item.endsAt, seoulDateKey(new Date().toISOString()), item.allDay);
   return <section className="item-detail" aria-labelledby="item-detail-title">
     <header><h2 id="item-detail-title">가져온 일정 상세</h2>
-      <button className="quiet-button" type="button" onClick={onClose}>닫기</button></header>
+      <button className="quiet-button todo-editor-close" type="button" onClick={onClose}>닫기</button></header>
     <label>일정 제목<input aria-label="일정 제목" value={item.title} disabled /></label>
     <dl className="item-date-summary">
       <div><dt>시작</dt><dd>{formatDateTime(originalStart, item.allDay)}</dd></div>

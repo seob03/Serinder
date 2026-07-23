@@ -32,7 +32,13 @@ it('accepts a sidebar todo on month and week date surfaces', () => {
 
 it('starts ordering from the whole card while the grip remains a visual hint', () => {
   const onReorder = vi.fn();
-  const setDragImage = vi.fn();
+  let removePreview: FrameRequestCallback | undefined;
+  const animationFrame = vi.spyOn(window, 'requestAnimationFrame')
+    .mockImplementation((callback) => { removePreview = callback; return 1; });
+  let previewContext = '';
+  const setDragImage = vi.fn((preview: HTMLElement) => {
+    previewContext = preview.parentElement?.className ?? '';
+  });
   const dataTransfer = {
     setData: vi.fn(), setDragImage, getData: vi.fn(), effectAllowed: '', dropEffect: '',
   };
@@ -41,12 +47,33 @@ it('starts ordering from the whole card while the grip remains a visual hint', (
 
   expect(screen.queryByRole('button', { name: /위로 이동|아래로 이동/ })).not.toBeInTheDocument();
   const card = screen.getByRole('listitem', { name: '첫 번째 일정' });
+  vi.spyOn(card, 'getBoundingClientRect').mockReturnValue({
+    top: 100, bottom: 172, left: 40, right: 280, width: 240, height: 72, x: 40, y: 100, toJSON: () => ({}),
+  });
   fireEvent.dragStart(screen.getByRole('button', { name: '첫 번째 일정 열기' }), {
-    dataTransfer, clientX: 12, clientY: 18,
+    dataTransfer, clientX: 92, clientY: 126,
   });
   expect(dataTransfer.setData).toHaveBeenCalledWith('application/x-serinder-item', 'PERSONAL_TODO:first');
-  expect(setDragImage).toHaveBeenCalledWith(card, expect.any(Number), expect.any(Number));
+  const preview = setDragImage.mock.calls[0][0] as HTMLElement;
+  expect(preview).not.toBe(card);
+  expect(preview).toHaveClass('today-item', 'todo-drag-preview-card');
+  expect(preview).toHaveStyle({ width: '240px', height: '72px', overflow: 'hidden' });
+  expect(previewContext).toContain('todo-drag-preview-host today-list');
+  expect(preview.parentElement).toHaveStyle({
+    width: '240px',
+    height: '72px',
+    margin: '0px',
+    padding: '0px',
+    overflow: 'hidden',
+    background: 'transparent',
+  });
+  expect(preview.style.clipPath).toContain('inset(0 round');
+  expect(setDragImage).toHaveBeenCalledWith(preview, 20, 20);
+  expect(preview).toBeInTheDocument();
+  removePreview?.(0);
+  expect(preview).not.toBeInTheDocument();
   expect(screen.queryByRole('button', { name: '첫 번째 일정 이동' })).not.toBeInTheDocument();
+  animationFrame.mockRestore();
 });
 
 it('shows and drops into the exact insertion slot', () => {
@@ -187,7 +214,8 @@ it('keeps compact cards to the title and deadline without time or arrow controls
   render(<TodayPanel date="2026-07-14" items={[timed, item('second', '두 번째')]}
     error="" onToggle={vi.fn()} onSelect={vi.fn()} onCreate={vi.fn()} onReorder={vi.fn()} />);
   expect(screen.queryByText('09:00–11:00')).not.toBeInTheDocument();
-  expect(screen.getByRole('button', { name: '시간 일정 일정 열기' })).toHaveTextContent('시간 일정오늘 마감');
+  expect(screen.getByRole('button', { name: '시간 일정 일정 열기' }))
+    .toHaveTextContent('시간 일정미분류•기타오늘 마감');
   expect(screen.queryByRole('button', { name: /위로 이동|아래로 이동/ })).not.toBeInTheDocument();
   vi.useRealTimers();
 });

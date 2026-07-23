@@ -33,7 +33,8 @@ public interface TodoRepository extends Repository<PersonalTodo, UUID> {
             update PersonalTodo todo set todo.folderId = null
             where todo.userId = :userId and todo.folderId = :folderId
             """)
-    int clearFolder(@Param("userId") UUID userId, @Param("folderId") UUID folderId);
+    int clearStoredFolder(@Param("userId") UUID userId, @Param("folderId") UUID folderId);
+
     void deleteByIdAndUserId(UUID id, UUID userId);
     void deleteById(UUID id);
 }

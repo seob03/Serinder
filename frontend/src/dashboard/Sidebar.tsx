@@ -9,7 +9,7 @@ interface SidebarProps {
   folders?: TodoFolder[];
   todos?: CalendarItem[];
   onView(view: 'all' | 'remaining'): void;
-  onCreateTodo?(title: string): Promise<void> | void;
+  onCreateTodo?(): void;
   onCreateFolder?(name: string): Promise<void> | void;
   onUpdateFolder?(id: string, patch: { name?: string; collapsed?: boolean }): Promise<void> | void;
   onDeleteFolder?(id: string): Promise<void> | void;
@@ -41,7 +41,7 @@ export function Sidebar(props: SidebarProps) {
     </nav>
     <div className="sidebar-library-divider" />
     <TodoLibrary folders={folders} items={todos}
-      onCreateTodo={(title) => props.onCreateTodo?.(title)}
+      onCreateTodo={() => props.onCreateTodo?.()}
       onCreateFolder={(name) => props.onCreateFolder?.(name)}
       onUpdateFolder={(id, patch) => props.onUpdateFolder?.(id, patch)}
       onDeleteFolder={(id) => props.onDeleteFolder?.(id)}

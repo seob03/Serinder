@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import type { CalendarItem } from '../api/calendar';
 import { TodoEditor } from './TodoEditor';
@@ -32,12 +32,45 @@ it('submits a date only for an all-day todo', async () => {
 
   expect(screen.queryByLabelText('할 일 시간')).not.toBeInTheDocument();
   fireEvent.change(screen.getByLabelText('할 일 제목'), { target: { value: '책 반납' } });
+  fireEvent.change(screen.getByLabelText('부가 설명 또는 과목명'), { target: { value: '자료구조' } });
   fireEvent.click(screen.getByRole('button', { name: '할 일 저장' }));
 
   await waitFor(() => expect(onSave).toHaveBeenCalledWith(expect.objectContaining({
     allDay: true,
     dueAt: '2026-07-14',
+    subject: '자료구조',
   })));
+});
+
+it('offers existing course names and submits a blank subject as unclassified', async () => {
+  const onSave = vi.fn().mockResolvedValue(undefined);
+  render(<TodoEditor selectedDate="2026-07-14"
+    courses={[{ id: 'course-1', name: '운영체제', color: '#2563EB' }]}
+    onSave={onSave} onClose={vi.fn()} />);
+
+  const subject = screen.getByLabelText('부가 설명 또는 과목명');
+  expect(subject).toHaveAttribute('placeholder', '미분류•기타');
+  expect(document.querySelector('option[value="운영체제"]')).toBeInTheDocument();
+  fireEvent.change(screen.getByLabelText('할 일 제목'), { target: { value: '개인 할 일' } });
+  fireEvent.click(screen.getByRole('button', { name: '할 일 저장' }));
+
+  await waitFor(() => expect(onSave).toHaveBeenCalledWith(expect.objectContaining({ subject: null })));
+});
+
+it('keeps the compact delete action beside close in the editor header', () => {
+  const item: CalendarItem = {
+    type: 'PERSONAL_TODO', id: 'todo-delete', title: '삭제할 일', note: null,
+    startsAt: '2026-07-14T00:00:00Z', endsAt: null, allDay: true,
+    completed: false, completedAt: null, color: '#7B2336', courseId: null, courseName: '미분류•기타',
+    important: false, folderId: null, folderName: null, displayOrder: 0, displayOrderByDate: {},
+  };
+  render(<TodoEditor item={item} selectedDate="2026-07-14"
+    onSave={vi.fn()} onDelete={vi.fn()} onClose={vi.fn()} />);
+
+  const actions = screen.getByRole('button', { name: '삭제' }).parentElement;
+  expect(actions).toHaveClass('todo-editor-header-actions');
+  expect(within(actions!).getByRole('button', { name: '닫기' })).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: '할 일 삭제' })).not.toBeInTheDocument();
 });
 
 it('submits an inclusive all-day range without mixing in library folder assignment', async () => {

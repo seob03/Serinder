@@ -8,6 +8,7 @@ import { seoulDateKey } from './CalendarBoard';
 import { deadlineLabel } from './deadline';
 import { useCardAsDragPreview } from './dragPreview';
 import { OverflowTitle } from './OverflowTitle';
+import { DEFAULT_TODO_SUBJECT } from '../todos/TodoEditor';
 
 export interface DayTodoListProps {
   date: string;
@@ -88,6 +89,7 @@ export function DayTodoList(props: DayTodoListProps) {
         const itemKey = calendarItemKey(item);
         const nextKey = ordered[index + 1] ? calendarItemKey(ordered[index + 1]) : undefined;
         const deadline = deadlineLabel(item.endsAt, seoulDateKey(new Date().toISOString()), item.allDay);
+        const subject = item.courseName ?? (item.type === 'PERSONAL_TODO' ? DEFAULT_TODO_SUBJECT : null);
         return <Fragment key={itemKey}>
           <DropSlot targetKey={itemKey} placement="before" label={`${item.title} 일정 앞에 놓기`}
             draggedKey={draggedKey} activeSlot={activeSlot} onActivate={setActiveSlot} onDrop={dropSlot} />
@@ -98,7 +100,7 @@ export function DayTodoList(props: DayTodoListProps) {
               props.onContextMenu?.(item, event.clientX, event.clientY);
             }}
             onDragStart={(event) => {
-              useCardAsDragPreview(event);
+              useCardAsDragPreview(event, 'today-list');
               event.dataTransfer.effectAllowed = 'move';
               event.dataTransfer.setData(CALENDAR_DRAG_TYPE, itemKey);
               setLocalDraggedKey(itemKey);
@@ -123,7 +125,7 @@ export function DayTodoList(props: DayTodoListProps) {
             <button className="today-item-content" type="button" aria-label={`${item.title} 일정 열기`}
               onClick={() => props.onSelect(item)}>
               <OverflowTitle text={`${item.important ? '★ ' : ''}${item.title}`} />
-              {item.courseName && <small className="course-name">{item.courseName}</small>}
+              {subject && <OverflowTitle text={subject} className="course-name" />}
               {deadline && <small className="deadline-status">{deadline}</small>}
             </button>
             <span className="drag-grip" aria-hidden="true">⠿</span>

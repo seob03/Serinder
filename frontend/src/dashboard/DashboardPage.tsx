@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  createLibraryTodo, createRecurringSchedule, createTodo, createTodoFolder, deleteImportedEvent,
+  createLibraryTodo, createRecurringSchedule, createTodo, createTodoFolder,
   deleteRecurringSchedule, deleteTodo,
   deleteTodoFolder, getCalendarItems, getCourses, getRecurringSchedules, getTodoFolders,
   getTodoLibrary, getCalendarSubscription, reorderCalendarItems, refreshCalendarSubscription,
@@ -50,6 +50,7 @@ export function DashboardPage({ userEmail, onLogout }: DashboardPageProps = {}) 
   const [weekLeftPanelOpen, setWeekLeftPanelOpen] = useState(false);
   const [selectedItem, setSelectedItem] = useState<CalendarItem | null>(null);
   const [creating, setCreating] = useState(false);
+  const [libraryCreating, setLibraryCreating] = useState(false);
   const [contextMenu, setContextMenu] = useState<{ item: CalendarItem; x: number; y: number } | null>(null);
   const [deleteCandidate, setDeleteCandidate] = useState<CalendarItem | null>(null);
   const [error, setError] = useState('');
@@ -135,6 +136,16 @@ export function DashboardPage({ userEmail, onLogout }: DashboardPageProps = {}) 
     setSelectedItem((current) => current?.id === updated.id && current.type === updated.type ? updated : current);
   }
 
+  function replaceItemPreservingPosition(updated: CalendarItem) {
+    const merge = (current: CalendarItem[]) => current.map((candidate) =>
+      sameItem(candidate, updated) ? preserveCalendarPosition(candidate, updated) : candidate);
+    setItems(merge);
+    setTodoLibrary(merge);
+    setSelectedItem((current) => current && sameItem(current, updated)
+      ? preserveCalendarPosition(current, updated)
+      : current);
+  }
+
   async function toggleCompletion(item: CalendarItem) {
     const completed = !item.completed;
     setError('');
@@ -143,25 +154,34 @@ export function DashboardPage({ userEmail, onLogout }: DashboardPageProps = {}) 
       const updated = item.type === 'IMPORTED_EVENT'
         ? await updateImportedEvent(item.id, { completed })
         : await updateTodo(item.id, { completed });
-      replaceItem(updated);
+      replaceItemPreservingPosition(updated);
     } catch {
-      replaceItem(item);
+      replaceItemPreservingPosition(item);
       setError('완료 상태를 저장하지 못했습니다. 다시 시도해 주세요.');
     }
   }
 
   async function saveNote(item: CalendarItem, note: string) {
     const updated = await updateImportedEvent(item.id, { note: note || null });
-    replaceItem(updated);
+    replaceItemPreservingPosition(updated);
   }
 
   async function saveTodo(input: TodoInput) {
+    if (libraryCreating) {
+      const created = await createLibraryTodo(input);
+      setTodoLibrary((current) => upsert(current, created));
+      setLibraryCreating(false);
+      return;
+    }
     if (selectedItem?.type === 'PERSONAL_TODO') {
       replaceItem(await updateTodo(selectedItem.id, input));
     } else {
       const created = await createTodo(input);
       setItems((current) => [...current, created]);
-      setSelectedItem(created);
+      const createdDate = seoulDateKey(created.startsAt);
+      setSelectedDate(createdDate);
+      if (calendarView === 'month') setMonth(dateFromKey(`${createdDate.slice(0, 7)}-01`));
+      setSelectedItem(null);
     }
     setCreating(false);
     if (calendarView === 'week') setSelectedItem(null);
@@ -182,13 +202,10 @@ export function DashboardPage({ userEmail, onLogout }: DashboardPageProps = {}) 
     } catch { setError('Todo 폴더를 만들지 못했습니다.'); }
   }
 
-  async function addLibraryTodo(title: string) {
-    try {
-      const created = await createLibraryTodo({ title });
-      setTodoLibrary((current) => upsert(current, created));
-    } catch {
-      setError('Todo를 만들지 못했습니다.');
-    }
+  function beginLibraryTodo() {
+    setSelectedItem(null);
+    setCreating(false);
+    setLibraryCreating(true);
   }
 
   async function reorderFolders(folderIds: string[]) {
@@ -223,12 +240,17 @@ export function DashboardPage({ userEmail, onLogout }: DashboardPageProps = {}) 
     const beforeFolders = folders;
     const beforeItems = items;
     const beforeLibrary = todoLibrary;
+    const beforeSelectedItem = selectedItem;
     setFolders((current) => current.filter((folder) => folder.id !== id));
-    setItems((current) => current.map((item) => item.folderId === id ? { ...item, folderId: null, folderName: null } : item));
-    setTodoLibrary((current) => current.map((item) => item.folderId === id ? { ...item, folderId: null, folderName: null } : item));
+    setItems((current) => removeFolderContents(current, id));
+    setTodoLibrary((current) => removeFolderContents(current, id));
+    setSelectedItem((current) => current?.folderId !== id
+      ? current
+      : current.type === 'IMPORTED_EVENT' ? { ...current, folderId: null, folderName: null } : null);
     try { await deleteTodoFolder(id); }
     catch {
       setFolders(beforeFolders); setItems(beforeItems); setTodoLibrary(beforeLibrary);
+      setSelectedItem(beforeSelectedItem);
       setError('Todo 폴더를 삭제하지 못했습니다.');
     }
   }
@@ -369,9 +391,9 @@ export function DashboardPage({ userEmail, onLogout }: DashboardPageProps = {}) 
       const updated = item.type === 'IMPORTED_EVENT'
         ? await updateImportedEvent(item.id, { important })
         : await updateTodo(item.id, { important });
-      replaceItem(updated);
+      replaceItemPreservingPosition(updated);
     } catch {
-      replaceItem(item);
+      replaceItemPreservingPosition(item);
       setError('중요 상태를 저장하지 못했습니다. 다시 시도해 주세요.');
       throw new Error('importance update failed');
     }
@@ -418,6 +440,7 @@ export function DashboardPage({ userEmail, onLogout }: DashboardPageProps = {}) 
   function selectItem(item: CalendarItem, renderedDate = seoulDateKey(item.startsAt)) {
     setSelectedItem(item);
     setCreating(false);
+    setLibraryCreating(false);
     setSelectedDate(renderedDate);
   }
 
@@ -440,6 +463,11 @@ export function DashboardPage({ userEmail, onLogout }: DashboardPageProps = {}) 
   async function confirmContextDelete() {
     if (!deleteCandidate) return;
     const deleting = deleteCandidate;
+    if (deleting.type !== 'PERSONAL_TODO') {
+      setDeleteCandidate(null);
+      setContextMenu(null);
+      return;
+    }
     const beforeItems = items;
     const beforeLibrary = todoLibrary;
     setItems((current) => current.filter((item) => !sameItem(item, deleting)));
@@ -447,8 +475,7 @@ export function DashboardPage({ userEmail, onLogout }: DashboardPageProps = {}) 
     setDeleteCandidate(null);
     setContextMenu(null);
     try {
-      if (deleting.type === 'IMPORTED_EVENT') await deleteImportedEvent(deleting.id);
-      else await deleteTodo(deleting.id);
+      await deleteTodo(deleting.id);
       if (selectedItem && sameItem(selectedItem, deleting)) setSelectedItem(null);
       reloadCalendarData();
     } catch {
@@ -461,6 +488,7 @@ export function DashboardPage({ userEmail, onLogout }: DashboardPageProps = {}) 
   function clearTransientPanels() {
     setSelectedItem(null);
     setCreating(false);
+    setLibraryCreating(false);
     setContextMenu(null);
     setDeleteCandidate(null);
   }
@@ -485,7 +513,7 @@ export function DashboardPage({ userEmail, onLogout }: DashboardPageProps = {}) 
         aria-hidden={!leftPanelVisible} inert={!leftPanelVisible}>
         <Sidebar view={view} onView={setView}
         folders={folders} todos={todoLibrary}
-        onCreateTodo={addLibraryTodo} onCreateFolder={addFolder} onUpdateFolder={changeFolder}
+        onCreateTodo={beginLibraryTodo} onCreateFolder={addFolder} onUpdateFolder={changeFolder}
         onDeleteFolder={removeFolder} onMoveTodo={moveToLibrary} onReorderFolders={reorderFolders}
         interactionResetKey={calendarView}
         recurringSchedules={recurringSchedules} onCreateRecurring={addRecurring}
@@ -522,12 +550,13 @@ export function DashboardPage({ userEmail, onLogout }: DashboardPageProps = {}) 
         onSelectItem={selectItem} />}
     </main>
     {calendarView === 'month' && <div className="dashboard-right">
-      <div id="dashboard-selected-day">{creating ? <TodoEditor selectedDate={selectedDate} onSave={saveTodo} onClose={() => setCreating(false)} />
+      <div id="dashboard-selected-day">{creating ? <TodoEditor selectedDate={selectedDate} courses={courses}
+        onSave={saveTodo} onClose={() => setCreating(false)} />
         : selectedItem?.type === 'IMPORTED_EVENT' ? <ItemDetail item={selectedItem} onSaveNote={saveNote}
           onToggleImportant={toggleImportance} onChangeCourseColor={colorCourse}
           onClose={() => setSelectedItem(null)} />
         : selectedItem?.type === 'PERSONAL_TODO' ? <TodoEditor item={selectedItem} selectedDate={selectedDate}
-          onSave={saveTodo} onDelete={removeTodo} onClose={() => setSelectedItem(null)} />
+          courses={courses} onSave={saveTodo} onDelete={removeTodo} onClose={() => setSelectedItem(null)} />
         : <TodayPanel date={selectedDate} items={dayItems} error={error} onToggle={(item) => void toggleCompletion(item)}
           onDropItem={(itemKey) => void moveDroppedTodo(itemKey, selectedDate)}
           onReorder={(draggedKey, targetKey, placement) => void reorderDay(draggedKey, targetKey, selectedDate, placement)}
@@ -538,12 +567,16 @@ export function DashboardPage({ userEmail, onLogout }: DashboardPageProps = {}) 
   {calendarView === 'week' && (creating || selectedItem) && <WeeklyItemDialog
     label={creating ? '주간 새 할 일' : '주간 일정 편집'} returnFocusLabel={weeklyAddLabel(selectedDate)}
     onClose={closeWeeklyDialog}>
-    {creating ? <TodoEditor selectedDate={selectedDate} onSave={saveTodo} onClose={closeWeeklyDialog} />
+    {creating ? <TodoEditor selectedDate={selectedDate} courses={courses} onSave={saveTodo} onClose={closeWeeklyDialog} />
       : selectedItem?.type === 'IMPORTED_EVENT' ? <ItemDetail item={selectedItem}
         onSaveNote={async (item, note) => { await saveNote(item, note); closeWeeklyDialog(); }}
         onToggleImportant={toggleImportance} onChangeCourseColor={colorCourse} onClose={closeWeeklyDialog} />
       : selectedItem?.type === 'PERSONAL_TODO' ? <TodoEditor item={selectedItem} selectedDate={selectedDate}
-        onSave={saveTodo} onDelete={removeTodo} onClose={closeWeeklyDialog} /> : null}
+        courses={courses} onSave={saveTodo} onDelete={removeTodo} onClose={closeWeeklyDialog} /> : null}
+  </WeeklyItemDialog>}
+  {libraryCreating && <WeeklyItemDialog label="Todo 보관함 새 할 일" onClose={() => setLibraryCreating(false)}>
+    <TodoEditor selectedDate={todayKey} courses={courses} onSave={saveTodo}
+      onClose={() => setLibraryCreating(false)} />
   </WeeklyItemDialog>}
   <CalendarIntegrationDialog open={integrationOpen} subscription={subscription}
     onClose={() => setIntegrationOpen(false)} onImported={reloadCalendarData}
@@ -609,6 +642,29 @@ function upsertExisting(items: CalendarItem[], updated: CalendarItem) {
 
 function sameItem(left: CalendarItem, right: CalendarItem) {
   return left.type === right.type && left.id === right.id;
+}
+
+function preserveCalendarPosition(previous: CalendarItem, updated: CalendarItem): CalendarItem {
+  return {
+    ...updated,
+    startsAt: previous.startsAt,
+    originalStartsAt: previous.originalStartsAt,
+    displayOrder: previous.displayOrder,
+    displayOrderByDate: previous.displayOrderByDate,
+    scheduledDate: previous.scheduledDate,
+    inLibrary: previous.inLibrary,
+    userModified: previous.userModified,
+    folderId: previous.folderId,
+    folderName: previous.folderName,
+  };
+}
+
+function removeFolderContents(collection: CalendarItem[], folderId: string) {
+  return collection.flatMap((item) => {
+    if (item.folderId !== folderId) return [item];
+    if (item.type === 'PERSONAL_TODO') return [];
+    return [{ ...item, folderId: null, folderName: null }];
+  });
 }
 
 function moveInstantToDate(value: string, date: string, allDay: boolean) {

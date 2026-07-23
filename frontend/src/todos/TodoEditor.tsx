@@ -1,10 +1,11 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import type { CalendarItem, TodoInput } from '../api/calendar';
+import type { CalendarItem, Course, TodoInput } from '../api/calendar';
 import { addDaysToDateKey, seoulDateKey } from '../dashboard/CalendarBoard';
 
 interface TodoEditorProps {
   item?: CalendarItem;
   selectedDate: string;
+  courses?: Course[];
   onSave(input: TodoInput): Promise<void>;
   onDelete?(): Promise<void>;
   onClose(): void;
@@ -23,9 +24,16 @@ export const TODO_COLORS = [
   { value: '#0891B2', label: '청록색' },
 ] as const;
 
-export function TodoEditor({ item, selectedDate, onSave, onDelete, onClose }: TodoEditorProps) {
+export const DEFAULT_TODO_SUBJECT = '미분류•기타';
+
+export function TodoEditor({
+  item, selectedDate, courses = [], onSave, onDelete, onClose,
+}: TodoEditorProps) {
   const draft = !item ? readDraft() : null;
   const [title, setTitle] = useState(item?.title ?? draft?.title ?? '');
+  const [subject, setSubject] = useState(
+    item?.courseName === DEFAULT_TODO_SUBJECT ? '' : item?.courseName ?? draft?.subject ?? '',
+  );
   const [note, setNote] = useState(item?.note ?? draft?.note ?? '');
   const initialStartDate = item ? seoulDateKey(item.startsAt) : draft?.startDate ?? draft?.dueAt ?? selectedDate;
   const initialEndDate = item?.endsAt
@@ -46,9 +54,9 @@ export function TodoEditor({ item, selectedDate, onSave, onDelete, onClose }: To
 
   useEffect(() => {
     if (!item) sessionStorage.setItem(DRAFT_KEY, JSON.stringify({
-      title, note, startDate, endDate, startTime, endTime, allDay, color, important,
+      title, subject, note, startDate, endDate, startTime, endTime, allDay, color, important,
     }));
-  }, [allDay, color, endDate, endTime, important, item, note, startDate, startTime, title]);
+  }, [allDay, color, endDate, endTime, important, item, note, startDate, startTime, subject, title]);
 
   async function submit(event: FormEvent) {
     event.preventDefault();
@@ -64,7 +72,7 @@ export function TodoEditor({ item, selectedDate, onSave, onDelete, onClose }: To
         return;
       }
       await onSave({
-        title, note: note || null, dueAt: dueValue, endsAt: endsValue, allDay,
+        title, subject: subject.trim() || null, note: note || null, dueAt: dueValue, endsAt: endsValue, allDay,
         color, important, folderId: null,
       });
       if (!item) sessionStorage.removeItem(DRAFT_KEY);
@@ -81,10 +89,26 @@ export function TodoEditor({ item, selectedDate, onSave, onDelete, onClose }: To
 
   return <section className="todo-editor" aria-labelledby="todo-editor-title">
     <header><h2 id="todo-editor-title">{item ? '할 일 편집' : '새 할 일'}</h2>
-      <button className="quiet-button todo-editor-close" type="button" onClick={onClose}>{item ? '닫기' : '취소'}</button>
+      <div className="todo-editor-header-actions">
+        {item && onDelete && (!confirming
+          ? <button className="quiet-button todo-editor-delete" type="button"
+            onClick={() => setConfirming(true)}>삭제</button>
+          : <button className="danger-button todo-editor-delete-confirm" type="button"
+            disabled={pending} onClick={() => void remove()}>삭제 확인</button>)}
+        <button className="quiet-button todo-editor-close" type="button"
+          onClick={onClose}>{item ? '닫기' : '취소'}</button>
+      </div>
     </header>
     <form onSubmit={(event) => void submit(event)}>
       <label>할 일 제목<input aria-label="할 일 제목" required value={title} onChange={(event) => setTitle(event.target.value)} /></label>
+      <label>부가 설명 또는 과목명 (선택)
+        <input aria-label="부가 설명 또는 과목명" maxLength={200} list="todo-subject-options"
+          placeholder={DEFAULT_TODO_SUBJECT} value={subject}
+          onChange={(event) => setSubject(event.target.value)} />
+      </label>
+      <datalist id="todo-subject-options">
+        {[...new Set(courses.map((course) => course.name))].map((name) => <option key={name} value={name} />)}
+      </datalist>
       <div className="todo-date-grid">
         <label>시작 날짜<input aria-label="할 일 날짜" type="date" required value={startDate}
           onChange={(event) => { setStartDate(event.target.value); if (endDate < event.target.value) setEndDate(event.target.value); }} /></label>
@@ -109,10 +133,6 @@ export function TodoEditor({ item, selectedDate, onSave, onDelete, onClose }: To
       {error && <p className="form-error" role="alert">{error}</p>}
       <button className="primary-button" type="submit" disabled={pending}>{item ? '변경 저장' : '할 일 저장'}</button>
     </form>
-    {item && onDelete && <div className="delete-actions">
-      {!confirming ? <button type="button" onClick={() => setConfirming(true)}>할 일 삭제</button>
-        : <><span>정말 삭제할까요?</span><button type="button" disabled={pending} onClick={() => void remove()}>삭제 확인</button></>}
-    </div>}
   </section>;
 }
 

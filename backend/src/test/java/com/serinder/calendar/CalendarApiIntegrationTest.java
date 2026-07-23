@@ -230,37 +230,23 @@ class CalendarApiIntegrationTest {
     }
 
     @Test
-    void importedEventDeleteIsScopedAndRemovesItFromCalendar() throws Exception {
-        mvc.perform(delete("/api/events/" + eventA.getId())
-                        .with(user("b@example.com")).with(csrf()))
-                .andExpect(status().isNotFound());
+    void importedEventDeletionIsNotSupported() throws Exception {
         mvc.perform(delete("/api/events/" + eventA.getId())
                         .with(user("a@example.com")).with(csrf()))
-                .andExpect(status().isNoContent());
+                .andExpect(status().isMethodNotAllowed());
 
         mvc.perform(get("/api/calendar-items").with(user("a@example.com"))
                         .param("from", "2026-07-01T00:00:00Z")
                         .param("to", "2026-08-01T00:00:00Z"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$[*].id")
-                        .value(org.hamcrest.Matchers.not(hasItem(eventA.getId().toString()))));
+                        .value(hasItem(eventA.getId().toString())));
         mvc.perform(get("/api/events/" + eventA.getId()).with(user("a@example.com")))
-                .andExpect(status().isNotFound());
-        mvc.perform(patch("/api/events/" + eventA.getId() + "/state")
-                        .with(user("a@example.com")).with(csrf())
-                        .contentType(APPLICATION_JSON).content("{\"completed\":true}"))
-                .andExpect(status().isNotFound());
-        mvc.perform(patch("/api/calendar-items/IMPORTED_EVENT/" + eventA.getId() + "/placement")
-                        .with(user("a@example.com")).with(csrf())
-                        .contentType(APPLICATION_JSON)
-                        .content("{\"scheduledDate\":null,\"folderId\":null,\"displayOrder\":0}"))
-                .andExpect(status().isNotFound());
-        mvc.perform(get("/api/calendar-items/library").with(user("a@example.com")))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$").isEmpty());
+                .andExpect(jsonPath("$.id").value(eventA.getId().toString()));
         org.assertj.core.api.Assertions.assertThat(
                 events.findByIdAndUserId(eventA.getId(), userA).orElseThrow().getSourceStatus())
-                .isEqualTo(ImportedEvent.SourceStatus.DELETED);
+                .isEqualTo(ImportedEvent.SourceStatus.ACTIVE);
     }
 
     @Test
@@ -636,6 +622,25 @@ class CalendarApiIntegrationTest {
     }
 
     @Test
+    void todoSubjectAppearsAsTheCourseLineAndCanReturnToTheDefaultLabel() throws Exception {
+        String response = mvc.perform(post("/api/todos").with(user("a@example.com")).with(csrf())
+                        .contentType(APPLICATION_JSON)
+                        .content("""
+                                {"title":"중간고사 준비","subject":"자료구조",
+                                 "dueAt":"2026-07-20","allDay":true}
+                                """))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.courseName").value("자료구조"))
+                .andReturn().getResponse().getContentAsString();
+        String todoId = new com.fasterxml.jackson.databind.ObjectMapper().readTree(response).get("id").asText();
+
+        mvc.perform(patch("/api/todos/" + todoId).with(user("a@example.com")).with(csrf())
+                        .contentType(APPLICATION_JSON).content("{\"subject\":null}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.courseName").value("미분류•기타"));
+    }
+
+    @Test
     void todoRejectsColorsOutsidePaletteAndInvalidRanges() throws Exception {
         mvc.perform(post("/api/todos").with(user("a@example.com")).with(csrf())
                         .contentType(APPLICATION_JSON)
@@ -657,7 +662,7 @@ class CalendarApiIntegrationTest {
     }
 
     @Test
-    void foldersAreUserOwnedAndDeletingOneMovesTodosToUnfiled() throws Exception {
+    void foldersAreUserOwnedAndDeletingOneDeletesItsTodos() throws Exception {
         String folderResponse = mvc.perform(post("/api/todo-folders")
                         .with(user("a@example.com")).with(csrf())
                         .contentType(APPLICATION_JSON).content("{\"name\":\"School\"}"))
@@ -678,6 +683,42 @@ class CalendarApiIntegrationTest {
                 .andExpect(jsonPath("$.folderName").value("School"))
                 .andReturn().getResponse().getContentAsString();
         String todoId = new com.fasterxml.jackson.databind.ObjectMapper().readTree(todoResponse).get("id").asText();
+        String movedTodoResponse = mvc.perform(post("/api/todos").with(user("a@example.com")).with(csrf())
+                        .contentType(APPLICATION_JSON)
+                        .content("""
+                                {"title":"Moved into folder","dueAt":"2026-07-21T03:00:00Z","allDay":false}
+                                """))
+                .andExpect(status().isCreated())
+                .andReturn().getResponse().getContentAsString();
+        String movedTodoId = new com.fasterxml.jackson.databind.ObjectMapper()
+                .readTree(movedTodoResponse).get("id").asText();
+        mvc.perform(patch("/api/calendar-items/PERSONAL_TODO/" + movedTodoId + "/placement")
+                        .with(user("a@example.com")).with(csrf())
+                        .contentType(APPLICATION_JSON)
+                        .content("""
+                                {"scheduledDate":null,"folderId":"%s","displayOrder":1}
+                                """.formatted(folderId)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.folderId").value(folderId));
+
+        String movedOutResponse = mvc.perform(post("/api/todos").with(user("a@example.com")).with(csrf())
+                        .contentType(APPLICATION_JSON)
+                        .content("""
+                                {"title":"Moved out before deletion","dueAt":"2026-07-22T03:00:00Z",
+                                 "allDay":false,"folderId":"%s"}
+                                """.formatted(folderId)))
+                .andExpect(status().isCreated())
+                .andReturn().getResponse().getContentAsString();
+        String movedOutId = new com.fasterxml.jackson.databind.ObjectMapper()
+                .readTree(movedOutResponse).get("id").asText();
+        mvc.perform(patch("/api/calendar-items/PERSONAL_TODO/" + movedOutId + "/placement")
+                        .with(user("a@example.com")).with(csrf())
+                        .contentType(APPLICATION_JSON)
+                        .content("""
+                                {"scheduledDate":"2026-07-23","folderId":null,"displayOrder":0}
+                                """))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.folderId").value(nullValue()));
 
         mvc.perform(patch("/api/todo-folders/" + folderId)
                         .with(user("b@example.com")).with(csrf())
@@ -703,8 +744,10 @@ class CalendarApiIntegrationTest {
                         .param("from", "2026-07-01T00:00:00Z")
                         .param("to", "2026-08-01T00:00:00Z"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$[?(@.id == '" + todoId + "')].folderId").value(hasItem(nullValue())))
-                .andExpect(jsonPath("$[?(@.id == '" + todoId + "')].folderName").value(hasItem(nullValue())));
+                .andExpect(jsonPath("$[?(@.id == '" + todoId + "')]").isEmpty())
+                .andExpect(jsonPath("$[?(@.id == '" + movedTodoId + "')]").isEmpty())
+                .andExpect(jsonPath("$[?(@.id == '" + movedOutId + "')].title")
+                        .value(hasItem("Moved out before deletion")));
     }
 
     @Test

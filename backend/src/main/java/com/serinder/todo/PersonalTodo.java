@@ -19,6 +19,9 @@ public class PersonalTodo {
     @Column(nullable = false, length = 500)
     private String title;
 
+    @Column(length = 200)
+    private String subject;
+
     @Column(columnDefinition = "text")
     private String note;
 
@@ -98,9 +101,30 @@ public class PersonalTodo {
             UUID folderId,
             int displayOrder,
             Instant now) {
+        this(id, userId, title, null, note, dueAt, endsAt, allDay, completed, completedAt,
+                color, important, folderId, displayOrder, now);
+    }
+
+    public PersonalTodo(
+            UUID id,
+            UUID userId,
+            String title,
+            String subject,
+            String note,
+            Instant dueAt,
+            Instant endsAt,
+            boolean allDay,
+            boolean completed,
+            Instant completedAt,
+            String color,
+            boolean important,
+            UUID folderId,
+            int displayOrder,
+            Instant now) {
         this.id = id;
         this.userId = userId;
         this.title = title;
+        this.subject = subject;
         this.note = note;
         this.dueAt = dueAt;
         this.endsAt = endsAt;
@@ -141,6 +165,8 @@ public class PersonalTodo {
 
     public void update(
             String title,
+            String subject,
+            boolean updateSubject,
             String note,
             boolean updateNote,
             Instant dueAt,
@@ -154,6 +180,7 @@ public class PersonalTodo {
             boolean updateFolder,
             Instant now) {
         if (title != null) this.title = title;
+        if (updateSubject) this.subject = subject;
         if (updateNote) this.note = note;
         if (dueAt != null) this.dueAt = dueAt;
         if (updateEndsAt) this.endsAt = endsAt;
@@ -172,6 +199,7 @@ public class PersonalTodo {
     public UUID getId() { return id; }
     public UUID getUserId() { return userId; }
     public String getTitle() { return title; }
+    public String getSubject() { return subject; }
     public String getNote() { return note; }
     public Instant getDueAt() { return dueAt; }
     public Instant getEndsAt() { return endsAt; }

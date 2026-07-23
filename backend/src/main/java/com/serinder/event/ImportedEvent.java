@@ -15,7 +15,7 @@ import java.util.Objects;
 @Table(name = "imported_events", uniqueConstraints =
         @UniqueConstraint(columnNames = {"user_id", "source_uid"}))
 public class ImportedEvent {
-    public enum SourceStatus { ACTIVE, ARCHIVED, DELETED }
+    public enum SourceStatus { ACTIVE, ARCHIVED }
 
     @Id
     private UUID id;
@@ -124,11 +124,6 @@ public class ImportedEvent {
 
     public void archive(Instant now) {
         this.sourceStatus = SourceStatus.ARCHIVED;
-        this.updatedAt = now;
-    }
-
-    public void delete(Instant now) {
-        this.sourceStatus = SourceStatus.DELETED;
         this.updatedAt = now;
     }
 
