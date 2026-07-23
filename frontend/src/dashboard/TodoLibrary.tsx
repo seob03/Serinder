@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type DragEvent, type FormEvent } from 'react';
 import type { CalendarItem, TodoFolder } from '../api/calendar';
 import { CALENDAR_DRAG_TYPE, calendarItemKey } from '../todos/todoScheduling';
+import { useCardAsDragPreview } from './dragPreview';
 import { ChevronIcon, EditIcon, FolderIcon, TrashIcon } from './Icons';
 import { OverflowTitle } from './OverflowTitle';
 
@@ -197,6 +198,7 @@ function TodoCards({ items, onSelect, onContextMenu }: {
         onContextMenu?.(item, event.clientX, event.clientY);
       }}
       onDragStart={(event) => {
+        useCardAsDragPreview(event);
         event.dataTransfer.effectAllowed = 'move';
         event.dataTransfer.setData(CALENDAR_DRAG_TYPE, calendarItemKey(item));
       }}>

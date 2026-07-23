@@ -32,15 +32,20 @@ it('accepts a sidebar todo on month and week date surfaces', () => {
 
 it('starts ordering from the whole card while the grip remains a visual hint', () => {
   const onReorder = vi.fn();
+  const setDragImage = vi.fn();
   const dataTransfer = {
-    setData: vi.fn(), getData: vi.fn(), effectAllowed: '', dropEffect: '',
+    setData: vi.fn(), setDragImage, getData: vi.fn(), effectAllowed: '', dropEffect: '',
   };
   render(<TodayPanel date="2026-07-14" items={[item('first', '첫 번째'), item('second', '두 번째')]}
     error="" onToggle={vi.fn()} onSelect={vi.fn()} onCreate={vi.fn()} onReorder={onReorder} />);
 
   expect(screen.queryByRole('button', { name: /위로 이동|아래로 이동/ })).not.toBeInTheDocument();
-  fireEvent.dragStart(screen.getByRole('listitem', { name: '첫 번째 일정' }), { dataTransfer });
+  const card = screen.getByRole('listitem', { name: '첫 번째 일정' });
+  fireEvent.dragStart(screen.getByRole('button', { name: '첫 번째 일정 열기' }), {
+    dataTransfer, clientX: 12, clientY: 18,
+  });
   expect(dataTransfer.setData).toHaveBeenCalledWith('application/x-serinder-item', 'PERSONAL_TODO:first');
+  expect(setDragImage).toHaveBeenCalledWith(card, expect.any(Number), expect.any(Number));
   expect(screen.queryByRole('button', { name: '첫 번째 일정 이동' })).not.toBeInTheDocument();
 });
 

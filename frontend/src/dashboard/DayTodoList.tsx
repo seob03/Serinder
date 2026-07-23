@@ -6,6 +6,7 @@ import {
 } from '../todos/todoScheduling';
 import { seoulDateKey } from './CalendarBoard';
 import { deadlineLabel } from './deadline';
+import { useCardAsDragPreview } from './dragPreview';
 import { OverflowTitle } from './OverflowTitle';
 
 export interface DayTodoListProps {
@@ -97,6 +98,7 @@ export function DayTodoList(props: DayTodoListProps) {
               props.onContextMenu?.(item, event.clientX, event.clientY);
             }}
             onDragStart={(event) => {
+              useCardAsDragPreview(event);
               event.dataTransfer.effectAllowed = 'move';
               event.dataTransfer.setData(CALENDAR_DRAG_TYPE, itemKey);
               setLocalDraggedKey(itemKey);

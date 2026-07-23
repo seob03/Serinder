@@ -33,6 +33,22 @@ it('shows root todos beside folders without an unclassified section', () => {
   expect(screen.queryByRole('button', { name: '루트 Todo 일정 이동' })).not.toBeInTheDocument();
 });
 
+it('uses only the Todo card as the drag preview when dragging its title', () => {
+  const setDragImage = vi.fn();
+  render(<TodoLibrary folders={[]} items={[todo('root', '루트 Todo', null)]}
+    onCreateTodo={vi.fn()} onCreateFolder={vi.fn()} onUpdateFolder={vi.fn()}
+    onDeleteFolder={vi.fn()} onSelectItem={vi.fn()} onMove={vi.fn()} />);
+
+  const card = screen.getByRole('listitem', { name: '루트 Todo' });
+  fireEvent.dragStart(screen.getByRole('button', { name: '루트 Todo 할 일 열기' }), {
+    dataTransfer: { setData: vi.fn(), setDragImage, effectAllowed: '' },
+    clientX: 8,
+    clientY: 10,
+  });
+
+  expect(setDragImage).toHaveBeenCalledWith(card, expect.any(Number), expect.any(Number));
+});
+
 it('creates independent todos and folders with separate actions', () => {
   const onCreateTodo = vi.fn();
   const onCreateFolder = vi.fn();
