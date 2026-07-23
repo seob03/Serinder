@@ -90,7 +90,7 @@ button:disabled { cursor: wait; opacity: 0.65; }
 .dashboard-layout.left-panel-closed { --left-panel-width: 0rem; }
 .dashboard-layout.right-panel-open { --right-panel-width: 22rem; }
 .dashboard-left, .dashboard-right { position: relative; min-width: 0; }
-.dashboard-left { min-height: 100vh; overflow: hidden; background: var(--color-burgundy); }
+.dashboard-left { position: sticky; top: 0; align-self: start; height: 100vh; min-height: 0; overflow: hidden; background: var(--color-burgundy); }
 .left-panel-closed .dashboard-left { overflow: visible; background: transparent; }
 .dashboard-left > div, .dashboard-sidebar { min-height: 100%; }
 .dashboard-left > div { height: 100vh; overflow: hidden; }
@@ -125,8 +125,9 @@ button:disabled { cursor: wait; opacity: 0.65; }
 .course-palette input:focus-visible + span { outline: 2px solid white; outline-offset: 3px; }
 .todo-library { margin-top: 1.5rem; }
 .sidebar-section-title { display: flex; align-items: center; justify-content: space-between; }
+.todo-library > .sidebar-section-title { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.3rem; }
 .sidebar-section-title h2, .course-filters h2 { font-size: 0.8rem; letter-spacing: 0.12em; text-transform: uppercase; opacity: 0.75; }
-.todo-library-actions { display: flex; gap: 0.2rem; }
+.todo-library-actions { display: flex; justify-content: flex-end; gap: 0.2rem; }
 .todo-library-actions button { font-size: 0.7rem; font-weight: 800; }
 .sidebar-section-title button, .todo-folder-header button, .folder-name-form button, .library-create-form button { padding: 0.2rem 0.35rem; color: white; background: transparent; border: 0; border-radius: 0.35rem; }
 .sidebar-section-title button:hover, .todo-folder-header button:hover, .folder-name-form button:hover, .library-create-form button:hover { background: #ffffff1f; }
@@ -307,7 +308,7 @@ button:disabled { cursor: wait; opacity: 0.65; }
   .dashboard-layout.left-panel-open { --left-panel-width: 12rem; }
   .dashboard-layout.right-panel-open { --right-panel-width: 19rem; }
 }
-@media (max-width: 900px) { .session-bar { position: static; justify-content: flex-end; padding: 0.5rem 1rem; } .dashboard-layout { grid-template-columns: 1fr; } .dashboard-left { min-height: 3rem; } .dashboard-left > div { height: auto; } .sidebar-scroll-content { padding: 1rem 3.5rem 1rem 1rem; } .sidebar-footer { padding: 0.75rem 3.5rem 0.75rem 1rem; } .dashboard-sidebar nav { grid-template-columns: 1fr 1fr; } .course-filters { margin-top: 1rem; } .course-filter { display: inline-grid; margin-right: 1rem; } .dashboard-main { order: 3; padding-top: 1rem; } .dashboard-right { order: 2; min-height: 3rem; padding: 1rem; } .today-panel, .item-detail, .todo-editor { position: static; } }
+@media (max-width: 900px) { .session-bar { position: static; justify-content: flex-end; padding: 0.5rem 1rem; } .dashboard-layout { grid-template-columns: 1fr; } .dashboard-left { position: relative; height: auto; min-height: 3rem; } .dashboard-left > div { height: auto; } .sidebar-scroll-content { padding: 1rem 3.5rem 1rem 1rem; } .sidebar-footer { padding: 0.75rem 3.5rem 0.75rem 1rem; } .dashboard-sidebar nav { grid-template-columns: 1fr 1fr; } .course-filters { margin-top: 1rem; } .course-filter { display: inline-grid; margin-right: 1rem; } .dashboard-main { order: 3; padding-top: 1rem; } .dashboard-right { order: 2; min-height: 3rem; padding: 1rem; } .today-panel, .item-detail, .todo-editor { position: static; } }
 @media (max-width: 480px) {
   .dashboard-main { padding-inline: 0.5rem; }
   .calendar-toolbar { grid-template-columns: minmax(0, 1fr) auto; gap: 0.75rem; padding: 0.8rem; }

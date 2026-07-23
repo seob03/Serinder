@@ -19,15 +19,30 @@ it('aligns detail checkbox labels inline beside their text', () => {
 
 it('reserves sidebar footer space and separates today cards', () => {
   document.body.innerHTML = `
-    <aside class="dashboard-sidebar">
+    <div class="dashboard-left"><aside class="dashboard-sidebar">
       <div class="sidebar-scroll-content"></div><footer class="sidebar-footer"></footer>
-    </aside>
+    </aside></div>
     <ul class="today-list"><li class="today-item"></li><li class="today-drop-slot"></li><li class="today-item"></li></ul>`;
 
+  expect(getComputedStyle(document.querySelector('.dashboard-left')!).position).toBe('sticky');
+  expect(getComputedStyle(document.querySelector('.dashboard-left')!).height).toBe('100vh');
   expect(getComputedStyle(document.querySelector('.dashboard-sidebar')!).display).toBe('flex');
   expect(getComputedStyle(document.querySelector('.sidebar-scroll-content')!).overflowY).toBe('auto');
   expect(getComputedStyle(document.querySelector('.sidebar-footer')!).flexShrink).toBe('0');
   expect(getComputedStyle(document.querySelector('.today-drop-slot')!).minHeight).not.toBe('0px');
+});
+
+it('keeps the temporary Todo title and actions on separate compact rows', () => {
+  document.body.innerHTML = `
+    <section class="todo-library">
+      <div class="sidebar-section-title">
+        <h2>임시 Todo 보관함</h2>
+        <div class="todo-library-actions"><button>+ Todo</button><button>+ 폴더</button></div>
+      </div>
+    </section>`;
+
+  expect(getComputedStyle(document.querySelector('.todo-library > .sidebar-section-title')!).display).toBe('grid');
+  expect(getComputedStyle(document.querySelector('.todo-library-actions')!).justifyContent).toBe('flex-end');
 });
 
 it('presents calendar integration as a polished tabbed workspace', () => {
