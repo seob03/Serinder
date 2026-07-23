@@ -50,9 +50,25 @@ it('gives weekly focus one full-width track and keeps the add control compact', 
       <div class="week-grid"><article class="week-todo-column"><button class="week-add-todo">＋</button></article></div>
     </main></div>`;
 
-  expect(getComputedStyle(document.querySelector('.weekly-focus')!).gridTemplateColumns).toBe('minmax(0, 1fr)');
+  expect(getComputedStyle(document.querySelector('.weekly-focus')!).gridTemplateColumns).toBe('var(--left-panel-width) minmax(0, 1fr)');
   expect(getComputedStyle(document.querySelector('.week-grid')!).gridTemplateColumns).toBe('repeat(7, minmax(10.5rem, 1fr))');
   expect(getComputedStyle(document.querySelector('.week-grid')!).overflowX).toBe('auto');
   expect(getComputedStyle(document.querySelector('.week-todo-column')!).display).toBe('flex');
   expect(parseFloat(getComputedStyle(document.querySelector('.week-add-todo')!).width)).toBeLessThanOrEqual(28.8);
+});
+
+it('collapses the sidebar to a zero-width rail and stacks date fields in narrow editors', () => {
+  document.body.innerHTML = `
+    <div class="dashboard-layout left-panel-closed">
+      <aside class="dashboard-left"><button class="panel-toggle panel-bookmark"></button></aside>
+      <main></main>
+    </div>
+    <aside class="dashboard-right"><section class="todo-editor">
+      <div class="todo-date-grid"><label><input type="date"></label><label><input type="date"></label></div>
+    </section></aside>`;
+
+  expect(getComputedStyle(document.querySelector('.dashboard-layout')!).getPropertyValue('--left-panel-width').trim()).toBe('0rem');
+  expect(getComputedStyle(document.querySelector('.panel-bookmark')!).position).toBe('fixed');
+  expect(getComputedStyle(document.querySelector('.dashboard-right .todo-date-grid')!).gridTemplateColumns).toBe('1fr');
+  expect(parseFloat(getComputedStyle(document.querySelector('.todo-date-grid input')!).minWidth)).toBe(0);
 });

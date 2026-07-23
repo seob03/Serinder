@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import type { CalendarItem } from '../api/calendar';
 import { CALENDAR_DRAG_TYPE } from '../todos/todoScheduling';
 
@@ -12,6 +13,7 @@ interface CalendarBoardProps {
   onSelectDate(date: string): void;
   onSelectItem(item: CalendarItem): void;
   onDropItem?(itemKey: string, date: string): void;
+  toolbarAction?: ReactNode;
 }
 
 export function CalendarBoard(props: CalendarBoardProps) {
@@ -25,7 +27,10 @@ export function CalendarBoard(props: CalendarBoardProps) {
         <button type="button" onClick={props.onToday}>오늘</button>
       </div>
       <h2>{month.getFullYear()}년 {month.getMonth() + 1}월</h2>
-      <button className="calendar-view-toggle" type="button" onClick={props.onExpandWeek}>주간 확대</button>
+      <div className="calendar-toolbar-actions">
+        <button className="calendar-view-toggle" type="button" onClick={props.onExpandWeek}>주간 확대</button>
+        {props.toolbarAction}
+      </div>
     </header>
     <div className="weekday-row" aria-hidden="true">
       {['일', '월', '화', '수', '목', '금', '토'].map((day) => <span key={day}>{day}</span>)}

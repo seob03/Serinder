@@ -17,8 +17,14 @@ import { Sidebar } from './Sidebar';
 import { TodayPanel } from './TodayPanel';
 import { WeekBoard } from './WeekBoard';
 import { WeeklyItemDialog } from './WeeklyItemDialog';
+import { ProfileMenu } from './ProfileMenu';
 
-export function DashboardPage() {
+interface DashboardPageProps {
+  userEmail?: string;
+  onLogout?(): Promise<void> | void;
+}
+
+export function DashboardPage({ userEmail, onLogout }: DashboardPageProps = {}) {
   const today = useMemo(() => new Date(), []);
   const todayKey = useMemo(() => seoulDateKey(today.toISOString()), [today]);
   const [month, setMonth] = useState(() => dateFromKey(`${todayKey.slice(0, 7)}-01`));
@@ -303,12 +309,11 @@ export function DashboardPage() {
     (calendarView === 'month' ? setLeftPanelOpen : setWeekLeftPanelOpen)(open);
   }
 
-  const layoutClass = calendarView === 'week'
-    ? 'dashboard-layout weekly-focus'
-    : `dashboard-layout ${leftPanelVisible ? 'left-panel-open' : 'left-panel-closed'} right-panel-open`;
+  const layoutClass = `dashboard-layout ${leftPanelVisible ? 'left-panel-open' : 'left-panel-closed'} ${
+    calendarView === 'week' ? 'weekly-focus' : 'right-panel-open'}`;
 
   return <><div className={layoutClass}>
-    {calendarView === 'month' && <div className="dashboard-left">
+    <div className="dashboard-left">
       <PanelToggle side="left" expanded={leftPanelVisible} controls="dashboard-sidebar"
         onToggle={() => setLeftPanelVisible(!leftPanelVisible)} />
       {leftPanelVisible && <div id="dashboard-sidebar"><Sidebar courses={courses} visibleCourseIds={visibleCourseIds} view={view} onView={setView}
@@ -318,7 +323,7 @@ export function DashboardPage() {
         onToggleCourse={(id) => setVisibleCourseIds((current) => {
           const next = new Set(current); next.has(id) ? next.delete(id) : next.add(id); return next;
         })} onColor={(id, color) => void colorCourse(id, color)} onOpenIntegration={() => setIntegrationOpen(true)} /></div>}
-    </div>}
+    </div>
     <main className="dashboard-main">
       {loading && <p role="status">일정을 불러오는 중…</p>}
       {calendarView === 'month' ? <CalendarBoard month={month} items={visibleItems} selectedDate={selectedDate}
@@ -329,6 +334,7 @@ export function DashboardPage() {
           setWeekStart(startOfWeekKey(selectedDate));
           setCalendarView('week');
         }}
+        toolbarAction={userEmail && onLogout ? <ProfileMenu email={userEmail} onLogout={onLogout} /> : null}
         onDropItem={(itemKey, date) => void moveDroppedTodo(itemKey, date)}
         onSelectDate={(date) => { setSelectedDate(date); setSelectedItem(null); setCreating(false); }}
         onSelectItem={selectItem} /> : <WeekBoard weekStart={weekStart} items={visibleItems} selectedDate={selectedDate}
@@ -386,7 +392,8 @@ interface PanelToggleProps {
 function PanelToggle({ side, expanded, controls, onToggle }: PanelToggleProps) {
   const sideLabel = '왼쪽';
   const icon = expanded ? '‹' : '›';
-  return <button className={`panel-toggle panel-toggle-${side}`} type="button"
+  return <button className={`panel-toggle panel-toggle-${side}${expanded ? '' : ' panel-bookmark'}`} type="button"
+    data-expanded={expanded}
     aria-label={`${sideLabel} 패널 ${expanded ? '닫기' : '열기'}`}
     aria-controls={controls} aria-expanded={expanded} onClick={onToggle}>
     <span aria-hidden="true">{icon}</span>

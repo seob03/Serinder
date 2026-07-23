@@ -70,20 +70,26 @@ it('collapses only the left panel and keeps the selected-day panel visible', asy
   expect(screen.getByRole('heading', { name: '7월 14일 일정' })).toBeInTheDocument();
 });
 
-it('hides both side panels in weekly focus and restores the saved monthly left state', async () => {
-  render(<DashboardPage />);
+it('keeps separate monthly and weekly sidebar states and hides profile actions in weekly focus', async () => {
+  render(<DashboardPage userEmail="student@sejong.ac.kr" onLogout={vi.fn()} />);
   await screen.findByRole('heading', { name: '세린더' });
+  expect(screen.getByRole('button', { name: '내정보 열기' })).toBeInTheDocument();
   fireEvent.click(screen.getByRole('button', { name: '왼쪽 패널 닫기' }));
   fireEvent.click(screen.getByRole('button', { name: '주간 확대' }));
 
   expect(screen.queryByRole('heading', { name: '세린더' })).not.toBeInTheDocument();
   expect(screen.queryByLabelText('선택 날짜 패널')).not.toBeInTheDocument();
-  expect(screen.queryByRole('button', { name: '왼쪽 패널 열기' })).not.toBeInTheDocument();
+  expect(screen.getByRole('button', { name: '왼쪽 패널 열기' })).toHaveClass('panel-bookmark');
+  expect(screen.queryByRole('button', { name: '내정보 열기' })).not.toBeInTheDocument();
   expect(screen.queryByRole('button', { name: /오른쪽 패널/ })).not.toBeInTheDocument();
+
+  fireEvent.click(screen.getByRole('button', { name: '왼쪽 패널 열기' }));
+  expect(screen.getByRole('heading', { name: '세린더' })).toBeInTheDocument();
 
   fireEvent.click(screen.getByRole('button', { name: '월간 보기' }));
   expect(screen.queryByRole('heading', { name: '세린더' })).not.toBeInTheDocument();
   expect(screen.getByRole('heading', { name: '7월 14일 일정' })).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: '내정보 열기' })).toBeInTheDocument();
 });
 
 it('uses the full weekly board for seven checkable day columns with compact add actions', async () => {
