@@ -30,8 +30,8 @@ ALTER TABLE personal_todos
     ADD COLUMN occurrence_number integer,
     ADD COLUMN detached boolean NOT NULL DEFAULT false,
     ADD CONSTRAINT personal_todos_recurring_schedule_fk
-        FOREIGN KEY (user_id, recurring_schedule_id)
-        REFERENCES recurring_schedules (user_id, id) ON DELETE SET NULL,
+        FOREIGN KEY (recurring_schedule_id)
+        REFERENCES recurring_schedules (id) ON DELETE SET NULL,
     ADD CONSTRAINT personal_todos_occurrence_number_check
         CHECK (occurrence_number IS NULL OR occurrence_number > 0);
 

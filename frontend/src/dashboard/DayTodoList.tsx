@@ -64,7 +64,7 @@ export function DayTodoList(props: DayTodoListProps) {
       {ordered.map((item, index) => {
         const itemKey = calendarItemKey(item);
         const nextKey = ordered[index + 1] ? calendarItemKey(ordered[index + 1]) : undefined;
-        const deadline = deadlineLabel(item.endsAt, seoulDateKey(new Date().toISOString()));
+        const deadline = deadlineLabel(item.endsAt, seoulDateKey(new Date().toISOString()), item.allDay);
         return <Fragment key={itemKey}>
           <DropSlot targetKey={itemKey} placement="before" label={`${item.title} 일정 앞에 놓기`}
             draggedKey={draggedKey} activeSlot={activeSlot} onActivate={setActiveSlot} onDrop={dropSlot} />

@@ -164,6 +164,7 @@ button:disabled { cursor: wait; opacity: 0.65; }
 .recurring-form > label { display: grid; gap: 0.35rem; margin-top: 0.9rem; font-weight: 750; }
 .recurring-form input, .recurring-form select, .recurring-form textarea { min-width: 0; width: 100%; padding: 0.65rem; color: var(--color-navy); background: white; border: 1px solid var(--color-border); border-radius: 0.45rem; }
 .recurring-form textarea { min-height: 4.5rem; resize: vertical; }
+.recurring-form > label.check-label { display: inline-flex; align-items: center; gap: 0.4rem; width: fit-content; }
 .recurring-date-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.6rem; }
 .recurring-date-grid label { display: grid; gap: 0.35rem; margin-top: 0.9rem; font-weight: 750; }
 .recurring-interval { display: grid; grid-template-columns: 6rem auto; align-items: center; gap: 0.5rem; }
@@ -184,6 +185,7 @@ button:disabled { cursor: wait; opacity: 0.65; }
 .calendar-toolbar { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; padding: 1.2rem; border-bottom: 1px solid var(--color-border); }
 .calendar-toolbar h2 { grid-column: 2; margin: 0; font-family: Georgia, serif; }
 .calendar-toolbar-actions { grid-column: 3; display: flex; align-items: center; justify-self: end; gap: 0.55rem; }
+.calendar-toolbar > .calendar-view-toggle { grid-column: 3; justify-self: end; }
 .month-controls { display: flex; gap: 0.4rem; }
 .weekday-row, .month-grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); }
 .weekday-row { color: var(--color-muted); text-align: center; font-size: 0.75rem; font-weight: 800; border-bottom: 1px solid var(--color-border); }
