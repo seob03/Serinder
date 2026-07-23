@@ -26,6 +26,7 @@ export interface CalendarItem {
   id: string;
   title: string;
   startsAt: string;
+  originalStartsAt?: string;
   endsAt: string | null;
   allDay: boolean;
   completed: boolean;
@@ -63,13 +64,12 @@ export interface TodoFolder {
 
 export interface RecurringScheduleInput {
   baseTitle: string;
-  firstDate: string;
-  intervalWeeks: number;
-  repeatUntil: string;
-  deadlineMode: 'FIXED_DATE' | 'RELATIVE';
+  registrationStartDate: string;
+  registrationEndDate: string;
+  weekday: 'SUNDAY' | 'MONDAY' | 'TUESDAY' | 'WEDNESDAY' | 'THURSDAY' | 'FRIDAY' | 'SATURDAY';
+  deadlineMode: 'SAME_DAY' | 'FIXED_DATE' | 'RELATIVE';
   fixedDeadline: string | null;
   relativeAmount: number | null;
-  relativeUnit: 'DAY' | 'WEEK' | null;
   color: string;
   important: boolean;
   note: string | null;

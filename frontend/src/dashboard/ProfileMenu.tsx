@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { UserIcon } from './Icons';
 
 interface ProfileMenuProps {
   email: string;
@@ -9,7 +10,6 @@ export function ProfileMenu({ email, onLogout }: ProfileMenuProps) {
   const [open, setOpen] = useState(false);
   const openerRef = useRef<HTMLButtonElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
-  const initial = email.trim().charAt(0).toUpperCase() || '?';
 
   function close(restoreFocus = true) {
     setOpen(false);
@@ -36,12 +36,12 @@ export function ProfileMenu({ email, onLogout }: ProfileMenuProps) {
   }, [open]);
 
   return <div className="profile-menu">
-    <button ref={openerRef} className="profile-avatar" type="button" aria-label="내정보 열기"
+    <button ref={openerRef} className="profile-row" type="button" aria-label="내정보 열기"
       aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen((value) => !value)}>
-      {initial}
+      <span className="profile-avatar"><UserIcon /></span>
+      <span className="profile-email" title={email}>{email}</span>
     </button>
     {open && <div ref={menuRef} className="profile-popover" role="menu" aria-label="내정보">
-      <span className="profile-email">{email}</span>
       <button role="menuitem" type="button" onClick={() => void onLogout()}>로그아웃</button>
     </div>}
   </div>;

@@ -118,6 +118,33 @@ it('accepts a todo drop on an empty selected date', () => {
   expect(onDropItem).toHaveBeenCalledWith('PERSONAL_TODO:todo-1');
 });
 
+it('offers right-click actions only for personal todos on month and day surfaces', () => {
+  const onContextMenu = vi.fn();
+  const personal = item('personal', '개인 할 일');
+  const imported: CalendarItem = {
+    ...item('imported', '가져온 일정'), type: 'IMPORTED_EVENT', courseId: 'course-1', courseName: '자료구조',
+  };
+  const common = {
+    items: [personal, imported], selectedDate: '2026-07-14', onPrevious: vi.fn(), onNext: vi.fn(),
+    onSelectDate: vi.fn(), onSelectItem: vi.fn(), onContextMenu,
+  };
+  const { unmount } = render(<CalendarBoard {...common} month={new Date(2026, 6, 1)}
+    onToday={vi.fn()} onExpandWeek={vi.fn()} />);
+  fireEvent.contextMenu(screen.getByRole('button', { name: '개인 할 일' }), { clientX: 10, clientY: 20 });
+  fireEvent.contextMenu(screen.getByRole('button', { name: '가져온 일정' }), { clientX: 30, clientY: 40 });
+  expect(onContextMenu).toHaveBeenCalledTimes(1);
+  expect(onContextMenu).toHaveBeenCalledWith(personal, 10, 20);
+  unmount();
+
+  onContextMenu.mockClear();
+  render(<TodayPanel date="2026-07-14" items={[personal, imported]} error="" onToggle={vi.fn()}
+    onSelect={vi.fn()} onCreate={vi.fn()} onContextMenu={onContextMenu} />);
+  fireEvent.contextMenu(screen.getByRole('listitem', { name: '개인 할 일 일정' }), { clientX: 50, clientY: 60 });
+  fireEvent.contextMenu(screen.getByRole('listitem', { name: '가져온 일정 일정' }), { clientX: 70, clientY: 80 });
+  expect(onContextMenu).toHaveBeenCalledTimes(1);
+  expect(onContextMenu).toHaveBeenCalledWith(personal, 50, 60);
+});
+
 it('shows timed ranges without arrow reorder controls', () => {
   const timed = { ...item('first', '시간 일정'), allDay: false,
     startsAt: '2026-07-14T00:00:00Z', endsAt: '2026-07-14T02:00:00Z' };

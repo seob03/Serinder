@@ -20,7 +20,8 @@ import { Sidebar } from './Sidebar';
 import { TodayPanel } from './TodayPanel';
 import { WeekBoard } from './WeekBoard';
 import { WeeklyItemDialog } from './WeeklyItemDialog';
-import { ProfileMenu } from './ProfileMenu';
+import { ItemContextMenu } from './ItemContextMenu';
+import { ChevronIcon } from './Icons';
 
 interface DashboardPageProps {
   userEmail?: string;
@@ -33,7 +34,6 @@ export function DashboardPage({ userEmail, onLogout }: DashboardPageProps = {}) 
   const [month, setMonth] = useState(() => dateFromKey(`${todayKey.slice(0, 7)}-01`));
   const [calendarView, setCalendarView] = useState<'month' | 'week'>('month');
   const [weekStart, setWeekStart] = useState(() => startOfWeekKey(todayKey));
-  const [weekTransitionDirection, setWeekTransitionDirection] = useState<'up' | 'down'>('down');
   const [selectedDate, setSelectedDate] = useState(todayKey);
   const [courses, setCourses] = useState<Course[]>([]);
   const [folders, setFolders] = useState<TodoFolder[]>([]);
@@ -48,6 +48,8 @@ export function DashboardPage({ userEmail, onLogout }: DashboardPageProps = {}) 
   const [weekLeftPanelOpen, setWeekLeftPanelOpen] = useState(false);
   const [selectedItem, setSelectedItem] = useState<CalendarItem | null>(null);
   const [creating, setCreating] = useState(false);
+  const [contextMenu, setContextMenu] = useState<{ item: CalendarItem; x: number; y: number } | null>(null);
+  const [deleteCandidate, setDeleteCandidate] = useState<CalendarItem | null>(null);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(true);
   const weeklyDialogWasOpen = useRef(false);
@@ -383,6 +385,38 @@ export function DashboardPage({ userEmail, onLogout }: DashboardPageProps = {}) 
   function showMonth() {
     setMonth(dateFromKey(`${weekStart.slice(0, 7)}-01`));
     setCalendarView('month');
+    clearTransientPanels();
+  }
+
+  function showContextMenu(item: CalendarItem, x: number, y: number) {
+    if (item.type === 'PERSONAL_TODO') setContextMenu({ item, x, y });
+  }
+
+  async function confirmContextDelete() {
+    if (!deleteCandidate) return;
+    const deleting = deleteCandidate;
+    const beforeItems = items;
+    const beforeLibrary = todoLibrary;
+    setItems((current) => current.filter((item) => !sameItem(item, deleting)));
+    setTodoLibrary((current) => current.filter((item) => !sameItem(item, deleting)));
+    setDeleteCandidate(null);
+    setContextMenu(null);
+    try {
+      await deleteTodo(deleting.id);
+      if (selectedItem && sameItem(selectedItem, deleting)) setSelectedItem(null);
+      reloadCalendarData();
+    } catch {
+      setItems(beforeItems);
+      setTodoLibrary(beforeLibrary);
+      setError('할 일을 삭제하지 못했습니다. 다시 시도해 주세요.');
+    }
+  }
+
+  function clearTransientPanels() {
+    setSelectedItem(null);
+    setCreating(false);
+    setContextMenu(null);
+    setDeleteCandidate(null);
   }
 
   function closeWeeklyDialog() {
@@ -407,7 +441,8 @@ export function DashboardPage({ userEmail, onLogout }: DashboardPageProps = {}) 
         onDeleteFolder={removeFolder} onMoveTodo={moveToLibrary}
         recurringSchedules={recurringSchedules} onCreateRecurring={addRecurring}
         onUpdateRecurring={changeRecurring} onDeleteRecurring={removeRecurring}
-        onSelectTodo={selectItem} onOpenIntegration={() => setIntegrationOpen(true)} /></div>}
+        onSelectTodo={selectItem} onOpenIntegration={() => setIntegrationOpen(true)}
+        userEmail={userEmail} onLogout={onLogout} onTodoContextMenu={showContextMenu} /></div>}
     </div>
     <main className="dashboard-main">
       {loading && <p role="status">일정을 불러오는 중…</p>}
@@ -418,22 +453,22 @@ export function DashboardPage({ userEmail, onLogout }: DashboardPageProps = {}) 
         onExpandWeek={() => {
           setWeekStart(startOfWeekKey(selectedDate));
           setCalendarView('week');
+          clearTransientPanels();
         }}
-        toolbarAction={userEmail && onLogout ? <ProfileMenu email={userEmail} onLogout={onLogout} /> : null}
+        onContextMenu={showContextMenu}
         onDropItem={(itemKey, date) => void moveDroppedTodo(itemKey, date)}
         onSelectDate={(date) => { setSelectedDate(date); setSelectedItem(null); setCreating(false); }}
         onSelectItem={selectItem} /> : <WeekBoard weekStart={weekStart} items={visibleItems} selectedDate={selectedDate}
-        transitionDirection={weekTransitionDirection}
-        onPrevious={() => { setWeekTransitionDirection('up'); setWeekStart((current) => addDaysToDateKey(current, -7)); }}
-        onNext={() => { setWeekTransitionDirection('down'); setWeekStart((current) => addDaysToDateKey(current, 7)); }}
+        onPrevious={() => setWeekStart((current) => addDaysToDateKey(current, -7))}
+        onNext={() => setWeekStart((current) => addDaysToDateKey(current, 7))}
         onThisWeek={() => {
-          setWeekTransitionDirection(weekStart > startOfWeekKey(todayKey) ? 'up' : 'down');
           setWeekStart(startOfWeekKey(todayKey)); setSelectedDate(todayKey);
         }}
         onShowMonth={showMonth}
         onToggle={(item) => void toggleCompletion(item)}
         onCreate={(date) => { setSelectedDate(date); setSelectedItem(null); setCreating(true); }}
         onDropItem={(itemKey, date) => void moveDroppedTodo(itemKey, date)}
+        onContextMenu={showContextMenu}
         onReorder={(draggedKey, targetKey, date, placement) => void reorderDay(draggedKey, targetKey, date, placement)}
         onSelectDate={(date) => { setSelectedDate(date); setSelectedItem(null); setCreating(false); }}
         onSelectItem={selectItem} />}
@@ -448,6 +483,7 @@ export function DashboardPage({ userEmail, onLogout }: DashboardPageProps = {}) 
         : <TodayPanel date={selectedDate} items={dayItems} error={error} onToggle={(item) => void toggleCompletion(item)}
           onDropItem={(itemKey) => void moveDroppedTodo(itemKey, selectedDate)}
           onReorder={(draggedKey, targetKey, placement) => void reorderDay(draggedKey, targetKey, selectedDate, placement)}
+          onContextMenu={showContextMenu}
           onSelect={selectItem} onCreate={() => { setCreating(true); setSelectedItem(null); }} />}</div>
     </div>}
   </div>
@@ -465,6 +501,18 @@ export function DashboardPage({ userEmail, onLogout }: DashboardPageProps = {}) 
     onClose={() => setIntegrationOpen(false)} onImported={reloadCalendarData}
     onSaveSubscription={saveSubscription} onRefreshSubscription={refreshSubscription}
     onDeleteSubscription={removeSubscription} />
+  {contextMenu && <ItemContextMenu {...contextMenu} onClose={() => setContextMenu(null)}
+    onRequestDelete={(item) => { setContextMenu(null); setDeleteCandidate(item); }} />}
+  {deleteCandidate && <div className="confirm-backdrop" role="presentation">
+    <section className="delete-confirm" role="dialog" aria-modal="true" aria-labelledby="delete-confirm-title">
+      <h2 id="delete-confirm-title">할 일을 삭제할까요?</h2>
+      <p><strong>{deleteCandidate.title}</strong> 항목은 삭제 후 복구할 수 없습니다.</p>
+      <div>
+        <button className="quiet-button" type="button" onClick={() => setDeleteCandidate(null)}>취소</button>
+        <button className="danger-button" type="button" onClick={() => void confirmContextDelete()}>할 일 삭제</button>
+      </div>
+    </section>
+  </div>}
   </>;
 }
 
@@ -477,12 +525,11 @@ interface PanelToggleProps {
 
 function PanelToggle({ side, expanded, controls, onToggle }: PanelToggleProps) {
   const sideLabel = '왼쪽';
-  const icon = expanded ? '‹' : '›';
   return <button className={`panel-toggle panel-toggle-${side}${expanded ? '' : ' panel-bookmark'}`} type="button"
     data-expanded={expanded}
     aria-label={`${sideLabel} 패널 ${expanded ? '닫기' : '열기'}`}
     aria-controls={controls} aria-expanded={expanded} onClick={onToggle}>
-    <span aria-hidden="true">{icon}</span>
+    <ChevronIcon direction={expanded ? 'left' : 'right'} />
   </button>;
 }
 

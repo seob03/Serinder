@@ -2,7 +2,7 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { expect, it, vi } from 'vitest';
 import { RecurringSchedules } from './RecurringSchedules';
 
-it('starts collapsed, remembers expansion, and submits an N-week relative deadline schedule', async () => {
+it('starts collapsed, remembers expansion, and submits a weekly weekday schedule', async () => {
   const onCreate = vi.fn().mockResolvedValue(undefined);
   render(<RecurringSchedules schedules={[]} onCreate={onCreate} onUpdate={vi.fn()} onDelete={vi.fn()} />);
 
@@ -12,30 +12,28 @@ it('starts collapsed, remembers expansion, and submits an N-week relative deadli
   fireEvent.click(screen.getByRole('button', { name: '새 반복 일정' }));
 
   fireEvent.change(screen.getByLabelText('반복 일정 이름'), { target: { value: 'K-MOOC 물리학' } });
-  fireEvent.change(screen.getByLabelText('첫 시작 날짜'), { target: { value: '2026-09-01' } });
-  fireEvent.change(screen.getByLabelText('반복 주기'), { target: { value: '2' } });
-  fireEvent.change(screen.getByLabelText('반복 종료 날짜'), { target: { value: '2026-12-01' } });
+  fireEvent.change(screen.getByLabelText('언제부터 등록할까요?'), { target: { value: '2026-09-01' } });
+  fireEvent.change(screen.getByLabelText('언제까지 등록할까요?'), { target: { value: '2026-12-01' } });
+  fireEvent.click(screen.getByRole('radio', { name: '수요일' }));
   fireEvent.change(screen.getByLabelText('상대 마감 값'), { target: { value: '3' } });
-  fireEvent.change(screen.getByLabelText('상대 마감 단위'), { target: { value: 'DAY' } });
   fireEvent.click(screen.getByRole('button', { name: '반복 일정 저장' }));
 
   await waitFor(() => expect(onCreate).toHaveBeenCalledWith(expect.objectContaining({
     baseTitle: 'K-MOOC 물리학',
-    firstDate: '2026-09-01',
-    intervalWeeks: 2,
-    repeatUntil: '2026-12-01',
+    registrationStartDate: '2026-09-01',
+    registrationEndDate: '2026-12-01',
+    weekday: 'WEDNESDAY',
     deadlineMode: 'RELATIVE',
     relativeAmount: 3,
-    relativeUnit: 'DAY',
     fixedDeadline: null,
   })));
 });
 
 it('edits and deletes a fixed-deadline schedule', async () => {
   const schedule = {
-    id: 'repeat-1', baseTitle: '경제학', firstDate: '2026-09-01', intervalWeeks: 1,
-    repeatUntil: '2026-10-01', deadlineMode: 'FIXED_DATE' as const,
-    fixedDeadline: '2026-10-10', relativeAmount: null, relativeUnit: null,
+    id: 'repeat-1', baseTitle: '경제학', registrationStartDate: '2026-09-01',
+    registrationEndDate: '2026-10-01', weekday: 'TUESDAY' as const, deadlineMode: 'FIXED_DATE' as const,
+    fixedDeadline: '2026-10-10', relativeAmount: null,
     color: '#2563EB', important: false, note: null, occurrences: [],
   };
   localStorage.setItem('serinder.recurring-schedules-expanded', 'true');

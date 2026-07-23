@@ -4,7 +4,8 @@ import type { CalendarItem } from '../api/calendar';
 import { ItemDetail } from './ItemDetail';
 
 const item: CalendarItem = {
-  type: 'IMPORTED_EVENT', id: 'event-1', title: '과제', startsAt: '2026-07-19T00:00:00Z', endsAt: null,
+  type: 'IMPORTED_EVENT', id: 'event-1', title: '과제', startsAt: '2026-07-20T00:00:00Z',
+  originalStartsAt: '2026-07-19T00:00:00Z', endsAt: '2026-07-26T15:00:00Z',
   allDay: true, completed: false, completedAt: null, note: null, color: '#2563EB', courseId: 'course-1',
   courseName: '자료구조', important: false, folderId: null, folderName: null, displayOrder: 0, displayOrderByDate: {},
 };
@@ -15,6 +16,13 @@ it('keeps the detail open and explains a failed note save', async () => {
   fireEvent.click(screen.getByRole('button', { name: '메모 저장' }));
   expect(await screen.findByRole('alert')).toHaveTextContent('메모를 저장하지 못했습니다');
   expect(screen.getByRole('heading', { name: '가져온 일정 상세' })).toBeInTheDocument();
+});
+
+it('shows the original start, deadline, and deadline status without a placement-date field', () => {
+  render(<ItemDetail item={item} onSaveNote={vi.fn()} onToggleImportant={vi.fn()} onClose={vi.fn()} />);
+  expect(screen.queryByLabelText('일정 날짜')).not.toBeInTheDocument();
+  expect(screen.getByText('07/19')).toBeInTheDocument();
+  expect(screen.getByText('07/26')).toBeInTheDocument();
 });
 
 it('explains a failed importance update without creating an unhandled rejection', async () => {

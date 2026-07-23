@@ -5,7 +5,6 @@ import { DayTodoList } from './DayTodoList';
 
 interface WeekBoardProps {
   weekStart: string;
-  transitionDirection?: 'up' | 'down';
   items: CalendarItem[];
   selectedDate: string;
   onPrevious(): void;
@@ -18,6 +17,7 @@ interface WeekBoardProps {
   onCreate(date: string): void;
   onDropItem?(itemKey: string, date: string): void;
   onReorder?(draggedKey: string, targetKey: string, date: string, placement: DropPlacement): void;
+  onContextMenu?(item: CalendarItem, x: number, y: number): void;
 }
 
 const weekdays = ['일', '월', '화', '수', '목', '금', '토'];
@@ -26,7 +26,7 @@ export function WeekBoard(props: WeekBoardProps) {
   const days = Array.from({ length: 7 }, (_, index) => addDaysToDateKey(props.weekStart, index));
   const weekEnd = days[6];
 
-  return <section className={`calendar-board week-board week-board-${props.transitionDirection ?? 'down'}`} aria-label="주간 달력">
+  return <section className="calendar-board week-board" aria-label="주간 달력">
     <header className="calendar-toolbar">
       <div className="month-controls">
         <button type="button" aria-label="이전 주" onClick={props.onPrevious}>‹</button>
@@ -44,7 +44,8 @@ export function WeekBoard(props: WeekBoardProps) {
         return <article key={key} role="region" aria-label={`${year}년 ${month}월 ${day}일 할 일`}
           className={`week-day week-todo-column${key === props.selectedDate ? ' selected-day' : ''}`}>
           <header className="week-day-header">
-            <div><span>{weekdays[index]}</span>
+            <span className="week-day-name">{weekdays[index]}</span>
+            <div>
               <button className="day-number" type="button"
                 aria-label={`${year}년 ${month}월 ${day}일 선택`}
                 onClick={() => props.onSelectDate(key)}>{day}</button></div>
@@ -54,6 +55,7 @@ export function WeekBoard(props: WeekBoardProps) {
           <p className="week-progress-label">{completed} / {dayItems.length} 완료</p>
           <progress max={Math.max(dayItems.length, 1)} value={completed}>{completed} / {dayItems.length}</progress>
           <DayTodoList date={key} items={dayItems} onToggle={props.onToggle}
+            onContextMenu={props.onContextMenu}
             onSelect={(item) => props.onSelectItem(item, key)}
             onDropItem={(itemKey) => props.onDropItem?.(itemKey, key)}
             onReorder={(draggedKey, targetKey, placement) => props.onReorder?.(draggedKey, targetKey, key, placement)} />

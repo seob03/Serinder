@@ -14,6 +14,7 @@ export interface DayTodoListProps {
   onSelect(item: CalendarItem): void;
   onDropItem?(itemKey: string): void;
   onReorder?(draggedKey: string, targetKey: string, placement: DropPlacement): void;
+  onContextMenu?(item: CalendarItem, x: number, y: number): void;
   className?: string;
 }
 
@@ -42,11 +43,12 @@ export function DayTodoList(props: DayTodoListProps) {
   }
 
   function activateCardSlot(event: DragEvent<HTMLElement>, targetKey: string, nextKey?: string) {
-    if (!draggedKey) return;
+    const source = draggedKey || event.dataTransfer.getData(CALENDAR_DRAG_TYPE);
+    if (!source) return;
     event.preventDefault();
     event.stopPropagation();
     event.dataTransfer.dropEffect = 'move';
-    if (draggedKey === targetKey) return;
+    if (source === targetKey) return;
     const placement = cardDropPlacement(event);
     activeCardPlacement.current = placement;
     setActiveSlot(placement === 'after' && nextKey ? `before:${nextKey}` : `${placement}:${targetKey}`);
@@ -57,10 +59,11 @@ export function DayTodoList(props: DayTodoListProps) {
     onDragOver={(event) => event.preventDefault()}
     onDrop={(event) => {
       event.preventDefault();
-      props.onDropItem?.(event.dataTransfer.getData(CALENDAR_DRAG_TYPE));
+      const source = event.dataTransfer.getData(CALENDAR_DRAG_TYPE) || draggedKey;
+      if (source) props.onDropItem?.(source);
       finishDrag();
     }}>
-    {ordered.length === 0 ? <p className="empty-day">이 날짜에는 일정이 없습니다.</p> : <ul className="today-list">
+    {ordered.length === 0 ? <p className="empty-day">일정이 없습니다.</p> : <ul className="today-list">
       {ordered.map((item, index) => {
         const itemKey = calendarItemKey(item);
         const nextKey = ordered[index + 1] ? calendarItemKey(ordered[index + 1]) : undefined;
@@ -69,8 +72,12 @@ export function DayTodoList(props: DayTodoListProps) {
           <DropSlot targetKey={itemKey} placement="before" label={`${item.title} 일정 앞에 놓기`}
             draggedKey={draggedKey} activeSlot={activeSlot} onActivate={setActiveSlot} onDrop={dropSlot} />
           <li className="today-item" draggable aria-label={`${item.title} 일정`}
-            data-dragging={draggedKey === itemKey}
             style={{ '--item-color': item.color } as React.CSSProperties}
+            onContextMenu={(event) => {
+              if (item.type !== 'PERSONAL_TODO') return;
+              event.preventDefault();
+              props.onContextMenu?.(item, event.clientX, event.clientY);
+            }}
             onDragStart={(event) => {
               event.dataTransfer.effectAllowed = 'move';
               event.dataTransfer.setData(CALENDAR_DRAG_TYPE, itemKey);
@@ -79,7 +86,16 @@ export function DayTodoList(props: DayTodoListProps) {
             onDragEnd={finishDrag}
             onDragOver={(event) => activateCardSlot(event, itemKey, nextKey)}
             onDrop={(event) => {
-              if (draggedKey) dropSlot(event, itemKey, activeCardPlacement.current);
+              const source = event.dataTransfer.getData(CALENDAR_DRAG_TYPE) || draggedKey;
+              if (!source) return;
+              const sourceIsInDay = ordered.some((candidate) => calendarItemKey(candidate) === source);
+              if (sourceIsInDay) dropSlot(event, itemKey, activeCardPlacement.current);
+              else {
+                event.preventDefault();
+                event.stopPropagation();
+                props.onDropItem?.(source);
+                finishDrag();
+              }
             }}>
             <input type="checkbox" checked={item.completed} aria-label={`${item.title} 완료`}
               onChange={() => props.onToggle(item)} />
@@ -87,7 +103,8 @@ export function DayTodoList(props: DayTodoListProps) {
               onClick={() => props.onSelect(item)}>
               <span>{item.important && <span aria-label="중요">★ </span>}{item.title} · {item.type === 'PERSONAL_TODO' ? '할 일' : item.courseName}</span>
               <small>{formatItemTimeRange(item)}</small>
-              {deadline && <small className="deadline-status">{deadline}</small>}
+              {deadline && <small className="deadline-status">{deadline}
+                {deadline.startsWith('마감까지') && <span> (오늘 기준)</span>}</small>}
             </button>
             <span className="drag-grip" aria-hidden="true">⠿</span>
           </li>

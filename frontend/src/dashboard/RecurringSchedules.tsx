@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from 'react';
 import type { RecurringSchedule, RecurringScheduleInput } from '../api/calendar';
 import { TODO_COLORS } from '../todos/TodoEditor';
+import { ChevronIcon, CloseIcon, TrashIcon } from './Icons';
 
 interface RecurringSchedulesProps {
   schedules: RecurringSchedule[];
@@ -10,6 +11,15 @@ interface RecurringSchedulesProps {
 }
 
 const EXPANDED_KEY = 'serinder.recurring-schedules-expanded';
+const WEEKDAYS: Array<{ value: RecurringScheduleInput['weekday']; label: string; aria: string }> = [
+  { value: 'SUNDAY', label: '일', aria: '일요일' },
+  { value: 'MONDAY', label: '월', aria: '월요일' },
+  { value: 'TUESDAY', label: '화', aria: '화요일' },
+  { value: 'WEDNESDAY', label: '수', aria: '수요일' },
+  { value: 'THURSDAY', label: '목', aria: '목요일' },
+  { value: 'FRIDAY', label: '금', aria: '금요일' },
+  { value: 'SATURDAY', label: '토', aria: '토요일' },
+];
 
 export function RecurringSchedules({ schedules, onCreate, onUpdate, onDelete }: RecurringSchedulesProps) {
   const [expanded, setExpanded] = useState(() => localStorage.getItem(EXPANDED_KEY) === 'true');
@@ -26,7 +36,7 @@ export function RecurringSchedules({ schedules, onCreate, onUpdate, onDelete }: 
     <div className="sidebar-section-title">
       <button className="recurring-section-toggle" type="button" onClick={toggle}
         aria-expanded={expanded} aria-label={`반복 일정 ${expanded ? '접기' : '펼치기'}`}>
-        <span aria-hidden="true">{expanded ? '▾' : '▸'}</span>
+        <ChevronIcon direction={expanded ? 'down' : 'right'} />
         <h2 id="recurring-schedules-title">반복 일정</h2>
         {schedules.length > 0 && <span className="recurring-count">{schedules.length}</span>}
       </button>
@@ -38,13 +48,13 @@ export function RecurringSchedules({ schedules, onCreate, onUpdate, onDelete }: 
         {schedules.map((schedule) => <li key={schedule.id}>
           <span className="recurring-color" style={{ '--item-color': schedule.color } as React.CSSProperties} />
           <button type="button" aria-label={`${schedule.baseTitle} 반복 일정 편집`} onClick={() => setEditing(schedule)}>
-            <strong>{schedule.baseTitle}</strong>
-            <small>{schedule.intervalWeeks}주마다 · {schedule.firstDate}부터</small>
+            <strong title={schedule.baseTitle}>{schedule.baseTitle}</strong>
+            <small>매주 {WEEKDAYS.find((day) => day.value === schedule.weekday)?.label}요일 · {schedule.registrationStartDate}부터</small>
           </button>
-          <button type="button" aria-label={`${schedule.baseTitle} 반복 일정 삭제`}
-            onClick={() => setConfirmDelete(schedule.id)}>×</button>
+          <button type="button" aria-label={`${schedule.baseTitle} 반복 일정 삭제`} title="반복 일정 삭제"
+            onClick={() => setConfirmDelete(schedule.id)}><TrashIcon /></button>
           {confirmDelete === schedule.id && <div className="recurring-delete-confirm">
-            <span>이후의 미수정 회차도 삭제할까요?</span>
+          <span>이 반복 일정의 모든 회차를 삭제할까요?</span>
             <button type="button" aria-label="삭제 확인" onClick={async () => {
               await onDelete(schedule.id); setConfirmDelete(null);
             }}>삭제</button>
@@ -72,15 +82,16 @@ function RecurringScheduleForm({
 }) {
   const today = new Date().toLocaleDateString('sv-SE', { timeZone: 'Asia/Seoul' });
   const [baseTitle, setBaseTitle] = useState(schedule?.baseTitle ?? '');
-  const [firstDate, setFirstDate] = useState(schedule?.firstDate ?? today);
-  const [intervalWeeks, setIntervalWeeks] = useState(schedule?.intervalWeeks ?? 1);
-  const [repeatUntil, setRepeatUntil] = useState(schedule?.repeatUntil ?? today);
+  const [registrationStartDate, setRegistrationStartDate] = useState(schedule?.registrationStartDate ?? today);
+  const [registrationEndDate, setRegistrationEndDate] = useState(schedule?.registrationEndDate ?? today);
+  const [weekday, setWeekday] = useState<RecurringScheduleInput['weekday']>(
+    schedule?.weekday ?? WEEKDAYS[new Date(`${today}T00:00:00+09:00`).getDay()].value,
+  );
   const [deadlineMode, setDeadlineMode] = useState<RecurringScheduleInput['deadlineMode']>(
     schedule?.deadlineMode ?? 'RELATIVE',
   );
   const [fixedDeadline, setFixedDeadline] = useState(schedule?.fixedDeadline ?? today);
   const [relativeAmount, setRelativeAmount] = useState(schedule?.relativeAmount ?? 1);
-  const [relativeUnit, setRelativeUnit] = useState<'DAY' | 'WEEK'>(schedule?.relativeUnit ?? 'WEEK');
   const [color, setColor] = useState(schedule?.color ?? TODO_COLORS[0].value);
   const [important, setImportant] = useState(schedule?.important ?? false);
   const [note, setNote] = useState(schedule?.note ?? '');
@@ -90,21 +101,20 @@ function RecurringScheduleForm({
   async function submit(event: FormEvent) {
     event.preventDefault();
     setError('');
-    if (repeatUntil < firstDate) {
-      setError('반복 종료 날짜는 첫 시작 날짜보다 빠를 수 없습니다.');
+    if (registrationEndDate < registrationStartDate) {
+      setError('등록 종료 날짜는 시작 날짜보다 빠를 수 없습니다.');
       return;
     }
-    if (deadlineMode === 'FIXED_DATE' && fixedDeadline < repeatUntil) {
+    if (deadlineMode === 'FIXED_DATE' && fixedDeadline < registrationEndDate) {
       setError('고정 마감은 마지막 회차 시작일보다 빠를 수 없습니다.');
       return;
     }
     setPending(true);
     try {
       await onSubmit({
-        baseTitle, firstDate, intervalWeeks, repeatUntil, deadlineMode,
+        baseTitle, registrationStartDate, registrationEndDate, weekday, deadlineMode,
         fixedDeadline: deadlineMode === 'FIXED_DATE' ? fixedDeadline : null,
         relativeAmount: deadlineMode === 'RELATIVE' ? relativeAmount : null,
-        relativeUnit: deadlineMode === 'RELATIVE' ? relativeUnit : null,
         color, important, note: note || null,
       });
     } catch {
@@ -117,23 +127,29 @@ function RecurringScheduleForm({
   return <div className="recurring-form-backdrop" role="presentation">
     <form className="recurring-form" aria-label="반복 일정 편집" onSubmit={(event) => void submit(event)}>
       <header><div><small>RECURRING PLAN</small><h3>{schedule ? '반복 일정 편집' : '새 반복 일정'}</h3></div>
-        <button type="button" aria-label="반복 일정 닫기" onClick={onCancel}>×</button></header>
+        <button className="icon-button" type="button" aria-label="반복 일정 닫기"
+          onClick={onCancel}><CloseIcon /></button></header>
       <label>일정 이름<input aria-label="반복 일정 이름" required maxLength={200}
         value={baseTitle} onChange={(event) => setBaseTitle(event.target.value)} /></label>
       <div className="recurring-date-grid">
-        <label>첫 시작 날짜<input aria-label="첫 시작 날짜" type="date" required value={firstDate}
+        <label>언제부터 등록할까요?<input aria-label="언제부터 등록할까요?" type="date" required value={registrationStartDate}
           onChange={(event) => {
-            setFirstDate(event.target.value);
-            if (repeatUntil < event.target.value) setRepeatUntil(event.target.value);
+            setRegistrationStartDate(event.target.value);
+            if (registrationEndDate < event.target.value) setRegistrationEndDate(event.target.value);
           }} /></label>
-        <label>반복 종료 날짜<input aria-label="반복 종료 날짜" type="date" required min={firstDate}
-          value={repeatUntil} onChange={(event) => setRepeatUntil(event.target.value)} /></label>
+        <label>언제까지 등록할까요?<input aria-label="언제까지 등록할까요?" type="date" required min={registrationStartDate}
+          value={registrationEndDate} onChange={(event) => setRegistrationEndDate(event.target.value)} /></label>
       </div>
-      <label>반복 주기<div className="recurring-interval">
-        <input aria-label="반복 주기" type="number" min="1" max="52" required value={intervalWeeks}
-          onChange={(event) => setIntervalWeeks(Number(event.target.value))} /><span>주마다</span>
-      </div></label>
+      <fieldset className="recurring-weekdays"><legend>반복할 요일 <small>매주 1회</small></legend>
+        {WEEKDAYS.map((day) => <label key={day.value}>
+          <input type="radio" name="recurring-weekday" aria-label={day.aria}
+            checked={weekday === day.value} onChange={() => setWeekday(day.value)} />
+          <span>{day.label}</span>
+        </label>)}
+      </fieldset>
       <fieldset className="recurring-deadline-mode"><legend>마감 방식</legend>
+        <label><input type="radio" name="deadline-mode" checked={deadlineMode === 'SAME_DAY'}
+          onChange={() => setDeadlineMode('SAME_DAY')} />당일</label>
         <label><input type="radio" name="deadline-mode" checked={deadlineMode === 'RELATIVE'}
           onChange={() => setDeadlineMode('RELATIVE')} />회차마다</label>
         <label><input type="radio" name="deadline-mode" checked={deadlineMode === 'FIXED_DATE'}
@@ -141,14 +157,12 @@ function RecurringScheduleForm({
       </fieldset>
       {deadlineMode === 'RELATIVE' ? <div className="recurring-relative">
         <span>각 시작일로부터</span>
-        <input aria-label="상대 마감 값" type="number" min="1" required value={relativeAmount}
+        <input aria-label="상대 마감 값" type="number" min="1" max="30" required value={relativeAmount}
           onChange={(event) => setRelativeAmount(Number(event.target.value))} />
-        <select aria-label="상대 마감 단위" value={relativeUnit}
-          onChange={(event) => setRelativeUnit(event.target.value as 'DAY' | 'WEEK')}>
-          <option value="DAY">일 뒤</option><option value="WEEK">주 뒤</option>
-        </select>
-      </div> : <label>고정 마감 날짜<input aria-label="고정 마감 날짜" type="date" required min={repeatUntil}
-        value={fixedDeadline} onChange={(event) => setFixedDeadline(event.target.value)} /></label>}
+        <span>일 뒤</span>
+      </div> : deadlineMode === 'FIXED_DATE' ? <label>고정 마감 날짜<input aria-label="고정 마감 날짜"
+        type="date" required min={registrationEndDate} value={fixedDeadline}
+        onChange={(event) => setFixedDeadline(event.target.value)} /></label> : null}
       <fieldset className="todo-palette recurring-palette"><legend>색상</legend>
         {TODO_COLORS.map((option) => <label key={option.value} title={option.label}>
           <input type="radio" name="recurring-color" aria-label={`반복 일정 ${option.label}`}
@@ -162,7 +176,7 @@ function RecurringScheduleForm({
         onChange={(event) => setNote(event.target.value)} /></label>
       {error && <p className="form-error" role="alert">{error}</p>}
       <div className="recurring-form-actions">
-        <button type="button" onClick={onCancel}>취소</button>
+        <button className="quiet-button" type="button" onClick={onCancel}>취소</button>
         <button className="primary-button" type="submit" aria-label="반복 일정 저장" disabled={pending}>
           {pending ? '저장 중…' : '저장'}
         </button>

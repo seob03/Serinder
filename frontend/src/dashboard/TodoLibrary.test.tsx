@@ -26,7 +26,7 @@ it('shows root todos beside folders without an unclassified section', () => {
 
   expect(screen.queryByText('미분류')).not.toBeInTheDocument();
   expect(screen.getByText('루트 Todo')).toBeInTheDocument();
-  expect(screen.getByText('📁 물리학')).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: '물리학 폴더 접기' })).toHaveAttribute('title', '물리학');
   expect(screen.getByRole('listitem', { name: '루트 Todo' })).toHaveAttribute('draggable', 'true');
   expect(screen.queryByRole('button', { name: '루트 Todo 일정 이동' })).not.toBeInTheDocument();
 });
@@ -71,4 +71,15 @@ it('moves whole cards between the root and a folder', () => {
   dataTransfer.getData.mockReturnValue('PERSONAL_TODO:wave');
   fireEvent.drop(screen.getByLabelText('최상위 보관함에 놓기'), { dataTransfer });
   expect(onMove).toHaveBeenCalledWith('PERSONAL_TODO:wave', null, 1);
+});
+
+it('opens a context menu request from a whole library card', () => {
+  const onContextMenu = vi.fn();
+  const root = todo('root', '루트 Todo', null);
+  render(<TodoLibrary folders={[]} items={[root]} onCreateTodo={vi.fn()}
+    onCreateFolder={vi.fn()} onUpdateFolder={vi.fn()} onDeleteFolder={vi.fn()}
+    onSelectItem={vi.fn()} onMove={vi.fn()} onContextMenu={onContextMenu} />);
+
+  fireEvent.contextMenu(screen.getByRole('listitem', { name: '루트 Todo' }), { clientX: 15, clientY: 25 });
+  expect(onContextMenu).toHaveBeenCalledWith(root, 15, 25);
 });

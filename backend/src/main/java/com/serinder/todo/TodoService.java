@@ -2,6 +2,8 @@ package com.serinder.todo;
 
 import com.serinder.calendar.CalendarItemResponse;
 import com.serinder.calendar.CalendarItemService;
+import com.serinder.calendar.CalendarItemOrderOverride;
+import com.serinder.calendar.CalendarItemPlacementRepository;
 import com.serinder.common.ResourceNotFoundException;
 import com.serinder.recurrence.RecurringScheduleService;
 import java.time.Instant;
@@ -20,14 +22,17 @@ public class TodoService {
     private final TodoRepository todos;
     private final TodoFolderRepository folders;
     private final RecurringScheduleService recurringSchedules;
+    private final CalendarItemPlacementRepository placements;
 
     TodoService(
             TodoRepository todos,
             TodoFolderRepository folders,
-            RecurringScheduleService recurringSchedules) {
+            RecurringScheduleService recurringSchedules,
+            CalendarItemPlacementRepository placements) {
         this.todos = todos;
         this.folders = folders;
         this.recurringSchedules = recurringSchedules;
+        this.placements = placements;
     }
 
     @Transactional
@@ -95,6 +100,8 @@ public class TodoService {
             recurringSchedules.excludeOccurrence(
                     userId, todo.getRecurringScheduleId(), todo.getOccurrenceNumber());
         }
+        placements.deleteByUserIdAndItemTypeAndItemId(
+                userId, CalendarItemOrderOverride.ItemType.PERSONAL_TODO, todoId);
         todos.deleteByIdAndUserId(todoId, userId);
     }
 

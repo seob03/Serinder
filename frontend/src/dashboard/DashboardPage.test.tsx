@@ -69,7 +69,7 @@ it('collapses only the left panel and keeps the selected-day panel visible', asy
   expect(screen.getByRole('heading', { name: '7월 14일 일정' })).toBeInTheDocument();
 });
 
-it('keeps separate monthly and weekly sidebar states and hides profile actions in weekly focus', async () => {
+it('keeps separate monthly and weekly sidebar states and shows profile only with the sidebar', async () => {
   render(<DashboardPage userEmail="student@sejong.ac.kr" onLogout={vi.fn()} />);
   await screen.findByRole('heading', { name: '세린더' });
   expect(screen.getByRole('button', { name: '내정보 열기' })).toBeInTheDocument();
@@ -84,11 +84,12 @@ it('keeps separate monthly and weekly sidebar states and hides profile actions i
 
   fireEvent.click(screen.getByRole('button', { name: '왼쪽 패널 열기' }));
   expect(screen.getByRole('heading', { name: '세린더' })).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: '내정보 열기' })).toBeInTheDocument();
 
   fireEvent.click(screen.getByRole('button', { name: '월간 보기' }));
   expect(screen.queryByRole('heading', { name: '세린더' })).not.toBeInTheDocument();
   expect(screen.getByRole('heading', { name: '7월 14일 일정' })).toBeInTheDocument();
-  expect(screen.getByRole('button', { name: '내정보 열기' })).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: '내정보 열기' })).not.toBeInTheDocument();
 });
 
 it('uses the full weekly board for seven checkable day columns with compact add actions', async () => {
@@ -290,7 +291,8 @@ it('keeps imported source fields read-only and saves a note', async () => {
   fireEvent.click(await screen.findByText('3주차 퀴즈 제출'));
 
   expect(screen.getByLabelText('일정 제목')).toBeDisabled();
-  expect(screen.getByLabelText('일정 날짜')).toBeDisabled();
+  expect(screen.queryByLabelText('일정 날짜')).not.toBeInTheDocument();
+  expect(screen.getByText('시작')).toBeInTheDocument();
   const important = screen.getByLabelText('중요 일정');
   expect(important.closest('label')).toHaveClass('check-label');
   expect(important.closest('label')).toHaveTextContent(/^중요 일정$/);
@@ -470,7 +472,7 @@ it('shows an empty date and preserves a todo draft after session expiry', async 
   render(<DashboardPage />);
   await screen.findByText('3주차 퀴즈 제출');
   fireEvent.click(screen.getByRole('button', { name: '2026년 7월 16일 선택' }));
-  expect(screen.getByText('이 날짜에는 일정이 없습니다.')).toBeInTheDocument();
+  expect(screen.getByText('일정이 없습니다.')).toBeInTheDocument();
   fireEvent.click(screen.getByRole('button', { name: '새 할 일' }));
   fireEvent.change(screen.getByLabelText('할 일 제목'), { target: { value: '로그인 뒤 이어쓰기' } });
   fireEvent.change(screen.getByLabelText('메모'), { target: { value: '임시 메모' } });

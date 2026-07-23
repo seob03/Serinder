@@ -11,6 +11,7 @@ interface TodayPanelProps {
   onCreate(): void;
   onDropItem?(itemKey: string): void;
   onReorder?(draggedKey: string, targetKey: string, placement: DropPlacement): void;
+  onContextMenu?(item: CalendarItem, x: number, y: number): void;
 }
 
 export function TodayPanel(props: TodayPanelProps) {
@@ -24,6 +25,6 @@ export function TodayPanel(props: TodayPanelProps) {
     <progress max={Math.max(props.items.length, 1)} value={completed}>{completed} / {props.items.length}</progress>
     {props.error && <p className="form-error" role="alert">{props.error}</p>}
     <DayTodoList date={props.date} items={props.items} onToggle={props.onToggle} onSelect={props.onSelect}
-      onDropItem={props.onDropItem} onReorder={props.onReorder} />
+      onDropItem={props.onDropItem} onReorder={props.onReorder} onContextMenu={props.onContextMenu} />
   </aside>;
 }

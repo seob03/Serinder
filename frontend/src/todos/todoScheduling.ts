@@ -51,11 +51,12 @@ export function reorderForDate(
 }
 
 export function formatItemTimeRange(item: CalendarItem) {
+  const originalStart = item.originalStartsAt ?? item.startsAt;
   if (item.allDay) return '하루 종일';
-  const start = seoulClock(item.startsAt).slice(0, 5);
+  const start = seoulClock(originalStart).slice(0, 5);
   if (!item.endsAt) return start;
   const end = seoulClock(item.endsAt).slice(0, 5);
-  const startDate = seoulDateKey(item.startsAt);
+  const startDate = seoulDateKey(originalStart);
   const endDate = seoulDateKey(item.endsAt);
   if (startDate === endDate) return `${start}–${end}`;
   return `${startDate.slice(5).replace('-', '/')} ${start}–${endDate.slice(5).replace('-', '/')} ${end}`;

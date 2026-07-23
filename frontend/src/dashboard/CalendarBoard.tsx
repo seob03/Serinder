@@ -1,4 +1,3 @@
-import type { ReactNode } from 'react';
 import type { CalendarItem } from '../api/calendar';
 import { CALENDAR_DRAG_TYPE } from '../todos/todoScheduling';
 
@@ -13,7 +12,7 @@ interface CalendarBoardProps {
   onSelectDate(date: string): void;
   onSelectItem(item: CalendarItem): void;
   onDropItem?(itemKey: string, date: string): void;
-  toolbarAction?: ReactNode;
+  onContextMenu?(item: CalendarItem, x: number, y: number): void;
 }
 
 export function CalendarBoard(props: CalendarBoardProps) {
@@ -27,10 +26,7 @@ export function CalendarBoard(props: CalendarBoardProps) {
         <button type="button" onClick={props.onToday}>오늘</button>
       </div>
       <h2>{month.getFullYear()}년 {month.getMonth() + 1}월</h2>
-      <div className="calendar-toolbar-actions">
-        <button className="calendar-view-toggle" type="button" onClick={props.onExpandWeek}>주간 확대</button>
-        {props.toolbarAction}
-      </div>
+      <button className="calendar-view-toggle" type="button" onClick={props.onExpandWeek}>주간 확대</button>
     </header>
     <div className="weekday-row" aria-hidden="true">
       {['일', '월', '화', '수', '목', '금', '토'].map((day) => <span key={day}>{day}</span>)}
@@ -51,6 +47,11 @@ export function CalendarBoard(props: CalendarBoardProps) {
             {chips.slice(0, 3).map((chip) => <button key={chip.key} type="button"
               aria-label={chip.ariaLabel}
               className={`calendar-chip${chip.completed ? ' completed' : ''}`} style={{ '--item-color': chip.color } as React.CSSProperties}
+              onContextMenu={(event) => {
+                if (chip.item?.type !== 'PERSONAL_TODO') return;
+                event.preventDefault();
+                props.onContextMenu?.(chip.item, event.clientX, event.clientY);
+              }}
               onClick={() => chip.item ? props.onSelectItem(chip.item) : props.onSelectDate(key)}>
               {chip.item?.important && <span aria-label="중요">★ </span>}{chip.title}</button>)}
             {chips.length > 3 && <span className="overflow-count">외 {chips.length - 3}개</span>}

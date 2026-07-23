@@ -177,6 +177,11 @@ class RecurringScheduleIntegrationTest {
         String scheduleId = created.get("id").asText();
         String deletedId = created.get("occurrences").get(1).get("id").asText();
 
+        mvc.perform(patch("/api/calendar-items/PERSONAL_TODO/" + deletedId + "/placement")
+                        .with(user("repeat@example.com")).with(csrf())
+                        .contentType(APPLICATION_JSON)
+                        .content("{\"scheduledDate\":\"2099-07-23\",\"displayOrder\":0}"))
+                .andExpect(status().isOk());
         mvc.perform(delete("/api/todos/" + deletedId)
                         .with(user("repeat@example.com")).with(csrf()))
                 .andExpect(status().isNoContent());

@@ -1,6 +1,8 @@
 import type { CalendarItem, RecurringSchedule, RecurringScheduleInput, TodoFolder } from '../api/calendar';
 import { RecurringSchedules } from './RecurringSchedules';
 import { TodoLibrary } from './TodoLibrary';
+import { LinkIcon } from './Icons';
+import { ProfileMenu } from './ProfileMenu';
 
 interface SidebarProps {
   view: 'all' | 'remaining';
@@ -18,6 +20,9 @@ interface SidebarProps {
   onUpdateRecurring?(id: string, input: RecurringScheduleInput): Promise<void> | void;
   onDeleteRecurring?(id: string): Promise<void> | void;
   onOpenIntegration?(): void;
+  userEmail?: string;
+  onLogout?(): Promise<void> | void;
+  onTodoContextMenu?(item: CalendarItem, x: number, y: number): void;
 }
 
 export function Sidebar(props: SidebarProps) {
@@ -38,6 +43,7 @@ export function Sidebar(props: SidebarProps) {
       onUpdateFolder={(id, patch) => props.onUpdateFolder?.(id, patch)}
       onDeleteFolder={(id) => props.onDeleteFolder?.(id)}
       onSelectItem={(item) => props.onSelectTodo?.(item)}
+      onContextMenu={props.onTodoContextMenu}
       onMove={(itemKey, folderId, displayOrder) => props.onMoveTodo?.(itemKey, folderId, displayOrder)} />
     <RecurringSchedules schedules={props.recurringSchedules ?? []}
       onCreate={(input) => props.onCreateRecurring?.(input)}
@@ -46,9 +52,13 @@ export function Sidebar(props: SidebarProps) {
     </div>
     <footer className="sidebar-footer">
       <button className="integration-launch" type="button" aria-label="ICS 연동하기" onClick={props.onOpenIntegration}>
-        <span className="integration-launch-icon" aria-hidden="true">↗</span>
+        <span className="integration-launch-icon"><LinkIcon /></span>
         <span><strong>ICS 연동하기</strong><small>파일 또는 URL로 일정 가져오기</small></span>
       </button>
+      {props.userEmail && props.onLogout && <>
+        <div className="sidebar-footer-divider" />
+        <ProfileMenu email={props.userEmail} onLogout={props.onLogout} />
+      </>}
     </footer>
   </aside>;
 }

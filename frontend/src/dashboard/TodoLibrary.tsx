@@ -1,6 +1,7 @@
 import { useState, type DragEvent, type FormEvent } from 'react';
 import type { CalendarItem, TodoFolder } from '../api/calendar';
 import { CALENDAR_DRAG_TYPE, calendarItemKey } from '../todos/todoScheduling';
+import { ChevronIcon, EditIcon, FolderIcon, TrashIcon } from './Icons';
 
 interface TodoLibraryProps {
   folders: TodoFolder[];
@@ -11,10 +12,12 @@ interface TodoLibraryProps {
   onDeleteFolder(id: string): Promise<void> | void;
   onSelectItem(item: CalendarItem): void;
   onMove(itemKey: string, folderId: string | null, displayOrder: number): Promise<void> | void;
+  onContextMenu?(item: CalendarItem, x: number, y: number): void;
 }
 
 export function TodoLibrary({
   folders, items, onCreateTodo, onCreateFolder, onUpdateFolder, onDeleteFolder, onSelectItem, onMove,
+  onContextMenu,
 }: TodoLibraryProps) {
   const [creatingTodo, setCreatingTodo] = useState(false);
   const [creatingFolder, setCreatingFolder] = useState(false);
@@ -88,7 +91,7 @@ export function TodoLibrary({
         if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setActiveDrop(null);
       }}
       onDrop={(event) => dropInto(event, null, rootItems.length)}>
-      <TodoCards items={rootItems} onSelect={onSelectItem} />
+      <TodoCards items={rootItems} onSelect={onSelectItem} onContextMenu={onContextMenu} />
       {rootItems.length === 0 && <p className="empty-folder">최상위에 둔 Todo가 없습니다.</p>}
     </div>
 
@@ -108,15 +111,17 @@ export function TodoLibrary({
           <div className="todo-folder-header">
             <button type="button" aria-label={`${folder.name} 폴더 ${folder.collapsed ? '펼치기' : '접기'}`}
               aria-expanded={!folder.collapsed}
+              title={folder.name}
               onClick={() => void onUpdateFolder(folder.id, { collapsed: !folder.collapsed })}>
-              <span aria-hidden="true">{folder.collapsed ? '›' : '⌄'}</span> 📁 {folder.name}
+              <ChevronIcon direction={folder.collapsed ? 'right' : 'down'} /><FolderIcon />
+              <span className="folder-label">{folder.name}</span>
             </button>
             {folder.collapsed && <span className="folder-count"
               aria-label={`${folder.name} 미완료 ${remaining}개`}>{remaining}</span>}
             <button type="button" aria-label={`${folder.name} 폴더 이름 변경`}
-              onClick={() => { setRenamingId(folder.id); setRename(folder.name); }}>✎</button>
+              title="이름 변경" onClick={() => { setRenamingId(folder.id); setRename(folder.name); }}><EditIcon /></button>
             <button type="button" aria-label={`${folder.name} 폴더 삭제`}
-              onClick={() => void onDeleteFolder(folder.id)}>×</button>
+              title="폴더 삭제" onClick={() => void onDeleteFolder(folder.id)}><TrashIcon /></button>
           </div>
           {renamingId === folder.id && <form className="library-create-form"
             onSubmit={(event) => submitRename(event, folder)}>
@@ -125,7 +130,7 @@ export function TodoLibrary({
             <button type="submit">저장</button>
           </form>}
           {!folder.collapsed && (folderItems.length > 0
-            ? <TodoCards items={folderItems} onSelect={onSelectItem} />
+            ? <TodoCards items={folderItems} onSelect={onSelectItem} onContextMenu={onContextMenu} />
             : <p className="empty-folder">이 폴더는 비어 있습니다.</p>)}
         </section>;
       })}
@@ -133,14 +138,20 @@ export function TodoLibrary({
   </section>;
 }
 
-function TodoCards({ items, onSelect }: {
+function TodoCards({ items, onSelect, onContextMenu }: {
   items: CalendarItem[];
   onSelect(item: CalendarItem): void;
+  onContextMenu?(item: CalendarItem, x: number, y: number): void;
 }) {
   if (items.length === 0) return null;
   return <ul className="sidebar-todo-list">
-    {items.map((item) => <li key={calendarItemKey(item)} draggable aria-label={item.title}
+    {items.map((item) => <li key={calendarItemKey(item)} draggable aria-label={item.title} title={item.title}
       style={{ '--item-color': item.color } as React.CSSProperties}
+      onContextMenu={(event) => {
+        if (item.type !== 'PERSONAL_TODO') return;
+        event.preventDefault();
+        onContextMenu?.(item, event.clientX, event.clientY);
+      }}
       onDragStart={(event) => {
         event.dataTransfer.effectAllowed = 'move';
         event.dataTransfer.setData(CALENDAR_DRAG_TYPE, calendarItemKey(item));
