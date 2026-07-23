@@ -1,7 +1,8 @@
-import { useState, type DragEvent, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type DragEvent, type FormEvent } from 'react';
 import type { CalendarItem, TodoFolder } from '../api/calendar';
 import { CALENDAR_DRAG_TYPE, calendarItemKey } from '../todos/todoScheduling';
 import { ChevronIcon, EditIcon, FolderIcon, TrashIcon } from './Icons';
+import { OverflowTitle } from './OverflowTitle';
 
 interface TodoLibraryProps {
   folders: TodoFolder[];
@@ -12,13 +13,18 @@ interface TodoLibraryProps {
   onDeleteFolder(id: string): Promise<void> | void;
   onSelectItem(item: CalendarItem): void;
   onMove(itemKey: string, folderId: string | null, displayOrder: number): Promise<void> | void;
+  onReorderFolders?(folderIds: string[]): Promise<void> | void;
   onContextMenu?(item: CalendarItem, x: number, y: number): void;
+  interactionResetKey?: string;
 }
+
+const FOLDER_DRAG_TYPE = 'application/x-serinder-folder';
 
 export function TodoLibrary({
   folders, items, onCreateTodo, onCreateFolder, onUpdateFolder, onDeleteFolder, onSelectItem, onMove,
-  onContextMenu,
+  onReorderFolders, onContextMenu, interactionResetKey,
 }: TodoLibraryProps) {
+  const libraryRef = useRef<HTMLElement>(null);
   const [creatingTodo, setCreatingTodo] = useState(false);
   const [creatingFolder, setCreatingFolder] = useState(false);
   const [todoTitle, setTodoTitle] = useState('');
@@ -27,6 +33,22 @@ export function TodoLibrary({
   const [rename, setRename] = useState('');
   const [activeDrop, setActiveDrop] = useState<string | null>(null);
   const rootItems = sorted(items.filter((item) => item.folderId === null));
+
+  function closeForms() {
+    setCreatingTodo(false);
+    setCreatingFolder(false);
+    setRenamingId(null);
+  }
+
+  useEffect(closeForms, [interactionResetKey]);
+
+  useEffect(() => {
+    function closeOnOutsidePointer(event: PointerEvent) {
+      if (!libraryRef.current?.contains(event.target as Node)) closeForms();
+    }
+    document.addEventListener('pointerdown', closeOnOutsidePointer);
+    return () => document.removeEventListener('pointerdown', closeOnOutsidePointer);
+  }, []);
 
   function submitTodo(event: FormEvent) {
     event.preventDefault();
@@ -61,11 +83,24 @@ export function TodoLibrary({
     if (itemKey) void onMove(itemKey, folderId, displayOrder);
   }
 
-  return <section className="todo-library" aria-labelledby="todo-library-title">
+  function dropFolder(event: DragEvent, targetId: string) {
+    const draggedId = event.dataTransfer.getData(FOLDER_DRAG_TYPE);
+    if (!folders.some((folder) => folder.id === draggedId)) return;
+    event.preventDefault();
+    event.stopPropagation();
+    const ordered = folders.map((folder) => folder.id).filter((id) => id !== draggedId);
+    const bounds = event.currentTarget.getBoundingClientRect();
+    const afterTarget = bounds.height > 0 && event.clientY >= bounds.top + bounds.height / 2;
+    ordered.splice(Math.max(0, ordered.indexOf(targetId) + (afterTarget ? 1 : 0)), 0, draggedId);
+    setActiveDrop(null);
+    void onReorderFolders?.(ordered);
+  }
+
+  return <section ref={libraryRef} className="todo-library" aria-labelledby="todo-library-title">
     <div className="sidebar-section-title">
-      <h2 id="todo-library-title">임시 Todo 보관함</h2>
+      <h2 id="todo-library-title">Todo 보관함</h2>
       <div className="todo-library-actions">
-        <button type="button" aria-label="새 임시 Todo" title="새 임시 Todo"
+        <button type="button" aria-label="새 Todo" title="새 Todo"
           onClick={() => { setCreatingTodo((value) => !value); setCreatingFolder(false); }}>＋ Todo</button>
         <button type="button" aria-label="새 Todo 폴더" title="새 Todo 폴더"
           onClick={() => { setCreatingFolder((value) => !value); setCreatingTodo(false); }}>＋ 폴더</button>
@@ -73,13 +108,13 @@ export function TodoLibrary({
     </div>
 
     {creatingTodo && <form className="library-create-form" onSubmit={submitTodo}>
-      <input autoFocus aria-label="임시 Todo 제목" maxLength={200} value={todoTitle}
-        placeholder="날짜는 나중에 정해도 돼요" onChange={(event) => setTodoTitle(event.target.value)} />
+      <input autoFocus aria-label="Todo 제목" maxLength={200} value={todoTitle}
+        placeholder="일정 이름" onChange={(event) => setTodoTitle(event.target.value)} />
       <button type="submit">추가</button>
     </form>}
     {creatingFolder && <form className="library-create-form" onSubmit={submitFolder}>
       <input autoFocus aria-label="새 폴더 이름" maxLength={200} value={folderName}
-        placeholder="예: 물리학" onChange={(event) => setFolderName(event.target.value)} />
+        placeholder="폴더명" onChange={(event) => setFolderName(event.target.value)} />
       <button type="submit">만들기</button>
     </form>}
 
@@ -92,7 +127,6 @@ export function TodoLibrary({
       }}
       onDrop={(event) => dropInto(event, null, rootItems.length)}>
       <TodoCards items={rootItems} onSelect={onSelectItem} onContextMenu={onContextMenu} />
-      {rootItems.length === 0 && <p className="empty-folder">최상위에 둔 Todo가 없습니다.</p>}
     </div>
 
     <div className="todo-library-folders">
@@ -107,8 +141,19 @@ export function TodoLibrary({
           onDragLeave={(event) => {
             if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setActiveDrop(null);
           }}
-          onDrop={(event) => dropInto(event, folder.id, folderItems.length)}>
-          <div className="todo-folder-header">
+          onDrop={(event) => {
+            if (folders.some((candidate) => candidate.id === event.dataTransfer.getData(FOLDER_DRAG_TYPE))) {
+              dropFolder(event, folder.id);
+            }
+            else dropInto(event, folder.id, folderItems.length);
+          }}>
+          <div className="todo-folder-header" draggable
+            onDragStart={(event) => {
+              event.stopPropagation();
+              event.dataTransfer.effectAllowed = 'move';
+              event.dataTransfer.setData(FOLDER_DRAG_TYPE, folder.id);
+            }}
+            onDragEnd={() => setActiveDrop(null)}>
             <button type="button" aria-label={`${folder.name} 폴더 ${folder.collapsed ? '펼치기' : '접기'}`}
               aria-expanded={!folder.collapsed}
               title={folder.name}
@@ -157,7 +202,7 @@ function TodoCards({ items, onSelect, onContextMenu }: {
       }}>
       <button type="button" aria-label={`${item.title} 할 일 열기`} onClick={() => onSelect(item)}>
         <span className="library-drag-hint" aria-hidden="true">⠿</span>
-        <span>{item.important && <span aria-label="중요">★ </span>}{item.title}</span>
+        <OverflowTitle text={`${item.important ? '★ ' : ''}${item.title}`} />
       </button>
     </li>)}
   </ul>;

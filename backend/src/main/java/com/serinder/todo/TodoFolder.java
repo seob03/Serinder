@@ -22,6 +22,9 @@ public class TodoFolder {
     @Column(nullable = false)
     private boolean collapsed;
 
+    @Column(name = "display_order", nullable = false)
+    private int displayOrder;
+
     @Column(name = "created_at", nullable = false)
     private Instant createdAt;
 
@@ -30,10 +33,11 @@ public class TodoFolder {
 
     protected TodoFolder() {}
 
-    public TodoFolder(UUID id, UUID userId, String name, Instant now) {
+    public TodoFolder(UUID id, UUID userId, String name, int displayOrder, Instant now) {
         this.id = id;
         this.userId = userId;
         this.name = name;
+        this.displayOrder = displayOrder;
         this.createdAt = now;
         this.updatedAt = now;
     }
@@ -44,10 +48,16 @@ public class TodoFolder {
         this.updatedAt = now;
     }
 
+    public void reorder(int displayOrder, Instant now) {
+        this.displayOrder = displayOrder;
+        this.updatedAt = now;
+    }
+
     public UUID getId() { return id; }
     public UUID getUserId() { return userId; }
     public String getName() { return name; }
     public boolean isCollapsed() { return collapsed; }
+    public int getDisplayOrder() { return displayOrder; }
     public Instant getCreatedAt() { return createdAt; }
     public Instant getUpdatedAt() { return updatedAt; }
 }

@@ -54,8 +54,11 @@ public class CalendarImportTransactionService {
         int restored = 0;
 
         for (ParsedEvent source : snapshot.values()) {
-            Course course = course(userId, source.category(), now);
             ImportedEvent existing = events.findByUserIdAndSourceUid(userId, source.uid()).orElse(null);
+            if (existing != null && existing.getSourceStatus() == ImportedEvent.SourceStatus.DELETED) {
+                continue;
+            }
+            Course course = course(userId, source.category(), now);
             if (existing == null) {
                 events.save(new ImportedEvent(
                         UUID.randomUUID(), userId, course.getId(), source.uid(), source.summary(),

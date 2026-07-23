@@ -1,11 +1,10 @@
-import { Fragment, useEffect, useLayoutEffect, useRef, useState, type DragEvent } from 'react';
+import { Fragment, useEffect, useRef, useState, type DragEvent } from 'react';
 import type { CalendarItem } from '../api/calendar';
 import {
-  CALENDAR_DRAG_TYPE, calendarItemKey, formatItemTimeRange, sortItemsForDate,
+  CALENDAR_DRAG_TYPE, calendarItemKey, sortItemsForDate,
   type DropPlacement,
 } from '../todos/todoScheduling';
-import { seoulDateKey } from './CalendarBoard';
-import { deadlineLabel } from './deadline';
+import { OverflowTitle } from './OverflowTitle';
 
 export interface DayTodoListProps {
   date: string;
@@ -17,7 +16,6 @@ export interface DayTodoListProps {
   draggedItemKey?: string | null;
   onDraggedItemChange?(itemKey: string | null): void;
   onContextMenu?(item: CalendarItem, x: number, y: number): void;
-  marqueeTitles?: boolean;
   className?: string;
 }
 
@@ -86,7 +84,6 @@ export function DayTodoList(props: DayTodoListProps) {
       {ordered.map((item, index) => {
         const itemKey = calendarItemKey(item);
         const nextKey = ordered[index + 1] ? calendarItemKey(ordered[index + 1]) : undefined;
-        const deadline = deadlineLabel(item.endsAt, seoulDateKey(new Date().toISOString()), item.allDay);
         return <Fragment key={itemKey}>
           <DropSlot targetKey={itemKey} placement="before" label={`${item.title} 일정 앞에 놓기`}
             draggedKey={draggedKey} activeSlot={activeSlot} onActivate={setActiveSlot} onDrop={dropSlot} />
@@ -120,13 +117,7 @@ export function DayTodoList(props: DayTodoListProps) {
               onChange={() => props.onToggle(item)} />
             <button className="today-item-content" type="button" aria-label={`${item.title} 일정 열기`}
               onClick={() => props.onSelect(item)}>
-              {props.marqueeTitles
-                ? <OverflowMarquee text={`${item.important ? '★ ' : ''}${item.title} · ${
-                  item.type === 'PERSONAL_TODO' ? '할 일' : item.courseName}`} />
-                : <span>{item.important && <span aria-label="중요">★ </span>}{item.title} · {
-                  item.type === 'PERSONAL_TODO' ? '할 일' : item.courseName}</span>}
-              <small>{formatItemTimeRange(item)}</small>
-              {deadline && <small className="deadline-status">{deadline}</small>}
+              <OverflowTitle text={`${item.important ? '★ ' : ''}${item.title}`} />
             </button>
             <span className="drag-grip" aria-hidden="true">⠿</span>
           </li>
@@ -163,36 +154,4 @@ function DropSlot({ targetKey, placement, label, draggedKey, activeSlot, onActiv
     onDrop={(event) => onDrop(event, targetKey, placement)}>
     {active && <span>여기에 놓기</span>}
   </li>;
-}
-
-function OverflowMarquee({ text }: { text: string }) {
-  const measureRef = useRef<HTMLSpanElement>(null);
-  const [overflowDistance, setOverflowDistance] = useState(0);
-
-  useLayoutEffect(() => {
-    const element = measureRef.current;
-    if (!element) return;
-    const update = () => setOverflowDistance(Math.max(0, element.scrollWidth - element.clientWidth));
-    update();
-    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(update);
-    observer?.observe(element);
-    window.addEventListener('resize', update);
-    return () => {
-      observer?.disconnect();
-      window.removeEventListener('resize', update);
-    };
-  }, [text]);
-
-  const overflowing = overflowDistance > 1;
-  const duration = Math.min(8, Math.max(2.5, overflowDistance / 55));
-  return <span className="todo-title-marquee" data-overflow={overflowing} title={text}
-    style={{
-      '--marquee-distance': `${overflowDistance}px`,
-      '--marquee-duration': `${duration}s`,
-    } as React.CSSProperties}>
-    <span ref={measureRef} className="todo-title-measure">{text}</span>
-    {overflowing && <span className="todo-title-track" aria-hidden="true">
-      <span>{text}</span>
-    </span>}
-  </span>;
 }

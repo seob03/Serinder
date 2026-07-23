@@ -41,7 +41,9 @@ public class EventStateService {
     }
 
     private ImportedEvent requireEvent(UUID userId, UUID eventId) {
-        return events.findByIdAndUserId(eventId, userId).orElseThrow(ResourceNotFoundException::new);
+        return events.findByIdAndUserId(eventId, userId)
+                .filter(event -> event.getSourceStatus() == ImportedEvent.SourceStatus.ACTIVE)
+                .orElseThrow(ResourceNotFoundException::new);
     }
 
     private CalendarItemResponse response(UUID userId, ImportedEvent event) {

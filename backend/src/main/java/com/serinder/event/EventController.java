@@ -12,23 +12,38 @@ import java.util.UUID;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.userdetails.UsernameNotFoundException;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.http.HttpStatus;
+import org.springframework.web.bind.annotation.ResponseStatus;
 
 @RestController
 @RequestMapping("/api/events")
 class EventController {
     private final EventStateService service;
+    private final EventService events;
     private final CalendarItemService calendarItems;
     private final UserRepository users;
 
-    EventController(EventStateService service, CalendarItemService calendarItems, UserRepository users) {
+    EventController(
+            EventStateService service,
+            EventService events,
+            CalendarItemService calendarItems,
+            UserRepository users) {
         this.service = service;
+        this.events = events;
         this.calendarItems = calendarItems;
         this.users = users;
+    }
+
+    @DeleteMapping("/{eventId}")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    void delete(@PathVariable UUID eventId, Authentication authentication) {
+        events.delete(userId(authentication), eventId);
     }
 
     @GetMapping("/{eventId}")

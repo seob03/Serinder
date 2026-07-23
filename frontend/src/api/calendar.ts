@@ -60,6 +60,7 @@ export interface TodoFolder {
   id: string;
   name: string;
   collapsed: boolean;
+  displayOrder: number;
 }
 
 export interface RecurringScheduleInput {
@@ -105,6 +106,10 @@ export function updateImportedEvent(id: string, patch: {
   important?: boolean;
 }) {
   return apiRequest<CalendarItem>(`/api/events/${id}/state`, { method: 'PATCH', body: JSON.stringify(patch) });
+}
+
+export function deleteImportedEvent(id: string) {
+  return apiRequest<void>(`/api/events/${id}`, { method: 'DELETE' });
 }
 
 export function createTodo(input: TodoInput) {
@@ -201,6 +206,12 @@ export function updateTodoFolder(id: string, patch: { name?: string; collapsed?:
 
 export function deleteTodoFolder(id: string) {
   return apiRequest<void>(`/api/todo-folders/${id}`, { method: 'DELETE' });
+}
+
+export function reorderTodoFolders(folderIds: string[]) {
+  return apiRequest<TodoFolder[]>('/api/todo-folders/reorder', {
+    method: 'POST', body: JSON.stringify({ folderIds }),
+  });
 }
 
 export function getRecurringSchedules() {

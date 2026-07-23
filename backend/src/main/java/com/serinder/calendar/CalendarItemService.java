@@ -99,6 +99,7 @@ public class CalendarItemService {
                 case IMPORTED_EVENT -> {
                     ImportedEvent event = events.findByIdAndUserId(placement.getItemId(), userId)
                             .orElseThrow(ResourceNotFoundException::new);
+                    if (event.getSourceStatus() != ImportedEvent.SourceStatus.ACTIVE) yield null;
                     if (!courseIds.isEmpty() && !courseIds.contains(event.getCourseId())) yield null;
                     yield eventResponse(userId, event, placement, fromDate, toDate, overrides);
                 }
@@ -125,8 +126,18 @@ public class CalendarItemService {
                                 Comparator.nullsFirst(Comparator.naturalOrder()))
                         .thenComparingInt(CalendarItemPlacement::getDisplayOrder)
                         .thenComparing(CalendarItemPlacement::getItemId))
+                .filter(placement -> placementReferencesVisibleItem(userId, placement))
                 .map(placement -> item(userId, placement.getItemType(), placement.getItemId()))
                 .toList();
+    }
+
+    private boolean placementReferencesVisibleItem(UUID userId, CalendarItemPlacement placement) {
+        return switch (placement.getItemType()) {
+            case IMPORTED_EVENT -> events.findByIdAndUserId(placement.getItemId(), userId)
+                    .filter(event -> event.getSourceStatus() == ImportedEvent.SourceStatus.ACTIVE)
+                    .isPresent();
+            case PERSONAL_TODO -> todos.findByIdAndUserId(placement.getItemId(), userId).isPresent();
+        };
     }
 
     @Transactional(readOnly = true)
@@ -137,7 +148,9 @@ public class CalendarItemService {
         return switch (type) {
             case IMPORTED_EVENT -> eventResponse(
                     userId,
-                    events.findByIdAndUserId(itemId, userId).orElseThrow(ResourceNotFoundException::new),
+                    events.findByIdAndUserId(itemId, userId)
+                            .filter(event -> event.getSourceStatus() == ImportedEvent.SourceStatus.ACTIVE)
+                            .orElseThrow(ResourceNotFoundException::new),
                     placement, null, null, Map.of());
             case PERSONAL_TODO -> todoResponse(
                     userId,

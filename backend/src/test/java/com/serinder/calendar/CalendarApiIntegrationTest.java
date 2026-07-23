@@ -230,6 +230,40 @@ class CalendarApiIntegrationTest {
     }
 
     @Test
+    void importedEventDeleteIsScopedAndRemovesItFromCalendar() throws Exception {
+        mvc.perform(delete("/api/events/" + eventA.getId())
+                        .with(user("b@example.com")).with(csrf()))
+                .andExpect(status().isNotFound());
+        mvc.perform(delete("/api/events/" + eventA.getId())
+                        .with(user("a@example.com")).with(csrf()))
+                .andExpect(status().isNoContent());
+
+        mvc.perform(get("/api/calendar-items").with(user("a@example.com"))
+                        .param("from", "2026-07-01T00:00:00Z")
+                        .param("to", "2026-08-01T00:00:00Z"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[*].id")
+                        .value(org.hamcrest.Matchers.not(hasItem(eventA.getId().toString()))));
+        mvc.perform(get("/api/events/" + eventA.getId()).with(user("a@example.com")))
+                .andExpect(status().isNotFound());
+        mvc.perform(patch("/api/events/" + eventA.getId() + "/state")
+                        .with(user("a@example.com")).with(csrf())
+                        .contentType(APPLICATION_JSON).content("{\"completed\":true}"))
+                .andExpect(status().isNotFound());
+        mvc.perform(patch("/api/calendar-items/IMPORTED_EVENT/" + eventA.getId() + "/placement")
+                        .with(user("a@example.com")).with(csrf())
+                        .contentType(APPLICATION_JSON)
+                        .content("{\"scheduledDate\":null,\"folderId\":null,\"displayOrder\":0}"))
+                .andExpect(status().isNotFound());
+        mvc.perform(get("/api/calendar-items/library").with(user("a@example.com")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$").isEmpty());
+        org.assertj.core.api.Assertions.assertThat(
+                events.findByIdAndUserId(eventA.getId(), userA).orElseThrow().getSourceStatus())
+                .isEqualTo(ImportedEvent.SourceStatus.DELETED);
+    }
+
+    @Test
     void otherUsersEventLooksMissingAndLongNoteIsRejected() throws Exception {
         mvc.perform(patch("/api/events/" + eventB.getId() + "/state")
                         .with(user("a@example.com")).with(csrf())
@@ -671,6 +705,55 @@ class CalendarApiIntegrationTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$[?(@.id == '" + todoId + "')].folderId").value(hasItem(nullValue())))
                 .andExpect(jsonPath("$[?(@.id == '" + todoId + "')].folderName").value(hasItem(nullValue())));
+    }
+
+    @Test
+    void folderOrderCanBeRearrangedAndPersistsPerUser() throws Exception {
+        var mapper = new com.fasterxml.jackson.databind.ObjectMapper();
+        String first = mvc.perform(post("/api/todo-folders")
+                        .with(user("a@example.com")).with(csrf())
+                        .contentType(APPLICATION_JSON).content("{\"name\":\"First\"}"))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.displayOrder").value(0))
+                .andReturn().getResponse().getContentAsString();
+        String second = mvc.perform(post("/api/todo-folders")
+                        .with(user("a@example.com")).with(csrf())
+                        .contentType(APPLICATION_JSON).content("{\"name\":\"Second\"}"))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.displayOrder").value(1))
+                .andReturn().getResponse().getContentAsString();
+        String firstId = mapper.readTree(first).get("id").asText();
+        String secondId = mapper.readTree(second).get("id").asText();
+
+        mvc.perform(post("/api/todo-folders/reorder")
+                        .with(user("a@example.com")).with(csrf())
+                        .contentType(APPLICATION_JSON)
+                        .content("{\"folderIds\":[\"" + secondId + "\",\"" + firstId + "\"]}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].id").value(secondId))
+                .andExpect(jsonPath("$[0].displayOrder").value(0))
+                .andExpect(jsonPath("$[1].id").value(firstId))
+                .andExpect(jsonPath("$[1].displayOrder").value(1));
+
+        mvc.perform(get("/api/todo-folders").with(user("a@example.com")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].id").value(secondId))
+                .andExpect(jsonPath("$[1].id").value(firstId));
+
+        mvc.perform(delete("/api/todo-folders/" + secondId)
+                        .with(user("a@example.com")).with(csrf()))
+                .andExpect(status().isNoContent());
+        mvc.perform(post("/api/todo-folders")
+                        .with(user("a@example.com")).with(csrf())
+                        .contentType(APPLICATION_JSON).content("{\"name\":\"Third\"}"))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.displayOrder").value(2));
+
+        mvc.perform(post("/api/todo-folders/reorder")
+                        .with(user("b@example.com")).with(csrf())
+                        .contentType(APPLICATION_JSON)
+                        .content("{\"folderIds\":[\"" + firstId + "\"]}"))
+                .andExpect(status().isBadRequest());
     }
 
     @Test

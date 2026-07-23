@@ -35,9 +35,9 @@ export function ItemContextMenu({ item, x, y, onRequestDelete, onArchive, onClos
       onClick={() => onArchive(item)}>
       <FolderIcon /> 보관
     </button>}
-    {item.type === 'PERSONAL_TODO' && <button className="delete-action" role="menuitem" type="button"
+    <button className="delete-action" role="menuitem" type="button"
       onClick={() => onRequestDelete(item)}>
       <TrashIcon /> 삭제
-    </button>}
+    </button>
   </div>;
 }

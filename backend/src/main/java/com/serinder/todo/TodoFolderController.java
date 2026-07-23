@@ -52,6 +52,11 @@ class TodoFolderController {
         return service.update(userId(authentication), folderId, request.name(), request.collapsed());
     }
 
+    @PostMapping("/reorder")
+    List<TodoFolderResponse> reorder(@Valid @RequestBody ReorderRequest request, Authentication authentication) {
+        return service.reorder(userId(authentication), request.folderIds());
+    }
+
     @DeleteMapping("/{folderId}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     void delete(@PathVariable UUID folderId, Authentication authentication) {
@@ -68,4 +73,6 @@ class TodoFolderController {
     record UpdateRequest(
             @Size(min = 1, max = 200) @Pattern(regexp = ".*\\S.*") String name,
             Boolean collapsed) {}
+
+    record ReorderRequest(@jakarta.validation.constraints.NotNull List<UUID> folderIds) {}
 }

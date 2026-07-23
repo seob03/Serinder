@@ -80,7 +80,9 @@ export function TodoEditor({ item, selectedDate, onSave, onDelete, onClose }: To
   }
 
   return <section className="todo-editor" aria-labelledby="todo-editor-title">
-    <header><h2 id="todo-editor-title">{item ? '할 일 편집' : '새 할 일'}</h2><button type="button" onClick={onClose}>닫기</button></header>
+    <header><h2 id="todo-editor-title">{item ? '할 일 편집' : '새 할 일'}</h2>
+      <button className="quiet-button todo-editor-close" type="button" onClick={onClose}>{item ? '닫기' : '취소'}</button>
+    </header>
     <form onSubmit={(event) => void submit(event)}>
       <label>할 일 제목<input aria-label="할 일 제목" required value={title} onChange={(event) => setTitle(event.target.value)} /></label>
       <div className="todo-date-grid">

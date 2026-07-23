@@ -3,6 +3,7 @@ package com.serinder.calendar;
 import com.serinder.common.RequestValidationException;
 import com.serinder.common.ResourceNotFoundException;
 import com.serinder.event.EventRepository;
+import com.serinder.event.ImportedEvent;
 import com.serinder.todo.TodoFolderRepository;
 import com.serinder.todo.TodoRepository;
 import java.time.Instant;
@@ -59,7 +60,9 @@ public class CalendarItemPlacementService {
     private void requireOwnedItem(
             UUID userId, CalendarItemOrderOverride.ItemType type, UUID itemId) {
         boolean exists = switch (type) {
-            case IMPORTED_EVENT -> events.findByIdAndUserId(itemId, userId).isPresent();
+            case IMPORTED_EVENT -> events.findByIdAndUserId(itemId, userId)
+                    .filter(event -> event.getSourceStatus() == ImportedEvent.SourceStatus.ACTIVE)
+                    .isPresent();
             case PERSONAL_TODO -> todos.findByIdAndUserId(itemId, userId).isPresent();
         };
         if (!exists) throw new ResourceNotFoundException();

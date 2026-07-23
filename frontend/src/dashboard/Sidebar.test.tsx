@@ -3,7 +3,7 @@ import { expect, it, vi } from 'vitest';
 import type { CalendarItem, TodoFolder } from '../api/calendar';
 import { Sidebar } from './Sidebar';
 
-const folder: TodoFolder = { id: 'folder-study', name: '학업', collapsed: false };
+const folder: TodoFolder = { id: 'folder-study', name: '학업', collapsed: false, displayOrder: 0 };
 const todo = (id: string, title: string, completed = false): CalendarItem => ({
   type: 'PERSONAL_TODO', id, title, startsAt: '2026-07-14T00:00:00Z', endsAt: null,
   allDay: true, completed, completedAt: null, note: null, color: '#2563EB',

@@ -174,28 +174,40 @@ it('offers right-click actions for every calendar card on month and day surfaces
   expect(onContextMenu).toHaveBeenCalledWith(imported, 70, 80);
 });
 
-it('shows timed ranges without arrow reorder controls', () => {
+it('keeps compact cards title-only without time or arrow controls', () => {
   const timed = { ...item('first', '시간 일정'), allDay: false,
     startsAt: '2026-07-14T00:00:00Z', endsAt: '2026-07-14T02:00:00Z' };
   render(<TodayPanel date="2026-07-14" items={[timed, item('second', '두 번째')]}
     error="" onToggle={vi.fn()} onSelect={vi.fn()} onCreate={vi.fn()} onReorder={vi.fn()} />);
-  expect(screen.getByText('09:00–11:00')).toBeInTheDocument();
+  expect(screen.queryByText('09:00–11:00')).not.toBeInTheDocument();
+  expect(screen.getByRole('button', { name: '시간 일정 일정 열기' })).toHaveTextContent(/^시간 일정$/);
   expect(screen.queryByRole('button', { name: /위로 이동|아래로 이동/ })).not.toBeInTheDocument();
 });
 
-it('moves an overflowing monthly title once by its exact hidden width', () => {
+it('moves an overflowing title once by its exact hidden width', () => {
   render(<TodayPanel date="2026-07-14" items={[item('long', '아주 길어서 끝까지 보이지 않는 일정 제목')]}
     error="" onToggle={vi.fn()} onSelect={vi.fn()} onCreate={vi.fn()} />);
-  const measure = document.querySelector<HTMLElement>('.todo-title-measure')!;
+  const measure = document.querySelector<HTMLElement>('.overflow-title-measure');
+  expect(measure).not.toBeNull();
+  if (!measure) return;
   Object.defineProperties(measure, {
     scrollWidth: { configurable: true, value: 320 },
-    clientWidth: { configurable: true, value: 100 },
   });
+  Object.defineProperty(measure.closest('.overflow-title'), 'clientWidth', { configurable: true, value: 100 });
   fireEvent(window, new Event('resize'));
 
-  const marquee = measure.closest('.todo-title-marquee')!;
+  const marquee = measure.closest('.overflow-title')!;
   expect(marquee).toHaveAttribute('data-overflow', 'true');
   expect(marquee).toHaveStyle('--marquee-distance: 220px');
   expect(marquee).toHaveStyle('--marquee-duration: 4s');
-  expect(marquee.querySelectorAll('.todo-title-track > span')).toHaveLength(1);
+  expect(marquee.querySelectorAll('.overflow-title-track')).toHaveLength(1);
+});
+
+it('uses the shared overflow title on month chips', () => {
+  render(<CalendarBoard month={new Date(2026, 6, 1)} items={[item('month-long', '월간의 아주 긴 일정 제목')]}
+    selectedDate="2026-07-14" onPrevious={vi.fn()} onNext={vi.fn()} onToday={vi.fn()}
+    onExpandWeek={vi.fn()} onSelectDate={vi.fn()} onSelectItem={vi.fn()} />);
+
+  expect(screen.getByRole('button', { name: '월간의 아주 긴 일정 제목' })
+    .querySelector('.overflow-title')).not.toBeNull();
 });

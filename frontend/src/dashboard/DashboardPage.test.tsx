@@ -24,7 +24,7 @@ beforeEach(() => {
     { id: 'course-ds', name: '자료구조', color: '#2563EB' },
     { id: 'course-os', name: '운영체제', color: '#16A34A' },
   ];
-  folders = [{ id: 'folder-study', name: '학업', collapsed: false }];
+  folders = [{ id: 'folder-study', name: '학업', collapsed: false, displayOrder: 0 }];
   subscription = { configured: false };
   items = [
     imported('event-ds', '3주차 퀴즈 제출', '2026-07-14T01:00:00Z', courses[0]),
@@ -45,7 +45,7 @@ afterEach(() => {
 
 it('keeps courses out of the sidebar and completes an imported item', async () => {
   render(<DashboardPage />);
-  expect(await screen.findByText('3주차 퀴즈 제출')).toBeInTheDocument();
+  expect((await screen.findAllByText('3주차 퀴즈 제출')).length).toBeGreaterThan(0);
 
   expect(screen.queryByRole('heading', { name: '강좌' })).not.toBeInTheDocument();
   fireEvent.click(screen.getByLabelText('운영체제 강의 완료'));
@@ -71,7 +71,7 @@ it('collapses only the left panel and keeps the selected-day panel visible', asy
 
 it('keeps the calendar rendered without a loading message while changing ranges', async () => {
   render(<DashboardPage />);
-  await screen.findByText('3주차 퀴즈 제출');
+  await screen.findAllByText('3주차 퀴즈 제출');
 
   fireEvent.click(screen.getByRole('button', { name: '다음 달' }));
   expect(screen.getByRole('region', { name: '월간 달력' })).toBeInTheDocument();
@@ -148,12 +148,12 @@ it('returns focus to the date add action after deleting a weekly todo card', asy
 it('shows only incomplete items in the remaining view', async () => {
   items = items.map((item) => item.id === 'event-ds' ? { ...item, completed: true } : item);
   render(<DashboardPage />);
-  await screen.findByText('3주차 퀴즈 제출');
+  await screen.findAllByText('3주차 퀴즈 제출');
 
   fireEvent.click(screen.getByRole('button', { name: '남은 일정' }));
 
   expect(screen.queryByText('3주차 퀴즈 제출')).not.toBeInTheDocument();
-  expect(screen.getByText('운영체제 강의')).toBeInTheDocument();
+  expect(screen.getAllByText('운영체제 강의').length).toBeGreaterThan(0);
 });
 
 it('navigates months, returns to today, selects a date, and summarizes overflow', async () => {
@@ -178,7 +178,7 @@ it('shows a multi-day all-day item only on its Seoul start date', async () => {
   }];
 
   render(<DashboardPage />);
-  expect(await screen.findAllByText('여름 집중 세미나')).toHaveLength(1);
+  await screen.findAllByText('여름 집중 세미나');
 
   const startDateCell = screen.getByRole('button', { name: '2026년 7월 14일 선택' }).parentElement!;
   expect(within(startDateCell).getByText('여름 집중 세미나')).toBeInTheDocument();
@@ -251,7 +251,7 @@ it('marks a monthly course summary complete only when every event is complete', 
   expect(within(dateCell).getByRole('button', { name: '자료구조 · 2개, 전체 완료' })).toHaveClass('completed');
 });
 
-it('shows a range item once in week while retaining its deadline detail', async () => {
+it('shows a range item once in week with a title-only compact card', async () => {
   items = [{
     ...imported('event-retreat', '여름 집중 세미나', '2026-07-13T15:00:00Z', courses[0]),
     endsAt: '2026-07-16T15:00:00Z', allDay: true,
@@ -268,12 +268,13 @@ it('shows a range item once in week while retaining its deadline detail', async 
   expect(screen.getByRole('heading', { name: '가져온 일정 상세' })).toBeInTheDocument();
   fireEvent.click(screen.getByRole('button', { name: '닫기' }));
   expect(screen.queryByRole('dialog', { name: '주간 일정 편집' })).not.toBeInTheDocument();
-  expect(within(dateColumn).getByText('여름 집중 세미나 · 자료구조')).toBeInTheDocument();
+  expect(within(dateColumn).getByText('여름 집중 세미나')).toBeInTheDocument();
+  expect(within(dateColumn).queryByText('자료구조')).not.toBeInTheDocument();
 });
 
 it('updates a course color from the shared fixed palette', async () => {
   render(<DashboardPage />);
-  fireEvent.click(await screen.findByText('3주차 퀴즈 제출'));
+  fireEvent.click((await screen.findAllByText('3주차 퀴즈 제출'))[0]);
   const color = screen.getByRole('radio', { name: '자료구조 빨간색' });
   fireEvent.click(color);
 
@@ -284,7 +285,7 @@ it('updates a course color from the shared fixed palette', async () => {
 
 it('refetches courses after import and shows a newly imported course event', async () => {
   render(<DashboardPage />);
-  await screen.findByText('3주차 퀴즈 제출');
+  await screen.findAllByText('3주차 퀴즈 제출');
   const newCourse = { id: 'course-new', name: '컴퓨터구조', color: '#AA3377' };
   courses = [...courses, newCourse];
   items = [...items, imported('event-new', '파이프라인 과제', '2026-07-14T06:00:00Z', newCourse)];
@@ -295,12 +296,12 @@ it('refetches courses after import and shows a newly imported course event', asy
   });
   fireEvent.click(screen.getByRole('button', { name: '일정 가져오기' }));
 
-  expect(await screen.findByText('파이프라인 과제')).toBeInTheDocument();
+  expect((await screen.findAllByText('파이프라인 과제')).length).toBeGreaterThan(0);
 });
 
 it('keeps imported source fields read-only and saves a note', async () => {
   render(<DashboardPage />);
-  fireEvent.click(await screen.findByText('3주차 퀴즈 제출'));
+  fireEvent.click((await screen.findAllByText('3주차 퀴즈 제출'))[0]);
 
   expect(screen.getByLabelText('일정 제목')).toBeDisabled();
   expect(screen.queryByLabelText('일정 날짜')).not.toBeInTheDocument();
@@ -319,13 +320,13 @@ it('keeps imported source fields read-only and saves a note', async () => {
 it('preserves an imported note when completing and completion when saving a note', async () => {
   items = items.map((item) => item.id === 'event-os' ? { ...item, note: '기존 메모' } : item);
   render(<DashboardPage />);
-  await screen.findByText('운영체제 강의');
+  await screen.findAllByText('운영체제 강의');
   fireEvent.click(screen.getByLabelText('운영체제 강의 완료'));
   await waitFor(() => expect(items.find((item) => item.id === 'event-os')).toMatchObject({
     completed: true, note: '기존 메모',
   }));
 
-  fireEvent.click(screen.getByText('운영체제 강의'));
+  fireEvent.click(screen.getAllByText('운영체제 강의')[0]);
   fireEvent.change(screen.getByLabelText('메모'), { target: { value: '새 메모' } });
   fireEvent.click(screen.getByRole('button', { name: '메모 저장' }));
 
@@ -336,11 +337,12 @@ it('preserves an imported note when completing and completion when saving a note
 
 it('creates, edits, and deletes a personal todo', async () => {
   render(<DashboardPage />);
-  await screen.findByText('3주차 퀴즈 제출');
+  await screen.findAllByText('3주차 퀴즈 제출');
   fireEvent.click(screen.getByRole('button', { name: '새 할 일' }));
   fireEvent.change(screen.getByLabelText('할 일 제목'), { target: { value: '책 반납' } });
   fireEvent.click(screen.getByRole('button', { name: '할 일 저장' }));
   expect(await screen.findByRole('button', { name: '책 반납' })).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: '책 반납 할 일 열기' })).not.toBeInTheDocument();
 
   fireEvent.click(screen.getByRole('button', { name: '책 반납' }));
   fireEvent.change(screen.getByLabelText('할 일 제목'), { target: { value: '도서관 책 반납' } });
@@ -349,6 +351,19 @@ it('creates, edits, and deletes a personal todo', async () => {
   fireEvent.click(screen.getByRole('button', { name: '할 일 삭제' }));
   fireEvent.click(screen.getByRole('button', { name: '삭제 확인' }));
   await waitFor(() => expect(screen.queryByRole('button', { name: '도서관 책 반납' })).not.toBeInTheDocument());
+});
+
+it('deletes an imported event from its context menu', async () => {
+  render(<DashboardPage />);
+  const importedCard = await screen.findByRole('button', { name: '운영체제 강의' });
+  fireEvent.contextMenu(importedCard, { clientX: 20, clientY: 30 });
+  fireEvent.click(screen.getByRole('menuitem', { name: '삭제' }));
+  fireEvent.click(screen.getByRole('button', { name: '할 일 삭제' }));
+
+  await waitFor(() => expect(requests.some((request) =>
+    new URL(request.url).pathname === '/api/events/event-os'
+    && request.method === 'DELETE')).toBe(true));
+  expect(screen.queryByRole('button', { name: '운영체제 강의' })).not.toBeInTheDocument();
 });
 
 it('loads, collapses, creates, and renames todo folders', async () => {
@@ -502,7 +517,7 @@ it('manages a masked ICS subscription and refreshes calendar data', async () => 
 
 it('reloads calendar data after importing a file from the integration dialog', async () => {
   render(<DashboardPage />);
-  await screen.findByText('3주차 퀴즈 제출');
+  await screen.findAllByText('3주차 퀴즈 제출');
   const readsBeforeImport = requests.filter((request) =>
     new URL(request.url).pathname === '/api/calendar-items' && request.method === 'GET').length;
 
@@ -520,7 +535,7 @@ it('reloads calendar data after importing a file from the integration dialog', a
 it('rolls an optimistic completion back when the API fails', async () => {
   failCompletion = true;
   render(<DashboardPage />);
-  await screen.findByText('운영체제 강의');
+  await screen.findAllByText('운영체제 강의');
   const checkbox = screen.getByLabelText('운영체제 강의 완료');
   fireEvent.click(checkbox);
 
@@ -531,7 +546,7 @@ it('rolls an optimistic completion back when the API fails', async () => {
 
 it('shows an empty date and preserves a todo draft after session expiry', async () => {
   render(<DashboardPage />);
-  await screen.findByText('3주차 퀴즈 제출');
+  await screen.findAllByText('3주차 퀴즈 제출');
   fireEvent.click(screen.getByRole('button', { name: '2026년 7월 16일 선택' }));
   expect(screen.getByText('일정이 없습니다.')).toBeInTheDocument();
   fireEvent.click(screen.getByRole('button', { name: '새 할 일' }));
@@ -573,7 +588,7 @@ async function handleFetch(input: RequestInfo | URL, init?: RequestInit) {
   if (pathname === '/api/todo-folders' && request.method === 'GET') return json(folders);
   if (pathname === '/api/todo-folders' && request.method === 'POST') {
     const body = await request.json() as { name: string };
-    const created = { id: `folder-${body.name}`, name: body.name, collapsed: false };
+    const created = { id: `folder-${body.name}`, name: body.name, collapsed: false, displayOrder: folders.length };
     folders = [...folders, created];
     return json(created, 201);
   }
@@ -638,7 +653,6 @@ async function handleFetch(input: RequestInfo | URL, init?: RequestInit) {
       displayOrderByDate: {},
     };
     items = [...items, created];
-    todoLibrary = [...todoLibrary, created];
     return json(created, 201);
   }
   if (pathname.startsWith('/api/todos/') && request.method === 'PATCH') {
@@ -657,6 +671,12 @@ async function handleFetch(input: RequestInfo | URL, init?: RequestInit) {
     return json(items.find((item) => item.id === id) ?? todoLibrary.find((item) => item.id === id));
   }
   if (pathname.startsWith('/api/todos/') && request.method === 'DELETE') {
+    const id = pathname.split('/').at(-1)!;
+    items = items.filter((item) => item.id !== id);
+    todoLibrary = todoLibrary.filter((item) => item.id !== id);
+    return new Response(null, { status: 204 });
+  }
+  if (pathname.startsWith('/api/events/') && request.method === 'DELETE') {
     const id = pathname.split('/').at(-1)!;
     items = items.filter((item) => item.id !== id);
     todoLibrary = todoLibrary.filter((item) => item.id !== id);

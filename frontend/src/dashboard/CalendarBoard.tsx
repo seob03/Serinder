@@ -1,5 +1,6 @@
 import type { CalendarItem } from '../api/calendar';
 import { CALENDAR_DRAG_TYPE } from '../todos/todoScheduling';
+import { OverflowTitle } from './OverflowTitle';
 
 interface CalendarBoardProps {
   month: Date;
@@ -53,7 +54,7 @@ export function CalendarBoard(props: CalendarBoardProps) {
                 props.onContextMenu?.(chip.item, event.clientX, event.clientY);
               }}
               onClick={() => chip.item ? props.onSelectItem(chip.item) : props.onSelectDate(key)}>
-              {chip.item?.important && <span aria-label="중요">★ </span>}{chip.title}</button>)}
+              <OverflowTitle text={`${chip.item?.important ? '★ ' : ''}${chip.title}`} /></button>)}
             {chips.length > 3 && <span className="overflow-count">외 {chips.length - 3}개</span>}
           </div>
         </div>;

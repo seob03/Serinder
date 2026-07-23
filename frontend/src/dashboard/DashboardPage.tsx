@@ -1,8 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  createLibraryTodo, createRecurringSchedule, createTodo, createTodoFolder, deleteRecurringSchedule, deleteTodo,
+  createLibraryTodo, createRecurringSchedule, createTodo, createTodoFolder, deleteImportedEvent,
+  deleteRecurringSchedule, deleteTodo,
   deleteTodoFolder, getCalendarItems, getCourses, getRecurringSchedules, getTodoFolders,
   getTodoLibrary, getCalendarSubscription, reorderCalendarItems, refreshCalendarSubscription,
+  reorderTodoFolders,
   saveCalendarSubscription, deleteCalendarSubscription, moveCalendarItem, updateCourseColor, updateImportedEvent,
   updateRecurringSchedule, updateTodo, updateTodoFolder,
   type CalendarItem, type CalendarSubscription, type Course, type RecurringSchedule,
@@ -159,7 +161,6 @@ export function DashboardPage({ userEmail, onLogout }: DashboardPageProps = {}) 
     } else {
       const created = await createTodo(input);
       setItems((current) => [...current, created]);
-      setTodoLibrary((current) => upsert(current, created));
       setSelectedItem(created);
     }
     setCreating(false);
@@ -177,7 +178,7 @@ export function DashboardPage({ userEmail, onLogout }: DashboardPageProps = {}) 
   async function addFolder(name: string) {
     try {
       const created = await createTodoFolder(name);
-      setFolders((current) => [...current, created].sort((left, right) => left.name.localeCompare(right.name, 'ko')));
+      setFolders((current) => [...current, created]);
     } catch { setError('Todo 폴더를 만들지 못했습니다.'); }
   }
 
@@ -186,7 +187,19 @@ export function DashboardPage({ userEmail, onLogout }: DashboardPageProps = {}) 
       const created = await createLibraryTodo({ title });
       setTodoLibrary((current) => upsert(current, created));
     } catch {
-      setError('임시 Todo를 만들지 못했습니다.');
+      setError('Todo를 만들지 못했습니다.');
+    }
+  }
+
+  async function reorderFolders(folderIds: string[]) {
+    const before = folders;
+    const byId = new Map(folders.map((folder) => [folder.id, folder]));
+    setFolders(folderIds.map((id, index) => ({ ...byId.get(id)!, displayOrder: index })));
+    try {
+      setFolders(await reorderTodoFolders(folderIds));
+    } catch {
+      setFolders(before);
+      setError('Todo 폴더 순서를 저장하지 못했습니다.');
     }
   }
 
@@ -434,13 +447,14 @@ export function DashboardPage({ userEmail, onLogout }: DashboardPageProps = {}) 
     setDeleteCandidate(null);
     setContextMenu(null);
     try {
-      await deleteTodo(deleting.id);
+      if (deleting.type === 'IMPORTED_EVENT') await deleteImportedEvent(deleting.id);
+      else await deleteTodo(deleting.id);
       if (selectedItem && sameItem(selectedItem, deleting)) setSelectedItem(null);
       reloadCalendarData();
     } catch {
       setItems(beforeItems);
       setTodoLibrary(beforeLibrary);
-      setError('할 일을 삭제하지 못했습니다. 다시 시도해 주세요.');
+      setError('일정을 삭제하지 못했습니다. 다시 시도해 주세요.');
     }
   }
 
@@ -472,7 +486,8 @@ export function DashboardPage({ userEmail, onLogout }: DashboardPageProps = {}) 
         <Sidebar view={view} onView={setView}
         folders={folders} todos={todoLibrary}
         onCreateTodo={addLibraryTodo} onCreateFolder={addFolder} onUpdateFolder={changeFolder}
-        onDeleteFolder={removeFolder} onMoveTodo={moveToLibrary}
+        onDeleteFolder={removeFolder} onMoveTodo={moveToLibrary} onReorderFolders={reorderFolders}
+        interactionResetKey={calendarView}
         recurringSchedules={recurringSchedules} onCreateRecurring={addRecurring}
         onUpdateRecurring={changeRecurring} onDeleteRecurring={removeRecurring}
         onSelectTodo={selectItem} onOpenIntegration={() => setIntegrationOpen(true)}
