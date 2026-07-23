@@ -10,13 +10,28 @@ const item: CalendarItem = {
   displayOrder: 0, displayOrderByDate: {},
 };
 
-it('requests deletion and closes with Escape', () => {
+it('offers archive and deletion for a personal todo and closes with Escape', () => {
   const onRequestDelete = vi.fn();
+  const onArchive = vi.fn();
   const onClose = vi.fn();
-  render(<ItemContextMenu item={item} x={30} y={40} onRequestDelete={onRequestDelete} onClose={onClose} />);
+  render(<ItemContextMenu item={item} x={30} y={40} onRequestDelete={onRequestDelete}
+    onArchive={onArchive} onClose={onClose} />);
 
+  fireEvent.click(screen.getByRole('menuitem', { name: '보관' }));
+  expect(onArchive).toHaveBeenCalledWith(item);
   fireEvent.click(screen.getByRole('menuitem', { name: '삭제' }));
   expect(onRequestDelete).toHaveBeenCalledWith(item);
   fireEvent.keyDown(document, { key: 'Escape' });
   expect(onClose).toHaveBeenCalled();
+});
+
+it('lets an imported event be archived without exposing deletion', () => {
+  const imported = { ...item, type: 'IMPORTED_EVENT' as const, courseId: 'course-1', courseName: '자료구조' };
+  const onArchive = vi.fn();
+  render(<ItemContextMenu item={imported} x={30} y={40} onRequestDelete={vi.fn()}
+    onArchive={onArchive} onClose={vi.fn()} />);
+
+  fireEvent.click(screen.getByRole('menuitem', { name: '보관' }));
+  expect(onArchive).toHaveBeenCalledWith(imported);
+  expect(screen.queryByRole('menuitem', { name: '삭제' })).not.toBeInTheDocument();
 });

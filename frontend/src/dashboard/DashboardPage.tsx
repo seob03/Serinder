@@ -51,9 +51,9 @@ export function DashboardPage({ userEmail, onLogout }: DashboardPageProps = {}) 
   const [contextMenu, setContextMenu] = useState<{ item: CalendarItem; x: number; y: number } | null>(null);
   const [deleteCandidate, setDeleteCandidate] = useState<CalendarItem | null>(null);
   const [error, setError] = useState('');
-  const [loading, setLoading] = useState(true);
   const weeklyDialogWasOpen = useRef(false);
   const placementSequence = useRef(new Map<string, number>());
+  const calendarCache = useRef(new Map<string, CalendarItem[]>());
 
   useEffect(() => {
     const open = calendarView === 'week' && (creating || selectedItem !== null);
@@ -104,16 +104,22 @@ export function DashboardPage({ userEmail, onLogout }: DashboardPageProps = {}) 
 
   useEffect(() => {
     let active = true;
-    const fromKey = calendarView === 'month'
-      ? localDateKey(new Date(month.getFullYear(), month.getMonth(), 1))
-      : weekStart;
-    const toKey = calendarView === 'month'
-      ? localDateKey(new Date(month.getFullYear(), month.getMonth() + 1, 1))
-      : addDaysToDateKey(weekStart, 7);
-    setLoading(true);
-    getCalendarItems(seoulMidnight(fromKey), seoulMidnight(toKey)).then((loaded) => { if (active) setItems(loaded); })
-      .catch(() => { if (active) setError('일정을 불러오지 못했습니다.'); })
-      .finally(() => { if (active) setLoading(false); });
+    const range = calendarRange(calendarView, month, weekStart);
+    const cacheKey = rangeKey(dataRevision, range);
+    const cached = calendarCache.current.get(cacheKey);
+    if (cached) setItems(cached);
+
+    getCalendarItems(seoulMidnight(range.from), seoulMidnight(range.to)).then((loaded) => {
+      calendarCache.current.set(cacheKey, loaded);
+      if (active) setItems(loaded);
+      adjacentCalendarRanges(calendarView, month, weekStart).forEach((adjacent) => {
+        const adjacentKey = rangeKey(dataRevision, adjacent);
+        if (calendarCache.current.has(adjacentKey)) return;
+        void getCalendarItems(seoulMidnight(adjacent.from), seoulMidnight(adjacent.to))
+          .then((prefetched) => calendarCache.current.set(adjacentKey, prefetched))
+          .catch(() => undefined);
+      });
+    }).catch(() => { if (active) setError('일정을 불러오지 못했습니다.'); });
     return () => { active = false; };
   }, [calendarView, dataRevision, month, weekStart]);
 
@@ -409,7 +415,13 @@ export function DashboardPage({ userEmail, onLogout }: DashboardPageProps = {}) 
   }
 
   function showContextMenu(item: CalendarItem, x: number, y: number) {
-    if (item.type === 'PERSONAL_TODO') setContextMenu({ item, x, y });
+    setContextMenu({ item, x, y });
+  }
+
+  async function archiveItem(item: CalendarItem) {
+    setContextMenu(null);
+    const rootOrder = todoLibrary.filter((candidate) => candidate.folderId === null).length;
+    await moveItem(item, { scheduledDate: null, folderId: null, displayOrder: rootOrder });
   }
 
   async function confirmContextDelete() {
@@ -455,17 +467,18 @@ export function DashboardPage({ userEmail, onLogout }: DashboardPageProps = {}) 
     <div className="dashboard-left">
       <PanelToggle side="left" expanded={leftPanelVisible} controls="dashboard-sidebar"
         onToggle={() => setLeftPanelVisible(!leftPanelVisible)} />
-      {leftPanelVisible && <div id="dashboard-sidebar"><Sidebar view={view} onView={setView}
+      <div id="dashboard-sidebar" className="sidebar-shell" data-open={leftPanelVisible}
+        aria-hidden={!leftPanelVisible} inert={!leftPanelVisible}>
+        <Sidebar view={view} onView={setView}
         folders={folders} todos={todoLibrary}
         onCreateTodo={addLibraryTodo} onCreateFolder={addFolder} onUpdateFolder={changeFolder}
         onDeleteFolder={removeFolder} onMoveTodo={moveToLibrary}
         recurringSchedules={recurringSchedules} onCreateRecurring={addRecurring}
         onUpdateRecurring={changeRecurring} onDeleteRecurring={removeRecurring}
         onSelectTodo={selectItem} onOpenIntegration={() => setIntegrationOpen(true)}
-        userEmail={userEmail} onLogout={onLogout} onTodoContextMenu={showContextMenu} /></div>}
+        userEmail={userEmail} onLogout={onLogout} onTodoContextMenu={showContextMenu} /></div>
     </div>
     <main className="dashboard-main">
-      {loading && <p role="status">일정을 불러오는 중…</p>}
       {calendarView === 'month' ? <CalendarBoard month={month} items={visibleItems} selectedDate={selectedDate}
         onPrevious={() => setMonth(new Date(month.getFullYear(), month.getMonth() - 1, 1))}
         onNext={() => setMonth(new Date(month.getFullYear(), month.getMonth() + 1, 1))}
@@ -522,6 +535,7 @@ export function DashboardPage({ userEmail, onLogout }: DashboardPageProps = {}) 
     onSaveSubscription={saveSubscription} onRefreshSubscription={refreshSubscription}
     onDeleteSubscription={removeSubscription} />
   {contextMenu && <ItemContextMenu {...contextMenu} onClose={() => setContextMenu(null)}
+    onArchive={(item) => void archiveItem(item)}
     onRequestDelete={(item) => { setContextMenu(null); setDeleteCandidate(item); }} />}
   {deleteCandidate && <div className="confirm-backdrop" role="presentation">
     <section className="delete-confirm" role="dialog" aria-modal="true" aria-labelledby="delete-confirm-title">
@@ -588,4 +602,34 @@ function moveInstantToDate(value: string, date: string, allDay: boolean) {
     timeZone: 'Asia/Seoul', hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23',
   }).format(new Date(value));
   return new Date(`${date}T${time}+09:00`).toISOString();
+}
+
+interface CalendarRange {
+  from: string;
+  to: string;
+}
+
+function calendarRange(view: 'month' | 'week', month: Date, weekStart: string): CalendarRange {
+  if (view === 'week') return { from: weekStart, to: addDaysToDateKey(weekStart, 7) };
+  return {
+    from: localDateKey(new Date(month.getFullYear(), month.getMonth(), 1)),
+    to: localDateKey(new Date(month.getFullYear(), month.getMonth() + 1, 1)),
+  };
+}
+
+function adjacentCalendarRanges(view: 'month' | 'week', month: Date, weekStart: string): CalendarRange[] {
+  if (view === 'week') {
+    return [-7, 7].map((offset) => {
+      const from = addDaysToDateKey(weekStart, offset);
+      return { from, to: addDaysToDateKey(from, 7) };
+    });
+  }
+  return [-1, 1].map((offset) => {
+    const adjacent = new Date(month.getFullYear(), month.getMonth() + offset, 1);
+    return calendarRange('month', adjacent, weekStart);
+  });
+}
+
+function rangeKey(revision: number, range: CalendarRange) {
+  return `${revision}:${range.from}:${range.to}`;
 }

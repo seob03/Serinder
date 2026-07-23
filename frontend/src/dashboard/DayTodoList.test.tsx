@@ -68,3 +68,25 @@ it('uses either half of a target card as a precise drop target', () => {
   fireEvent.drop(target, { dataTransfer });
   expect(onReorder).toHaveBeenCalledWith('PERSONAL_TODO:first', 'PERSONAL_TODO:second', 'after');
 });
+
+it('clears an active insertion marker when the shared drag ends elsewhere', () => {
+  const todos = [item('first', '첫 번째'), item('second', '두 번째')];
+  const { rerender } = render(<DayTodoList date="2026-07-14" items={todos}
+    onToggle={vi.fn()} onSelect={vi.fn()} draggedItemKey="PERSONAL_TODO:first" />);
+  const slot = screen.getByLabelText('두 번째 일정 앞에 놓기');
+  fireEvent.dragEnter(slot, { dataTransfer: { getData: vi.fn(), dropEffect: '' } });
+  expect(screen.getByText('여기에 놓기')).toBeInTheDocument();
+
+  rerender(<DayTodoList date="2026-07-14" items={todos}
+    onToggle={vi.fn()} onSelect={vi.fn()} draggedItemKey={null} />);
+  expect(screen.queryByText('여기에 놓기')).not.toBeInTheDocument();
+  expect(slot).toHaveAttribute('data-active', 'false');
+});
+
+it('keeps the today-basis note out of compact cards', () => {
+  const due = { ...item('due', '마감 일정'), endsAt: '2030-07-18T15:00:00Z' };
+  render(<DayTodoList date="2026-07-14" items={[due]} onToggle={vi.fn()} onSelect={vi.fn()} />);
+
+  expect(screen.getByText(/마감까지/)).toBeInTheDocument();
+  expect(screen.queryByText(/오늘 기준/)).not.toBeInTheDocument();
+});

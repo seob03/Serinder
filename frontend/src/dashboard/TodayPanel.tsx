@@ -25,6 +25,7 @@ export function TodayPanel(props: TodayPanelProps) {
     <progress max={Math.max(props.items.length, 1)} value={completed}>{completed} / {props.items.length}</progress>
     {props.error && <p className="form-error" role="alert">{props.error}</p>}
     <DayTodoList date={props.date} items={props.items} onToggle={props.onToggle} onSelect={props.onSelect}
-      onDropItem={props.onDropItem} onReorder={props.onReorder} onContextMenu={props.onContextMenu} />
+      onDropItem={props.onDropItem} onReorder={props.onReorder} onContextMenu={props.onContextMenu}
+      marqueeTitles />
   </aside>;
 }

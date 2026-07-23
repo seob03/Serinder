@@ -87,3 +87,26 @@ it('collapses the sidebar to a zero-width rail and stacks date fields in narrow 
   expect(getComputedStyle(document.querySelector('.dashboard-right .todo-date-grid')!).gridTemplateColumns).toBe('1fr');
   expect(parseFloat(getComputedStyle(document.querySelector('.todo-date-grid input')!).minWidth)).toBe(0);
 });
+
+it('uses a narrower monthly sidebar, wider today panel, and scroll-contained day list', () => {
+  document.body.innerHTML = `
+    <div class="dashboard-layout right-panel-open left-panel-open">
+      <aside class="dashboard-left"></aside><main></main>
+      <aside class="dashboard-right"><section class="today-panel"><div class="today-drop-surface"></div></section></aside>
+    </div>`;
+
+  const layout = getComputedStyle(document.querySelector('.dashboard-layout')!);
+  expect(layout.getPropertyValue('--left-panel-width').trim()).toBe('15rem');
+  expect(layout.getPropertyValue('--right-panel-width').trim()).toBe('24rem');
+  expect(getComputedStyle(document.querySelector('.today-panel')!).maxHeight).toContain('100vh');
+  expect(getComputedStyle(document.querySelector('.today-drop-surface')!).overflowY).toBe('auto');
+});
+
+it('indents temporary todos nested inside a folder', () => {
+  document.body.innerHTML = `
+    <section class="todo-folder"><ul class="sidebar-todo-list"><li>할 일</li></ul></section>`;
+
+  const nested = getComputedStyle(document.querySelector('.todo-folder .sidebar-todo-list')!);
+  expect(parseFloat(nested.marginLeft)).toBeGreaterThan(0);
+  expect(parseFloat(nested.paddingLeft)).toBeGreaterThan(0);
+});

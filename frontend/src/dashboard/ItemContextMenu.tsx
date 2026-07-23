@@ -1,16 +1,17 @@
 import { useEffect, useRef } from 'react';
 import type { CalendarItem } from '../api/calendar';
-import { TrashIcon } from './Icons';
+import { FolderIcon, TrashIcon } from './Icons';
 
 interface ItemContextMenuProps {
   item: CalendarItem;
   x: number;
   y: number;
   onRequestDelete(item: CalendarItem): void;
+  onArchive(item: CalendarItem): void;
   onClose(): void;
 }
 
-export function ItemContextMenu({ item, x, y, onRequestDelete, onClose }: ItemContextMenuProps) {
+export function ItemContextMenu({ item, x, y, onRequestDelete, onArchive, onClose }: ItemContextMenuProps) {
   const ref = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -29,9 +30,14 @@ export function ItemContextMenu({ item, x, y, onRequestDelete, onClose }: ItemCo
   }, [onClose]);
 
   return <div ref={ref} className="item-context-menu" role="menu" aria-label={`${item.title} 메뉴`}
-    style={{ left: Math.min(x, window.innerWidth - 180), top: Math.min(y, window.innerHeight - 70) }}>
-    <button role="menuitem" type="button" onClick={() => onRequestDelete(item)}>
+    style={{ left: Math.min(x, window.innerWidth - 180), top: Math.min(y, window.innerHeight - 110) }}>
+    {!item.inLibrary && <button className="archive-action" role="menuitem" type="button"
+      onClick={() => onArchive(item)}>
+      <FolderIcon /> 보관
+    </button>}
+    {item.type === 'PERSONAL_TODO' && <button className="delete-action" role="menuitem" type="button"
+      onClick={() => onRequestDelete(item)}>
       <TrashIcon /> 삭제
-    </button>
+    </button>}
   </div>;
 }

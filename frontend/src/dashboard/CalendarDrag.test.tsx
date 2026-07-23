@@ -145,7 +145,7 @@ it('keeps the dragged item visible to another week column and preserves the targ
   );
 });
 
-it('offers right-click actions only for personal todos on month and day surfaces', () => {
+it('offers right-click actions for every calendar card on month and day surfaces', () => {
   const onContextMenu = vi.fn();
   const personal = item('personal', '개인 할 일');
   const imported: CalendarItem = {
@@ -159,8 +159,9 @@ it('offers right-click actions only for personal todos on month and day surfaces
     onToday={vi.fn()} onExpandWeek={vi.fn()} />);
   fireEvent.contextMenu(screen.getByRole('button', { name: '개인 할 일' }), { clientX: 10, clientY: 20 });
   fireEvent.contextMenu(screen.getByRole('button', { name: '가져온 일정' }), { clientX: 30, clientY: 40 });
-  expect(onContextMenu).toHaveBeenCalledTimes(1);
+  expect(onContextMenu).toHaveBeenCalledTimes(2);
   expect(onContextMenu).toHaveBeenCalledWith(personal, 10, 20);
+  expect(onContextMenu).toHaveBeenCalledWith(imported, 30, 40);
   unmount();
 
   onContextMenu.mockClear();
@@ -168,8 +169,9 @@ it('offers right-click actions only for personal todos on month and day surfaces
     onSelect={vi.fn()} onCreate={vi.fn()} onContextMenu={onContextMenu} />);
   fireEvent.contextMenu(screen.getByRole('listitem', { name: '개인 할 일 일정' }), { clientX: 50, clientY: 60 });
   fireEvent.contextMenu(screen.getByRole('listitem', { name: '가져온 일정 일정' }), { clientX: 70, clientY: 80 });
-  expect(onContextMenu).toHaveBeenCalledTimes(1);
+  expect(onContextMenu).toHaveBeenCalledTimes(2);
   expect(onContextMenu).toHaveBeenCalledWith(personal, 50, 60);
+  expect(onContextMenu).toHaveBeenCalledWith(imported, 70, 80);
 });
 
 it('shows timed ranges without arrow reorder controls', () => {
@@ -179,4 +181,19 @@ it('shows timed ranges without arrow reorder controls', () => {
     error="" onToggle={vi.fn()} onSelect={vi.fn()} onCreate={vi.fn()} onReorder={vi.fn()} />);
   expect(screen.getByText('09:00–11:00')).toBeInTheDocument();
   expect(screen.queryByRole('button', { name: /위로 이동|아래로 이동/ })).not.toBeInTheDocument();
+});
+
+it('turns an overflowing monthly title into a looping marquee', () => {
+  render(<TodayPanel date="2026-07-14" items={[item('long', '아주 길어서 끝까지 보이지 않는 일정 제목')]}
+    error="" onToggle={vi.fn()} onSelect={vi.fn()} onCreate={vi.fn()} />);
+  const measure = document.querySelector<HTMLElement>('.todo-title-measure')!;
+  Object.defineProperties(measure, {
+    scrollWidth: { configurable: true, value: 320 },
+    clientWidth: { configurable: true, value: 100 },
+  });
+  fireEvent(window, new Event('resize'));
+
+  const marquee = measure.closest('.todo-title-marquee')!;
+  expect(marquee).toHaveAttribute('data-overflow', 'true');
+  expect(marquee.querySelectorAll('.todo-title-track > span')).toHaveLength(2);
 });

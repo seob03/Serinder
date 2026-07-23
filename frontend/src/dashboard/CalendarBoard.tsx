@@ -48,7 +48,7 @@ export function CalendarBoard(props: CalendarBoardProps) {
               aria-label={chip.ariaLabel}
               className={`calendar-chip${chip.completed ? ' completed' : ''}`} style={{ '--item-color': chip.color } as React.CSSProperties}
               onContextMenu={(event) => {
-                if (chip.item?.type !== 'PERSONAL_TODO') return;
+                if (!chip.item) return;
                 event.preventDefault();
                 props.onContextMenu?.(chip.item, event.clientX, event.clientY);
               }}

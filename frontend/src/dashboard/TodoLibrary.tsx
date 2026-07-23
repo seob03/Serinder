@@ -148,7 +148,6 @@ function TodoCards({ items, onSelect, onContextMenu }: {
     {items.map((item) => <li key={calendarItemKey(item)} draggable aria-label={item.title} title={item.title}
       style={{ '--item-color': item.color } as React.CSSProperties}
       onContextMenu={(event) => {
-        if (item.type !== 'PERSONAL_TODO') return;
         event.preventDefault();
         onContextMenu?.(item, event.clientX, event.clientY);
       }}

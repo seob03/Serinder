@@ -69,6 +69,18 @@ it('collapses only the left panel and keeps the selected-day panel visible', asy
   expect(screen.getByRole('heading', { name: '7월 14일 일정' })).toBeInTheDocument();
 });
 
+it('keeps the calendar rendered without a loading message while changing ranges', async () => {
+  render(<DashboardPage />);
+  await screen.findByText('3주차 퀴즈 제출');
+
+  fireEvent.click(screen.getByRole('button', { name: '다음 달' }));
+  expect(screen.getByRole('region', { name: '월간 달력' })).toBeInTheDocument();
+  expect(screen.queryByRole('status')).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: '주간 확대' }));
+  expect(screen.getByRole('region', { name: '주간 달력' })).toBeInTheDocument();
+  expect(screen.queryByRole('status')).not.toBeInTheDocument();
+});
+
 it('keeps separate monthly and weekly sidebar states and shows profile only with the sidebar', async () => {
   render(<DashboardPage userEmail="student@sejong.ac.kr" onLogout={vi.fn()} />);
   await screen.findByRole('heading', { name: '세린더' });
@@ -435,6 +447,23 @@ it('moves a weekly card into the exact slot of another day', async () => {
       { type: 'IMPORTED_EVENT', id: 'event-4', displayOrder: 4 },
     ],
   });
+});
+
+it('archives any scheduled calendar card into the root temporary library', async () => {
+  render(<DashboardPage />);
+  const card = await screen.findByRole('listitem', { name: '운영체제 강의 일정' });
+  fireEvent.contextMenu(card, { clientX: 20, clientY: 30 });
+  fireEvent.click(screen.getByRole('menuitem', { name: '보관' }));
+
+  await waitFor(() => expect(requests.some((request) =>
+    new URL(request.url).pathname === '/api/calendar-items/IMPORTED_EVENT/event-os/placement'
+    && request.method === 'PATCH')).toBe(true));
+  const archiveRequest = requests.find((request) =>
+    new URL(request.url).pathname === '/api/calendar-items/IMPORTED_EVENT/event-os/placement')!;
+  await expect(archiveRequest.clone().json()).resolves.toEqual({
+    scheduledDate: null, folderId: null, displayOrder: 0,
+  });
+  expect(await screen.findByRole('button', { name: '운영체제 강의 할 일 열기' })).toBeInTheDocument();
 });
 
 it('loads the full todo library independently from the visible calendar range', async () => {
