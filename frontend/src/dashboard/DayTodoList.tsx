@@ -167,12 +167,12 @@ function DropSlot({ targetKey, placement, label, draggedKey, activeSlot, onActiv
 
 function OverflowMarquee({ text }: { text: string }) {
   const measureRef = useRef<HTMLSpanElement>(null);
-  const [overflowing, setOverflowing] = useState(false);
+  const [overflowDistance, setOverflowDistance] = useState(0);
 
   useLayoutEffect(() => {
     const element = measureRef.current;
     if (!element) return;
-    const update = () => setOverflowing(element.scrollWidth > element.clientWidth + 1);
+    const update = () => setOverflowDistance(Math.max(0, element.scrollWidth - element.clientWidth));
     update();
     const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(update);
     observer?.observe(element);
@@ -183,10 +183,16 @@ function OverflowMarquee({ text }: { text: string }) {
     };
   }, [text]);
 
-  return <span className="todo-title-marquee" data-overflow={overflowing} title={text}>
+  const overflowing = overflowDistance > 1;
+  const duration = Math.min(8, Math.max(2.5, overflowDistance / 55));
+  return <span className="todo-title-marquee" data-overflow={overflowing} title={text}
+    style={{
+      '--marquee-distance': `${overflowDistance}px`,
+      '--marquee-duration': `${duration}s`,
+    } as React.CSSProperties}>
     <span ref={measureRef} className="todo-title-measure">{text}</span>
     {overflowing && <span className="todo-title-track" aria-hidden="true">
-      <span>{text}</span><span>{text}</span>
+      <span>{text}</span>
     </span>}
   </span>;
 }

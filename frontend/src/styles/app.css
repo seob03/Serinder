@@ -273,10 +273,9 @@ button:disabled { cursor: wait; opacity: 0.65; }
 .todo-title-marquee { position: relative; display: block; min-width: 0; overflow: hidden; white-space: nowrap; }
 .todo-title-measure { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .todo-title-marquee[data-overflow='true'] .todo-title-measure { visibility: hidden; }
-.todo-title-track { position: absolute; inset: 0 auto auto 0; display: flex; gap: 2rem; width: max-content; will-change: transform; }
-.todo-title-marquee[data-overflow='true']:hover .todo-title-track { animation: todo-title-marquee 7s linear infinite; }
+.todo-title-track { position: absolute; inset: 0 auto auto 0; display: flex; width: max-content; transform: translateX(0); transition: transform 320ms ease-out; will-change: transform; }
+.todo-title-marquee[data-overflow='true']:hover .todo-title-track { transform: translateX(calc(-1 * var(--marquee-distance))); transition-duration: var(--marquee-duration); transition-timing-function: linear; }
 .todo-title-track > span { flex: 0 0 auto; overflow: visible; text-overflow: clip; }
-@keyframes todo-title-marquee { from { transform: translateX(0); } to { transform: translateX(calc(-50% - 1rem)); } }
 .drag-grip { display: grid; place-items: center; width: 1.75rem; height: 2.25rem; color: var(--color-muted); pointer-events: none; }
 .today-drop-slot { display: grid; place-items: center; min-height: 0; overflow: hidden; color: var(--color-burgundy); border-top: 2px solid transparent; opacity: 0; transition: min-height 120ms ease, opacity 120ms ease, border-color 120ms ease; }
 .today-item + .today-drop-slot:not(:last-child) { min-height: 0.28rem; }
@@ -288,7 +287,7 @@ button:disabled { cursor: wait; opacity: 0.65; }
 .today-list .deadline-status { color: var(--color-burgundy); font-weight: 800; }
 .deadline-status span { color: var(--color-muted); font-size: 0.84em; font-weight: 600; }
 .empty-day { padding: 2rem 0; text-align: center; }
-@media (prefers-reduced-motion: reduce) { .dashboard-layout, .sidebar-shell, .today-item, .today-drop-slot { transition: none; } .todo-title-track { animation: none !important; } }
+@media (prefers-reduced-motion: reduce) { .dashboard-layout, .sidebar-shell, .today-item, .today-drop-slot, .todo-title-track { transition: none; } .todo-title-marquee[data-overflow='true']:hover .todo-title-track { transform: none; } }
 .item-detail label, .todo-editor label { display: grid; gap: 0.35rem; margin-top: 0.9rem; font-weight: 700; }
 .item-detail input, .item-detail textarea, .todo-editor input, .todo-editor textarea, .todo-editor select { width: 100%; padding: 0.65rem; color: var(--color-navy); background: white; border: 1px solid var(--color-border); border-radius: 0.45rem; }
 .item-detail textarea, .todo-editor textarea { min-height: 7rem; resize: vertical; }

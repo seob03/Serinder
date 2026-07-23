@@ -183,7 +183,7 @@ it('shows timed ranges without arrow reorder controls', () => {
   expect(screen.queryByRole('button', { name: /위로 이동|아래로 이동/ })).not.toBeInTheDocument();
 });
 
-it('turns an overflowing monthly title into a looping marquee', () => {
+it('moves an overflowing monthly title once by its exact hidden width', () => {
   render(<TodayPanel date="2026-07-14" items={[item('long', '아주 길어서 끝까지 보이지 않는 일정 제목')]}
     error="" onToggle={vi.fn()} onSelect={vi.fn()} onCreate={vi.fn()} />);
   const measure = document.querySelector<HTMLElement>('.todo-title-measure')!;
@@ -195,5 +195,7 @@ it('turns an overflowing monthly title into a looping marquee', () => {
 
   const marquee = measure.closest('.todo-title-marquee')!;
   expect(marquee).toHaveAttribute('data-overflow', 'true');
-  expect(marquee.querySelectorAll('.todo-title-track > span')).toHaveLength(2);
+  expect(marquee).toHaveStyle('--marquee-distance: 220px');
+  expect(marquee).toHaveStyle('--marquee-duration: 4s');
+  expect(marquee.querySelectorAll('.todo-title-track > span')).toHaveLength(1);
 });
