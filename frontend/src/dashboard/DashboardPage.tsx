@@ -1,10 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  createLibraryTodo, createTodo, createTodoFolder, deleteTodo, deleteTodoFolder, getCalendarItems, getCourses, getTodoFolders,
+  createLibraryTodo, createRecurringSchedule, createTodo, createTodoFolder, deleteRecurringSchedule, deleteTodo,
+  deleteTodoFolder, getCalendarItems, getCourses, getRecurringSchedules, getTodoFolders,
   getTodoLibrary, getCalendarSubscription, reorderCalendarItems, refreshCalendarSubscription,
   saveCalendarSubscription, deleteCalendarSubscription, moveCalendarItem, updateCourseColor, updateImportedEvent,
-  updateTodo, updateTodoFolder,
-  type CalendarItem, type CalendarSubscription, type Course, type TodoFolder, type TodoInput,
+  updateRecurringSchedule, updateTodo, updateTodoFolder,
+  type CalendarItem, type CalendarSubscription, type Course, type RecurringSchedule,
+  type RecurringScheduleInput, type TodoFolder, type TodoInput,
 } from '../api/calendar';
 import { TodoEditor } from '../todos/TodoEditor';
 import { CalendarIntegrationDialog } from '../import/CalendarIntegrationDialog';
@@ -37,6 +39,7 @@ export function DashboardPage({ userEmail, onLogout }: DashboardPageProps = {}) 
   const [folders, setFolders] = useState<TodoFolder[]>([]);
   const [items, setItems] = useState<CalendarItem[]>([]);
   const [todoLibrary, setTodoLibrary] = useState<CalendarItem[]>([]);
+  const [recurringSchedules, setRecurringSchedules] = useState<RecurringSchedule[]>([]);
   const [subscription, setSubscription] = useState<CalendarSubscription>({ configured: false });
   const [dataRevision, setDataRevision] = useState(0);
   const [integrationOpen, setIntegrationOpen] = useState(false);
@@ -87,6 +90,13 @@ export function DashboardPage({ userEmail, onLogout }: DashboardPageProps = {}) 
     let active = true;
     getTodoFolders().then((loaded) => { if (active) setFolders(loaded); })
       .catch(() => { if (active) setError('Todo 폴더를 불러오지 못했습니다.'); });
+    return () => { active = false; };
+  }, [dataRevision]);
+
+  useEffect(() => {
+    let active = true;
+    getRecurringSchedules().then((loaded) => { if (active) setRecurringSchedules(loaded); })
+      .catch(() => { if (active) setError('반복 일정을 불러오지 못했습니다.'); });
     return () => { active = false; };
   }, [dataRevision]);
 
@@ -199,6 +209,39 @@ export function DashboardPage({ userEmail, onLogout }: DashboardPageProps = {}) 
     catch {
       setFolders(beforeFolders); setItems(beforeItems); setTodoLibrary(beforeLibrary);
       setError('Todo 폴더를 삭제하지 못했습니다.');
+    }
+  }
+
+  async function addRecurring(input: RecurringScheduleInput) {
+    try {
+      const created = await createRecurringSchedule(input);
+      setRecurringSchedules((current) => [...current, created]);
+      reloadCalendarData();
+    } catch {
+      setError('반복 일정을 만들지 못했습니다.');
+      throw new Error('create recurring failed');
+    }
+  }
+
+  async function changeRecurring(id: string, input: RecurringScheduleInput) {
+    try {
+      const updated = await updateRecurringSchedule(id, input);
+      setRecurringSchedules((current) => current.map((schedule) => schedule.id === id ? updated : schedule));
+      reloadCalendarData();
+    } catch {
+      setError('반복 일정 변경을 저장하지 못했습니다.');
+      throw new Error('update recurring failed');
+    }
+  }
+
+  async function removeRecurring(id: string) {
+    try {
+      await deleteRecurringSchedule(id);
+      setRecurringSchedules((current) => current.filter((schedule) => schedule.id !== id));
+      reloadCalendarData();
+    } catch {
+      setError('반복 일정을 삭제하지 못했습니다.');
+      throw new Error('delete recurring failed');
     }
   }
 
@@ -362,6 +405,8 @@ export function DashboardPage({ userEmail, onLogout }: DashboardPageProps = {}) 
         folders={folders} todos={todoLibrary}
         onCreateTodo={addLibraryTodo} onCreateFolder={addFolder} onUpdateFolder={changeFolder}
         onDeleteFolder={removeFolder} onMoveTodo={moveToLibrary}
+        recurringSchedules={recurringSchedules} onCreateRecurring={addRecurring}
+        onUpdateRecurring={changeRecurring} onDeleteRecurring={removeRecurring}
         onSelectTodo={selectItem} onOpenIntegration={() => setIntegrationOpen(true)} /></div>}
     </div>
     <main className="dashboard-main">

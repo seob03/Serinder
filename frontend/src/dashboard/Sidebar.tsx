@@ -1,4 +1,5 @@
-import type { CalendarItem, TodoFolder } from '../api/calendar';
+import type { CalendarItem, RecurringSchedule, RecurringScheduleInput, TodoFolder } from '../api/calendar';
+import { RecurringSchedules } from './RecurringSchedules';
 import { TodoLibrary } from './TodoLibrary';
 
 interface SidebarProps {
@@ -12,6 +13,10 @@ interface SidebarProps {
   onDeleteFolder?(id: string): Promise<void> | void;
   onSelectTodo?(todo: CalendarItem): void;
   onMoveTodo?(itemKey: string, folderId: string | null, displayOrder: number): Promise<void> | void;
+  recurringSchedules?: RecurringSchedule[];
+  onCreateRecurring?(input: RecurringScheduleInput): Promise<void> | void;
+  onUpdateRecurring?(id: string, input: RecurringScheduleInput): Promise<void> | void;
+  onDeleteRecurring?(id: string): Promise<void> | void;
   onOpenIntegration?(): void;
 }
 
@@ -34,6 +39,10 @@ export function Sidebar(props: SidebarProps) {
       onDeleteFolder={(id) => props.onDeleteFolder?.(id)}
       onSelectItem={(item) => props.onSelectTodo?.(item)}
       onMove={(itemKey, folderId, displayOrder) => props.onMoveTodo?.(itemKey, folderId, displayOrder)} />
+    <RecurringSchedules schedules={props.recurringSchedules ?? []}
+      onCreate={(input) => props.onCreateRecurring?.(input)}
+      onUpdate={(id, input) => props.onUpdateRecurring?.(id, input)}
+      onDelete={(id) => props.onDeleteRecurring?.(id)} />
     </div>
     <footer className="sidebar-footer">
       <button className="integration-launch" type="button" aria-label="ICS 연동하기" onClick={props.onOpenIntegration}>

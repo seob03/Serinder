@@ -492,6 +492,7 @@ async function handleFetch(input: RequestInfo | URL, init?: RequestInit) {
     return json({ created: 1, updated: 0, archived: 0, restored: 0, skipped: 0, skippedEvents: [] });
   }
   if (pathname === '/api/courses' && request.method === 'GET') return json(courses);
+  if (pathname === '/api/recurring-schedules' && request.method === 'GET') return json([]);
   if (pathname === '/api/calendar-items/library' && request.method === 'GET') return json(todoLibrary);
   if (pathname === '/api/calendar-subscriptions' && request.method === 'GET') return json(subscription);
   if (pathname === '/api/calendar-subscriptions' && request.method === 'PUT') {

@@ -61,6 +61,25 @@ export interface TodoFolder {
   collapsed: boolean;
 }
 
+export interface RecurringScheduleInput {
+  baseTitle: string;
+  firstDate: string;
+  intervalWeeks: number;
+  repeatUntil: string;
+  deadlineMode: 'FIXED_DATE' | 'RELATIVE';
+  fixedDeadline: string | null;
+  relativeAmount: number | null;
+  relativeUnit: 'DAY' | 'WEEK' | null;
+  color: string;
+  important: boolean;
+  note: string | null;
+}
+
+export interface RecurringSchedule extends RecurringScheduleInput {
+  id: string;
+  occurrences: CalendarItem[];
+}
+
 export function uploadCalendar(file: File): Promise<ImportResult> {
   const body = new FormData();
   body.append('file', file);
@@ -182,4 +201,24 @@ export function updateTodoFolder(id: string, patch: { name?: string; collapsed?:
 
 export function deleteTodoFolder(id: string) {
   return apiRequest<void>(`/api/todo-folders/${id}`, { method: 'DELETE' });
+}
+
+export function getRecurringSchedules() {
+  return apiRequest<RecurringSchedule[]>('/api/recurring-schedules');
+}
+
+export function createRecurringSchedule(input: RecurringScheduleInput) {
+  return apiRequest<RecurringSchedule>('/api/recurring-schedules', {
+    method: 'POST', body: JSON.stringify(input),
+  });
+}
+
+export function updateRecurringSchedule(id: string, input: RecurringScheduleInput) {
+  return apiRequest<RecurringSchedule>(`/api/recurring-schedules/${id}`, {
+    method: 'PATCH', body: JSON.stringify(input),
+  });
+}
+
+export function deleteRecurringSchedule(id: string) {
+  return apiRequest<void>(`/api/recurring-schedules/${id}`, { method: 'DELETE' });
 }
