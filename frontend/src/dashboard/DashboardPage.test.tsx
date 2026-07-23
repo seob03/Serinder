@@ -251,7 +251,7 @@ it('marks a monthly course summary complete only when every event is complete', 
   expect(within(dateCell).getByRole('button', { name: '자료구조 · 2개, 전체 완료' })).toHaveClass('completed');
 });
 
-it('shows a range item once in week with a title-only compact card', async () => {
+it('shows a range item once in week with its course on the compact card', async () => {
   items = [{
     ...imported('event-retreat', '여름 집중 세미나', '2026-07-13T15:00:00Z', courses[0]),
     endsAt: '2026-07-16T15:00:00Z', allDay: true,
@@ -269,7 +269,7 @@ it('shows a range item once in week with a title-only compact card', async () =>
   fireEvent.click(screen.getByRole('button', { name: '닫기' }));
   expect(screen.queryByRole('dialog', { name: '주간 일정 편집' })).not.toBeInTheDocument();
   expect(within(dateColumn).getByText('여름 집중 세미나')).toBeInTheDocument();
-  expect(within(dateColumn).queryByText('자료구조')).not.toBeInTheDocument();
+  expect(within(dateColumn).getByText('자료구조')).toHaveClass('course-name');
 });
 
 it('updates a course color from the shared fixed palette', async () => {

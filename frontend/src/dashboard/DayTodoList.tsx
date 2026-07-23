@@ -121,6 +121,7 @@ export function DayTodoList(props: DayTodoListProps) {
             <button className="today-item-content" type="button" aria-label={`${item.title} 일정 열기`}
               onClick={() => props.onSelect(item)}>
               <OverflowTitle text={`${item.important ? '★ ' : ''}${item.title}`} />
+              {item.courseName && <small className="course-name">{item.courseName}</small>}
               {deadline && <small className="deadline-status">{deadline}</small>}
             </button>
             <span className="drag-grip" aria-hidden="true">⠿</span>
