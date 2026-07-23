@@ -174,14 +174,17 @@ it('offers right-click actions for every calendar card on month and day surfaces
   expect(onContextMenu).toHaveBeenCalledWith(imported, 70, 80);
 });
 
-it('keeps compact cards title-only without time or arrow controls', () => {
+it('keeps compact cards to the title and deadline without time or arrow controls', () => {
+  vi.useFakeTimers();
+  vi.setSystemTime(new Date('2026-07-13T15:00:00Z'));
   const timed = { ...item('first', '시간 일정'), allDay: false,
     startsAt: '2026-07-14T00:00:00Z', endsAt: '2026-07-14T02:00:00Z' };
   render(<TodayPanel date="2026-07-14" items={[timed, item('second', '두 번째')]}
     error="" onToggle={vi.fn()} onSelect={vi.fn()} onCreate={vi.fn()} onReorder={vi.fn()} />);
   expect(screen.queryByText('09:00–11:00')).not.toBeInTheDocument();
-  expect(screen.getByRole('button', { name: '시간 일정 일정 열기' })).toHaveTextContent(/^시간 일정$/);
+  expect(screen.getByRole('button', { name: '시간 일정 일정 열기' })).toHaveTextContent('시간 일정오늘 마감');
   expect(screen.queryByRole('button', { name: /위로 이동|아래로 이동/ })).not.toBeInTheDocument();
+  vi.useRealTimers();
 });
 
 it('moves an overflowing title once by its exact hidden width', () => {

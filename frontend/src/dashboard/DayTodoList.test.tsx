@@ -83,10 +83,15 @@ it('clears an active insertion marker when the shared drag ends elsewhere', () =
   expect(slot).toHaveAttribute('data-active', 'false');
 });
 
-it('keeps deadline details out of compact cards', () => {
+it('keeps only the deadline status below the title on compact cards', () => {
+  vi.useFakeTimers();
+  vi.setSystemTime(new Date('2030-07-14T03:00:00Z'));
   const due = { ...item('due', '마감 일정'), endsAt: '2030-07-18T15:00:00Z' };
   render(<DayTodoList date="2026-07-14" items={[due]} onToggle={vi.fn()} onSelect={vi.fn()} />);
 
-  expect(screen.queryByText(/마감까지/)).not.toBeInTheDocument();
+  expect(screen.getByText('마감까지 4일')).toBeInTheDocument();
   expect(screen.queryByText(/오늘 기준/)).not.toBeInTheDocument();
+  expect(screen.queryByText('미분류')).not.toBeInTheDocument();
+  expect(screen.queryByText('할 일')).not.toBeInTheDocument();
+  vi.useRealTimers();
 });
