@@ -10,6 +10,7 @@ public record CalendarItemResponse(
         UUID id,
         String title,
         Instant startsAt,
+        Instant originalStartsAt,
         Instant endsAt,
         boolean allDay,
         boolean completed,

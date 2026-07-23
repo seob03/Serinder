@@ -4,8 +4,8 @@ import com.serinder.auth.UserRepository;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
-import jakarta.validation.constraints.Positive;
 import jakarta.validation.constraints.Size;
+import java.time.DayOfWeek;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Locale;
@@ -67,20 +67,19 @@ class RecurringScheduleController {
 
     record Request(
             @NotBlank @Size(max = 200) String baseTitle,
-            @NotNull LocalDate firstDate,
-            @Positive int intervalWeeks,
-            @NotNull LocalDate repeatUntil,
+            @NotNull LocalDate registrationStartDate,
+            @NotNull LocalDate registrationEndDate,
+            @NotNull DayOfWeek weekday,
             @NotNull RecurringSchedule.DeadlineMode deadlineMode,
             LocalDate fixedDeadline,
             Integer relativeAmount,
-            RecurringSchedule.RelativeUnit relativeUnit,
             String color,
             Boolean important,
             @Size(max = 2000) String note) {
         RecurringScheduleService.Command command() {
             return new RecurringScheduleService.Command(
-                    baseTitle, firstDate, intervalWeeks, repeatUntil, deadlineMode, fixedDeadline,
-                    relativeAmount, relativeUnit, color, Boolean.TRUE.equals(important), note);
+                    baseTitle, registrationStartDate, registrationEndDate, weekday, deadlineMode,
+                    fixedDeadline, relativeAmount, color, Boolean.TRUE.equals(important), note);
         }
     }
 }

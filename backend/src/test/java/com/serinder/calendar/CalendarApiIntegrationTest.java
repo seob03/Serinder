@@ -493,6 +493,7 @@ class CalendarApiIntegrationTest {
                 .andExpect(jsonPath("$.inLibrary").value(false))
                 .andExpect(jsonPath("$.scheduledDate").value("2026-07-25"))
                 .andExpect(jsonPath("$.startsAt").value("2026-07-25T01:00:00Z"))
+                .andExpect(jsonPath("$.originalStartsAt").value(eventA.getStartsAt().toString()))
                 .andExpect(jsonPath("$.endsAt").value(deadline));
     }
 

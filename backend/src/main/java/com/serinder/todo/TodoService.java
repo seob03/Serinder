@@ -3,6 +3,7 @@ package com.serinder.todo;
 import com.serinder.calendar.CalendarItemResponse;
 import com.serinder.calendar.CalendarItemService;
 import com.serinder.common.ResourceNotFoundException;
+import com.serinder.recurrence.RecurringScheduleService;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
@@ -18,10 +19,15 @@ public class TodoService {
     private static final ZoneId SEOUL = ZoneId.of("Asia/Seoul");
     private final TodoRepository todos;
     private final TodoFolderRepository folders;
+    private final RecurringScheduleService recurringSchedules;
 
-    TodoService(TodoRepository todos, TodoFolderRepository folders) {
+    TodoService(
+            TodoRepository todos,
+            TodoFolderRepository folders,
+            RecurringScheduleService recurringSchedules) {
         this.todos = todos;
         this.folders = folders;
+        this.recurringSchedules = recurringSchedules;
     }
 
     @Transactional
@@ -84,7 +90,11 @@ public class TodoService {
 
     @Transactional
     public void delete(UUID userId, UUID todoId) {
-        require(userId, todoId);
+        PersonalTodo todo = require(userId, todoId);
+        if (todo.getRecurringScheduleId() != null && todo.getOccurrenceNumber() != null) {
+            recurringSchedules.excludeOccurrence(
+                    userId, todo.getRecurringScheduleId(), todo.getOccurrenceNumber());
+        }
         todos.deleteByIdAndUserId(todoId, userId);
     }
 
