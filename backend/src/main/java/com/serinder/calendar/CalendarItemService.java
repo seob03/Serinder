@@ -69,7 +69,9 @@ public class CalendarItemService {
         Set<PlacementKey> rendered = new HashSet<>();
         List<CalendarItemResponse> result = new ArrayList<>();
 
-        for (ImportedEvent event : events.findOverlappingCalendarRangeByUserId(userId, from, to)) {
+        for (ImportedEvent event : events.findByUserIdAndStartsAtGreaterThanEqualAndStartsAtLessThan(
+                userId, from, to)) {
+            if (event.getSourceStatus() != ImportedEvent.SourceStatus.ACTIVE) continue;
             CalendarItemPlacement placement = placementByItem.get(
                     new PlacementKey(CalendarItemOrderOverride.ItemType.IMPORTED_EVENT, event.getId()));
             if (!visibleInRange(placement, fromDate, toDate)) continue;
@@ -78,7 +80,8 @@ public class CalendarItemService {
             if (includeCompleted || !response.completed()) result.add(response);
             rendered.add(new PlacementKey(CalendarItemOrderOverride.ItemType.IMPORTED_EVENT, event.getId()));
         }
-        for (PersonalTodo todo : todos.findOverlappingCalendarRangeByUserId(userId, from, to)) {
+        for (PersonalTodo todo : todos.findByUserIdAndDueAtGreaterThanEqualAndDueAtLessThan(
+                userId, from, to)) {
             CalendarItemPlacement placement = placementByItem.get(
                     new PlacementKey(CalendarItemOrderOverride.ItemType.PERSONAL_TODO, todo.getId()));
             if (!visibleInRange(placement, fromDate, toDate)) continue;
@@ -259,14 +262,12 @@ public class CalendarItemService {
             int baselineOrder,
             Map<OrderKey, Integer> overrides,
             CalendarItemPlacement placement) {
-        if (placement != null) {
-            return placement.getScheduledDate() == null
-                    ? Map.of()
-                    : Map.of(placement.getScheduledDate().toString(), baselineOrder);
-        }
-        if (fromDate == null || toDate == null) return baselineOrderForStart(startsAt, baselineOrder);
-        return ordersByDate(
-                startsAt, endsAt, allDay, fromDate, toDate, type, itemId, baselineOrder, overrides);
+        if (placement != null && placement.getScheduledDate() == null) return Map.of();
+        LocalDate date = seoulDate(startsAt);
+        int order = placement == null
+                ? overrides.getOrDefault(new OrderKey(date, type, itemId), baselineOrder)
+                : baselineOrder;
+        return Map.of(date.toString(), order);
     }
 
     private static Map<String, Integer> ordersByDate(

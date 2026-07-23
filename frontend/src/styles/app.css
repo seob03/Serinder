@@ -218,6 +218,7 @@ button:disabled { cursor: wait; opacity: 0.65; }
 .today-drop-slot span { padding-top: 0.2rem; font-size: 0.72rem; font-weight: 800; }
 .today-list span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 700; }
 .today-list small, .empty-day { color: var(--color-muted); }
+.today-list .deadline-status { color: var(--color-burgundy); font-weight: 800; }
 .empty-day { padding: 2rem 0; text-align: center; }
 @media (prefers-reduced-motion: reduce) { .today-item, .today-drop-slot { transition: none; } }
 .item-detail label, .todo-editor label { display: grid; gap: 0.35rem; margin-top: 0.9rem; font-weight: 700; }

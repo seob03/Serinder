@@ -43,15 +43,14 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-it('filters courses and completes an imported item', async () => {
+it('keeps courses out of the sidebar and completes an imported item', async () => {
   render(<DashboardPage />);
   expect(await screen.findByText('3주차 퀴즈 제출')).toBeInTheDocument();
 
-  fireEvent.click(screen.getByLabelText('자료구조 강좌 숨기기'));
-  expect(screen.queryByText('3주차 퀴즈 제출')).not.toBeInTheDocument();
+  expect(screen.queryByRole('heading', { name: '강좌' })).not.toBeInTheDocument();
   fireEvent.click(screen.getByLabelText('운영체제 강의 완료'));
 
-  expect(await screen.findByText('1 / 1 완료')).toBeInTheDocument();
+  expect(await screen.findByText('1 / 2 완료')).toBeInTheDocument();
 });
 
 it('collapses only the left panel and keeps the selected-day panel visible', async () => {
@@ -159,21 +158,21 @@ it('navigates months, returns to today, selects a date, and summarizes overflow'
   expect(screen.getByRole('heading', { name: '7월 15일 일정' })).toBeInTheDocument();
 });
 
-it('shows a multi-day all-day item on every Seoul date it spans', async () => {
+it('shows a multi-day all-day item only on its Seoul start date', async () => {
   items = [{
     ...imported('event-retreat', '여름 집중 세미나', '2026-07-13T15:00:00Z', courses[0]),
     endsAt: '2026-07-16T15:00:00Z', allDay: true,
   }];
 
   render(<DashboardPage />);
-  expect(await screen.findAllByText('여름 집중 세미나')).toHaveLength(3);
+  expect(await screen.findAllByText('여름 집중 세미나')).toHaveLength(1);
 
-  ['14', '15', '16'].forEach((day) => {
+  const startDateCell = screen.getByRole('button', { name: '2026년 7월 14일 선택' }).parentElement!;
+  expect(within(startDateCell).getByText('여름 집중 세미나')).toBeInTheDocument();
+  ['15', '16', '17'].forEach((day) => {
     const dateCell = screen.getByRole('button', { name: `2026년 7월 ${day}일 선택` }).parentElement!;
-    expect(within(dateCell).getByText('여름 집중 세미나')).toBeInTheDocument();
+    expect(within(dateCell).queryByText('여름 집중 세미나')).not.toBeInTheDocument();
   });
-  const endDateCell = screen.getByRole('button', { name: '2026년 7월 17일 선택' }).parentElement!;
-  expect(within(endDateCell).queryByText('여름 집중 세미나')).not.toBeInTheDocument();
 });
 
 it('opens a seven-day weekly calendar and navigates weeks', async () => {
@@ -239,7 +238,7 @@ it('marks a monthly course summary complete only when every event is complete', 
   expect(within(dateCell).getByRole('button', { name: '자료구조 · 2개, 전체 완료' })).toHaveClass('completed');
 });
 
-it('shows range items individually in week and selecting a spanned date fills its list', async () => {
+it('shows a range item once in week while retaining its deadline detail', async () => {
   items = [{
     ...imported('event-retreat', '여름 집중 세미나', '2026-07-13T15:00:00Z', courses[0]),
     endsAt: '2026-07-16T15:00:00Z', allDay: true,
@@ -248,9 +247,9 @@ it('shows range items individually in week and selecting a spanned date fills it
   render(<DashboardPage />);
   fireEvent.click(await screen.findByRole('button', { name: '주간 확대' }));
   const week = screen.getByRole('region', { name: '주간 달력' });
-  expect(within(week).getAllByRole('button', { name: '여름 집중 세미나 일정 열기' })).toHaveLength(3);
+  expect(within(week).getAllByRole('button', { name: '여름 집중 세미나 일정 열기' })).toHaveLength(1);
 
-  const dateColumn = within(week).getByRole('button', { name: '2026년 7월 16일 선택' }).closest('article')!;
+  const dateColumn = within(week).getByRole('button', { name: '2026년 7월 14일 선택' }).closest('article')!;
   fireEvent.click(within(dateColumn).getByRole('button', { name: '여름 집중 세미나 일정 열기' }));
   expect(screen.getByRole('dialog', { name: '주간 일정 편집' })).toBeInTheDocument();
   expect(screen.getByRole('heading', { name: '가져온 일정 상세' })).toBeInTheDocument();
@@ -261,7 +260,8 @@ it('shows range items individually in week and selecting a spanned date fills it
 
 it('updates a course color from the shared fixed palette', async () => {
   render(<DashboardPage />);
-  const color = await screen.findByRole('radio', { name: '자료구조 빨간색' });
+  fireEvent.click(await screen.findByText('3주차 퀴즈 제출'));
+  const color = screen.getByRole('radio', { name: '자료구조 빨간색' });
   fireEvent.click(color);
 
   await waitFor(() => expect(requests.some((request) =>
@@ -269,7 +269,7 @@ it('updates a course color from the shared fixed palette', async () => {
   expect(color).toBeChecked();
 });
 
-it('refetches courses after import and makes a newly imported course visible', async () => {
+it('refetches courses after import and shows a newly imported course event', async () => {
   render(<DashboardPage />);
   await screen.findByText('3주차 퀴즈 제출');
   const newCourse = { id: 'course-new', name: '컴퓨터구조', color: '#AA3377' };
@@ -282,7 +282,6 @@ it('refetches courses after import and makes a newly imported course visible', a
   });
   fireEvent.click(screen.getByRole('button', { name: '일정 가져오기' }));
 
-  expect(await screen.findByLabelText('컴퓨터구조 강좌 숨기기')).toBeInTheDocument();
   expect(await screen.findByText('파이프라인 과제')).toBeInTheDocument();
 });
 

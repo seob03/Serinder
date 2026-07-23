@@ -138,17 +138,7 @@ export function itemsForDate(items: CalendarItem[], date: string) {
 }
 
 export function itemOccursOnDate(item: CalendarItem, date: string) {
-  const startsOn = seoulDateKey(item.startsAt);
-  if (!item.endsAt) return startsOn === date;
-
-  const endsOn = seoulDateKey(item.endsAt);
-  const inclusiveEnd = item.allDay ? dateKeyBefore(endsOn) : endsOn;
-  return startsOn <= date && date <= inclusiveEnd;
-}
-
-function dateKeyBefore(date: string) {
-  const [year, month, day] = date.split('-').map(Number);
-  return localDateKey(new Date(year, month - 1, day - 1));
+  return seoulDateKey(item.startsAt) === date;
 }
 
 function monthCells(month: Date) {

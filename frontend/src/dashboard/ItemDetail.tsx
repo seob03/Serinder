@@ -1,15 +1,19 @@
 import { useEffect, useState } from 'react';
 import type { CalendarItem } from '../api/calendar';
+import { TODO_COLORS } from '../todos/TodoEditor';
 import { seoulDateKey } from './CalendarBoard';
 
 interface ItemDetailProps {
   item: CalendarItem;
   onSaveNote(item: CalendarItem, note: string): Promise<void>;
   onToggleImportant(item: CalendarItem, important: boolean): Promise<void>;
+  onChangeCourseColor?(courseId: string, color: string): Promise<void> | void;
   onClose(): void;
 }
 
-export function ItemDetail({ item, onSaveNote, onToggleImportant, onClose }: ItemDetailProps) {
+export function ItemDetail({
+  item, onSaveNote, onToggleImportant, onChangeCourseColor, onClose,
+}: ItemDetailProps) {
   const [note, setNote] = useState(item.note ?? '');
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
@@ -31,6 +35,16 @@ export function ItemDetail({ item, onSaveNote, onToggleImportant, onClose }: Ite
     <label>일정 제목<input aria-label="일정 제목" value={item.title} disabled /></label>
     <label>일정 날짜<input aria-label="일정 날짜" value={seoulDateKey(item.startsAt)} disabled /></label>
     <label>강좌<input value={item.courseName ?? ''} disabled /></label>
+    {item.courseId && <fieldset className="todo-palette course-detail-palette">
+      <legend>강좌 색상</legend>
+      {TODO_COLORS.map((option) => <label key={option.value} title={option.label}>
+        <input type="radio" name={`detail-course-color-${item.courseId}`}
+          aria-label={`${item.courseName ?? '강좌'} ${option.label}`}
+          value={option.value} checked={item.color.toUpperCase() === option.value}
+          onChange={() => void onChangeCourseColor?.(item.courseId!, option.value)} />
+        <span style={{ '--todo-color': option.value } as React.CSSProperties} />
+      </label>)}
+    </fieldset>}
     <label className="check-label"><input aria-label="중요 일정" type="checkbox" checked={item.important}
       onChange={(event) => void toggleImportant(event.target.checked)} />중요 일정</label>
     <label>메모<textarea aria-label="메모" value={note} onChange={(event) => setNote(event.target.value)} maxLength={2000} /></label>

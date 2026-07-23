@@ -23,3 +23,13 @@ it('explains a failed importance update without creating an unhandled rejection'
   fireEvent.click(screen.getByRole('checkbox', { name: '중요 일정' }));
   await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('중요 상태를 저장하지 못했습니다'));
 });
+
+it('changes the whole course color from the imported event detail palette', () => {
+  const onChangeCourseColor = vi.fn();
+  render(<ItemDetail item={item} onSaveNote={vi.fn()} onToggleImportant={vi.fn()}
+    onChangeCourseColor={onChangeCourseColor} onClose={vi.fn()} />);
+
+  expect(document.querySelector('input[type="color"]')).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole('radio', { name: '자료구조 보라색' }));
+  expect(onChangeCourseColor).toHaveBeenCalledWith('course-1', '#7C3AED');
+});

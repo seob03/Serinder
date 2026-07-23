@@ -40,7 +40,6 @@ export function DashboardPage({ userEmail, onLogout }: DashboardPageProps = {}) 
   const [subscription, setSubscription] = useState<CalendarSubscription>({ configured: false });
   const [dataRevision, setDataRevision] = useState(0);
   const [integrationOpen, setIntegrationOpen] = useState(false);
-  const [visibleCourseIds, setVisibleCourseIds] = useState<Set<string>>(new Set());
   const [view, setView] = useState<'all' | 'remaining'>('all');
   const [leftPanelOpen, setLeftPanelOpen] = useState(true);
   const [weekLeftPanelOpen, setWeekLeftPanelOpen] = useState(false);
@@ -65,15 +64,7 @@ export function DashboardPage({ userEmail, onLogout }: DashboardPageProps = {}) 
     let active = true;
     getCourses().then((loaded) => {
       if (!active) return;
-      setCourses((currentCourses) => {
-        const knownIds = new Set(currentCourses.map((course) => course.id));
-        setVisibleCourseIds((currentVisible) => {
-          const next = new Set(currentVisible);
-          loaded.filter((course) => !knownIds.has(course.id)).forEach((course) => next.add(course.id));
-          return next;
-        });
-        return loaded;
-      });
+      setCourses(loaded);
     }).catch(() => { if (active) setError('강좌 정보를 불러오지 못했습니다.'); });
     return () => { active = false; };
   }, [dataRevision]);
@@ -114,9 +105,7 @@ export function DashboardPage({ userEmail, onLogout }: DashboardPageProps = {}) 
     return () => { active = false; };
   }, [calendarView, dataRevision, month, weekStart]);
 
-  const visibleItems = items.filter((item) =>
-    (item.type === 'PERSONAL_TODO' || (item.courseId && visibleCourseIds.has(item.courseId)))
-    && (view === 'all' || !item.completed));
+  const visibleItems = items.filter((item) => view === 'all' || !item.completed);
   const dayItems = itemsForDate(visibleItems, selectedDate);
   const leftPanelVisible = calendarView === 'month' ? leftPanelOpen : weekLeftPanelOpen;
 
@@ -306,13 +295,16 @@ export function DashboardPage({ userEmail, onLogout }: DashboardPageProps = {}) 
 
   async function colorCourse(id: string, color: string) {
     const before = courses;
+    const beforeSelected = selectedItem;
     setCourses((current) => current.map((course) => course.id === id ? { ...course, color } : course));
     setItems((current) => current.map((item) => item.courseId === id ? { ...item, color } : item));
+    setSelectedItem((current) => current?.courseId === id ? { ...current, color } : current);
     try {
       const updated = await updateCourseColor(id, color);
       setCourses((current) => current.map((course) => course.id === id ? updated : course));
     } catch {
       setCourses(before);
+      if (beforeSelected?.courseId === id) setSelectedItem(beforeSelected);
       setError('강좌 색상을 저장하지 못했습니다.');
     }
   }
@@ -366,14 +358,11 @@ export function DashboardPage({ userEmail, onLogout }: DashboardPageProps = {}) 
     <div className="dashboard-left">
       <PanelToggle side="left" expanded={leftPanelVisible} controls="dashboard-sidebar"
         onToggle={() => setLeftPanelVisible(!leftPanelVisible)} />
-      {leftPanelVisible && <div id="dashboard-sidebar"><Sidebar courses={courses} visibleCourseIds={visibleCourseIds} view={view} onView={setView}
+      {leftPanelVisible && <div id="dashboard-sidebar"><Sidebar view={view} onView={setView}
         folders={folders} todos={todoLibrary}
         onCreateTodo={addLibraryTodo} onCreateFolder={addFolder} onUpdateFolder={changeFolder}
         onDeleteFolder={removeFolder} onMoveTodo={moveToLibrary}
-        onSelectTodo={selectItem}
-        onToggleCourse={(id) => setVisibleCourseIds((current) => {
-          const next = new Set(current); next.has(id) ? next.delete(id) : next.add(id); return next;
-        })} onColor={(id, color) => void colorCourse(id, color)} onOpenIntegration={() => setIntegrationOpen(true)} /></div>}
+        onSelectTodo={selectItem} onOpenIntegration={() => setIntegrationOpen(true)} /></div>}
     </div>
     <main className="dashboard-main">
       {loading && <p role="status">일정을 불러오는 중…</p>}
@@ -407,7 +396,8 @@ export function DashboardPage({ userEmail, onLogout }: DashboardPageProps = {}) 
     {calendarView === 'month' && <div className="dashboard-right">
       <div id="dashboard-selected-day">{creating ? <TodoEditor selectedDate={selectedDate} onSave={saveTodo} onClose={() => setCreating(false)} />
         : selectedItem?.type === 'IMPORTED_EVENT' ? <ItemDetail item={selectedItem} onSaveNote={saveNote}
-          onToggleImportant={toggleImportance} onClose={() => setSelectedItem(null)} />
+          onToggleImportant={toggleImportance} onChangeCourseColor={colorCourse}
+          onClose={() => setSelectedItem(null)} />
         : selectedItem?.type === 'PERSONAL_TODO' ? <TodoEditor item={selectedItem} selectedDate={selectedDate}
           onSave={saveTodo} onDelete={removeTodo} onClose={() => setSelectedItem(null)} />
         : <TodayPanel date={selectedDate} items={dayItems} error={error} onToggle={(item) => void toggleCompletion(item)}
@@ -422,7 +412,7 @@ export function DashboardPage({ userEmail, onLogout }: DashboardPageProps = {}) 
     {creating ? <TodoEditor selectedDate={selectedDate} onSave={saveTodo} onClose={closeWeeklyDialog} />
       : selectedItem?.type === 'IMPORTED_EVENT' ? <ItemDetail item={selectedItem}
         onSaveNote={async (item, note) => { await saveNote(item, note); closeWeeklyDialog(); }}
-        onToggleImportant={toggleImportance} onClose={closeWeeklyDialog} />
+        onToggleImportant={toggleImportance} onChangeCourseColor={colorCourse} onClose={closeWeeklyDialog} />
       : selectedItem?.type === 'PERSONAL_TODO' ? <TodoEditor item={selectedItem} selectedDate={selectedDate}
         onSave={saveTodo} onDelete={removeTodo} onClose={closeWeeklyDialog} /> : null}
   </WeeklyItemDialog>}

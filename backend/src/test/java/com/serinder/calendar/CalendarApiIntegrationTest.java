@@ -115,7 +115,7 @@ class CalendarApiIntegrationTest {
     }
 
     @Test
-    void eventRangeUsesHalfOpenOverlapBoundaries() throws Exception {
+    void eventRangeUsesHalfOpenStartDateBoundaries() throws Exception {
         Instant now = Instant.now();
         events.saveAndFlush(new ImportedEvent(
                 UUID.randomUUID(), userA, courseA.getId(), "old-point", "Old point", null,
@@ -134,11 +134,11 @@ class CalendarApiIntegrationTest {
                         .param("from", "2026-07-01T00:00:00Z")
                         .param("to", "2026-08-01T00:00:00Z"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$[*].title").value(containsInAnyOrder("Lecture", "Old point", "Overlapping")));
+                .andExpect(jsonPath("$[*].title").value(contains("Lecture")));
     }
 
     @Test
-    void calendarItemsIncludeEventsOverlappingTheRequestedRange() throws Exception {
+    void calendarItemsExcludeEarlierEventsEvenWhenTheirDeadlineOverlapsTheRange() throws Exception {
         ImportedEvent spanningEvent = events.saveAndFlush(new ImportedEvent(
                 UUID.randomUUID(), userA, courseA.getId(), "spanning-event", "Spanning event", null,
                 Instant.parse("2026-07-01T00:00:00Z"), Instant.parse("2026-08-01T00:00:00Z"), false, null,
@@ -148,11 +148,12 @@ class CalendarApiIntegrationTest {
                         .param("from", "2026-07-14T00:00:00Z")
                         .param("to", "2026-07-21T00:00:00Z"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$[*].id").value(hasItem(spanningEvent.getId().toString())));
+                .andExpect(jsonPath("$[*].id")
+                        .value(org.hamcrest.Matchers.not(hasItem(spanningEvent.getId().toString()))));
     }
 
     @Test
-    void calendarItemsIncludeOpenEndedEventsThatOverlapTheRequestedRange() throws Exception {
+    void calendarItemsExcludeEarlierOpenEndedEventsFromLaterRanges() throws Exception {
         ImportedEvent openEndedEvent = events.saveAndFlush(new ImportedEvent(
                 UUID.randomUUID(), userA, courseA.getId(), "open-ended-event", "Open-ended event", null,
                 Instant.parse("2026-07-01T00:00:00Z"), null, false, null,
@@ -162,7 +163,8 @@ class CalendarApiIntegrationTest {
                         .param("from", "2026-07-14T00:00:00Z")
                         .param("to", "2026-07-21T00:00:00Z"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$[*].id").value(hasItem(openEndedEvent.getId().toString())));
+                .andExpect(jsonPath("$[*].id")
+                        .value(org.hamcrest.Matchers.not(hasItem(openEndedEvent.getId().toString()))));
     }
 
     @Test
@@ -313,7 +315,7 @@ class CalendarApiIntegrationTest {
     }
 
     @Test
-    void todoRangeFieldsAppearInOverlappingCalendarQueries() throws Exception {
+    void todoDeadlineDoesNotMakeItAppearAfterItsStartDate() throws Exception {
         String response = mvc.perform(post("/api/todos").with(user("a@example.com")).with(csrf())
                         .contentType(APPLICATION_JSON)
                         .content("""
@@ -334,9 +336,8 @@ class CalendarApiIntegrationTest {
                         .param("from", "2026-07-14T00:00:00Z")
                         .param("to", "2026-07-21T00:00:00Z"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$[*].id").value(hasItem(todoId)))
-                .andExpect(jsonPath("$[?(@.id == '" + todoId + "')].endsAt")
-                        .value(hasItem("2026-08-01T00:00:00Z")));
+                .andExpect(jsonPath("$[*].id")
+                        .value(org.hamcrest.Matchers.not(hasItem(todoId))));
     }
 
     @Test
@@ -369,7 +370,7 @@ class CalendarApiIntegrationTest {
     }
 
     @Test
-    void reorderPersistsIndependentDateOrdersForImportedEventsAndTodos() throws Exception {
+    void reorderPersistsOnlyTheStartDateOrderForImportedEventsAndTodos() throws Exception {
         ImportedEvent spanning = events.saveAndFlush(new ImportedEvent(
                 UUID.randomUUID(), userA, courseA.getId(), "reorder-event", "Spanning event", null,
                 Instant.parse("2026-07-20T01:00:00Z"), Instant.parse("2026-07-22T01:00:00Z"), false, null,
@@ -388,30 +389,16 @@ class CalendarApiIntegrationTest {
                                 ]}
                                 """.formatted(spanning.getId(), todo.getId())))
                 .andExpect(status().isNoContent());
-        mvc.perform(post("/api/calendar-items/reorder").with(user("a@example.com")).with(csrf())
-                        .contentType(APPLICATION_JSON)
-                        .content("""
-                                {"date":"2026-07-21","items":[
-                                  {"type":"IMPORTED_EVENT","id":"%s","displayOrder":1},
-                                  {"type":"PERSONAL_TODO","id":"%s","displayOrder":0}
-                                ]}
-                                """.formatted(spanning.getId(), todo.getId())))
-                .andExpect(status().isNoContent());
-
         mvc.perform(get("/api/calendar-items").with(user("a@example.com"))
                         .param("from", "2026-07-19T15:00:00Z")
                         .param("to", "2026-07-22T15:00:00Z"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$[?(@.id == '" + spanning.getId()
                         + "')].displayOrderByDate['2026-07-20']").value(hasItem(0)))
-                .andExpect(jsonPath("$[?(@.id == '" + spanning.getId()
-                        + "')].displayOrderByDate['2026-07-21']").value(hasItem(1)))
                 .andExpect(jsonPath("$[?(@.id == '" + todo.getId()
                         + "')].displayOrderByDate['2026-07-20']").value(hasItem(1)))
                 .andExpect(jsonPath("$[?(@.id == '" + todo.getId()
-                        + "')].displayOrderByDate['2026-07-21']").value(hasItem(0)))
-                .andExpect(jsonPath("$[?(@.id == '" + todo.getId()
-                        + "')].displayOrderByDate['2026-07-22']").value(hasItem(7)))
+                        + "')].displayOrderByDate['2026-07-21']").isEmpty())
                 .andExpect(jsonPath("$[?(@.id == '" + todo.getId() + "')].displayOrder").value(hasItem(1)));
     }
 
@@ -537,6 +524,27 @@ class CalendarApiIntegrationTest {
                         .param("to", "2026-08-01T00:00:00Z"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$[*].id", org.hamcrest.Matchers.not(hasItem(todoId))));
+    }
+
+    @Test
+    void calendarShowsARangeItemOnlyOnItsStartDateAndKeepsItsDeadline() throws Exception {
+        PersonalTodo ranged = todos.saveAndFlush(new PersonalTodo(
+                UUID.randomUUID(), userA, "기말 과제", null,
+                Instant.parse("2026-07-20T00:00:00Z"), Instant.parse("2026-07-30T14:59:59Z"),
+                false, false, null, "#2563EB", false, null, 0, Instant.now()));
+
+        mvc.perform(get("/api/calendar-items").with(user("a@example.com"))
+                        .param("from", "2026-07-20T00:00:00Z")
+                        .param("to", "2026-07-21T00:00:00Z"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[?(@.id == '%s')].endsAt".formatted(ranged.getId()))
+                        .value(hasItem("2026-07-30T14:59:59Z")));
+
+        mvc.perform(get("/api/calendar-items").with(user("a@example.com"))
+                        .param("from", "2026-07-21T00:00:00Z")
+                        .param("to", "2026-07-22T00:00:00Z"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[*].id", org.hamcrest.Matchers.not(hasItem(ranged.getId().toString()))));
     }
 
     @Test

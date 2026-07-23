@@ -4,6 +4,8 @@ import {
   CALENDAR_DRAG_TYPE, calendarItemKey, formatItemTimeRange, sortItemsForDate,
   type DropPlacement,
 } from '../todos/todoScheduling';
+import { seoulDateKey } from './CalendarBoard';
+import { deadlineLabel } from './deadline';
 
 export interface DayTodoListProps {
   date: string;
@@ -62,6 +64,7 @@ export function DayTodoList(props: DayTodoListProps) {
       {ordered.map((item, index) => {
         const itemKey = calendarItemKey(item);
         const nextKey = ordered[index + 1] ? calendarItemKey(ordered[index + 1]) : undefined;
+        const deadline = deadlineLabel(item.endsAt, seoulDateKey(new Date().toISOString()));
         return <Fragment key={itemKey}>
           <DropSlot targetKey={itemKey} placement="before" label={`${item.title} 일정 앞에 놓기`}
             draggedKey={draggedKey} activeSlot={activeSlot} onActivate={setActiveSlot} onDrop={dropSlot} />
@@ -84,6 +87,7 @@ export function DayTodoList(props: DayTodoListProps) {
               onClick={() => props.onSelect(item)}>
               <span>{item.important && <span aria-label="중요">★ </span>}{item.title} · {item.type === 'PERSONAL_TODO' ? '할 일' : item.courseName}</span>
               <small>{formatItemTimeRange(item)}</small>
+              {deadline && <small className="deadline-status">{deadline}</small>}
             </button>
             <span className="drag-grip" aria-hidden="true">⠿</span>
           </li>
