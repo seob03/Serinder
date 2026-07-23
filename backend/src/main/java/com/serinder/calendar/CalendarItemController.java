@@ -15,6 +15,8 @@ import org.springframework.http.HttpStatus;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.userdetails.UsernameNotFoundException;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PatchMapping;
+import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -27,13 +29,35 @@ import org.springframework.web.bind.annotation.ResponseStatus;
 class CalendarItemController {
     private final CalendarItemService service;
     private final CalendarItemOrderService orderService;
+    private final CalendarItemPlacementService placementService;
     private final UserRepository users;
 
     CalendarItemController(
-            CalendarItemService service, CalendarItemOrderService orderService, UserRepository users) {
+            CalendarItemService service,
+            CalendarItemOrderService orderService,
+            CalendarItemPlacementService placementService,
+            UserRepository users) {
         this.service = service;
         this.orderService = orderService;
+        this.placementService = placementService;
         this.users = users;
+    }
+
+    @GetMapping("/library")
+    List<CalendarItemResponse> library(Authentication authentication) {
+        return service.library(userId(authentication));
+    }
+
+    @PatchMapping("/{type}/{itemId}/placement")
+    CalendarItemResponse move(
+            @PathVariable CalendarItemOrderOverride.ItemType type,
+            @PathVariable UUID itemId,
+            @Valid @RequestBody PlacementRequest request,
+            Authentication authentication) {
+        UUID userId = userId(authentication);
+        placementService.move(
+                userId, type, itemId, request.scheduledDate(), request.folderId(), request.displayOrder());
+        return service.item(userId, type, itemId);
     }
 
     @GetMapping
@@ -70,5 +94,10 @@ class CalendarItemController {
     record ReorderItemRequest(
             @NotNull CalendarItemOrderOverride.ItemType type,
             @NotNull UUID id,
+            @NotNull @Min(0) Integer displayOrder) {}
+
+    record PlacementRequest(
+            LocalDate scheduledDate,
+            UUID folderId,
             @NotNull @Min(0) Integer displayOrder) {}
 }

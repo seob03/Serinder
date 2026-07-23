@@ -460,6 +460,56 @@ class CalendarApiIntegrationTest {
     }
 
     @Test
+    void placementMovesTheSameImportedEventBetweenCalendarAndLibraryWithoutChangingItsDeadline() throws Exception {
+        String folderResponse = mvc.perform(post("/api/todo-folders")
+                        .with(user("a@example.com")).with(csrf())
+                        .contentType(APPLICATION_JSON).content("{\"name\":\"Physics\"}"))
+                .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString();
+        String folderId = new com.fasterxml.jackson.databind.ObjectMapper()
+                .readTree(folderResponse).get("id").asText();
+        String deadline = eventA.getEndsAt().toString();
+
+        mvc.perform(patch("/api/calendar-items/IMPORTED_EVENT/" + eventA.getId() + "/placement")
+                        .with(user("a@example.com")).with(csrf())
+                        .contentType(APPLICATION_JSON)
+                        .content("""
+                                {"scheduledDate":null,"folderId":"%s","displayOrder":0}
+                                """.formatted(folderId)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.inLibrary").value(true))
+                .andExpect(jsonPath("$.scheduledDate").value(nullValue()))
+                .andExpect(jsonPath("$.folderId").value(folderId))
+                .andExpect(jsonPath("$.endsAt").value(deadline));
+
+        mvc.perform(get("/api/calendar-items").with(user("a@example.com"))
+                        .param("from", "2026-07-01T00:00:00Z")
+                        .param("to", "2026-08-01T00:00:00Z"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[*].id",
+                        org.hamcrest.Matchers.not(hasItem(eventA.getId().toString()))));
+
+        mvc.perform(get("/api/calendar-items/library").with(user("a@example.com")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[*].id").value(hasItem(eventA.getId().toString())));
+
+        mvc.perform(patch("/api/calendar-items/IMPORTED_EVENT/" + eventA.getId() + "/placement")
+                        .with(user("b@example.com")).with(csrf())
+                        .contentType(APPLICATION_JSON)
+                        .content("{\"scheduledDate\":\"2026-07-25\",\"folderId\":null,\"displayOrder\":0}"))
+                .andExpect(status().isNotFound());
+
+        mvc.perform(patch("/api/calendar-items/IMPORTED_EVENT/" + eventA.getId() + "/placement")
+                        .with(user("a@example.com")).with(csrf())
+                        .contentType(APPLICATION_JSON)
+                        .content("{\"scheduledDate\":\"2026-07-25\",\"folderId\":null,\"displayOrder\":0}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.inLibrary").value(false))
+                .andExpect(jsonPath("$.scheduledDate").value("2026-07-25"))
+                .andExpect(jsonPath("$.startsAt").value("2026-07-25T01:00:00Z"))
+                .andExpect(jsonPath("$.endsAt").value(deadline));
+    }
+
+    @Test
     void allDayTodosNormalizeCreateAndTimedToAllDayRangesToSeoulBoundaries() throws Exception {
         mvc.perform(post("/api/todos").with(user("a@example.com")).with(csrf())
                         .contentType(APPLICATION_JSON)

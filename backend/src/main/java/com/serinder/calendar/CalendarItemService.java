@@ -1,6 +1,7 @@
 package com.serinder.calendar;
 
 import com.serinder.common.RequestValidationException;
+import com.serinder.common.ResourceNotFoundException;
 import com.serinder.course.Course;
 import com.serinder.course.CourseRepository;
 import com.serinder.event.EventRepository;
@@ -8,15 +9,17 @@ import com.serinder.event.EventState;
 import com.serinder.event.EventStateRepository;
 import com.serinder.event.ImportedEvent;
 import com.serinder.todo.PersonalTodo;
-import com.serinder.todo.TodoRepository;
 import com.serinder.todo.TodoFolder;
 import com.serinder.todo.TodoFolderRepository;
+import com.serinder.todo.TodoRepository;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.LocalTime;
 import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -34,6 +37,7 @@ public class CalendarItemService {
     private final TodoFolderRepository folders;
     private final CourseRepository courses;
     private final CalendarItemOrderOverrideRepository orderOverrides;
+    private final CalendarItemPlacementRepository placements;
 
     CalendarItemService(
             EventRepository events,
@@ -41,13 +45,15 @@ public class CalendarItemService {
             TodoRepository todos,
             TodoFolderRepository folders,
             CourseRepository courses,
-            CalendarItemOrderOverrideRepository orderOverrides) {
+            CalendarItemOrderOverrideRepository orderOverrides,
+            CalendarItemPlacementRepository placements) {
         this.events = events;
         this.states = states;
         this.todos = todos;
         this.folders = folders;
         this.courses = courses;
         this.orderOverrides = orderOverrides;
+        this.placements = placements;
     }
 
     @Transactional(readOnly = true)
@@ -58,33 +64,48 @@ public class CalendarItemService {
         }
         LocalDate fromDate = seoulDate(from);
         LocalDate toDate = seoulDate(to.minusNanos(1));
-        Map<OrderKey, Integer> overrides = new HashMap<>();
-        for (CalendarItemOrderOverride override : orderOverrides
-                .findByUserIdAndCalendarDateGreaterThanEqualAndCalendarDateLessThanEqual(userId, fromDate, toDate)) {
-            overrides.put(new OrderKey(override.getCalendarDate(), override.getItemType(), override.getItemId()),
-                    override.getDisplayOrder());
-        }
+        Map<OrderKey, Integer> overrides = loadOrderOverrides(userId, fromDate, toDate);
+        Map<PlacementKey, CalendarItemPlacement> placementByItem = placementMap(userId);
+        Set<PlacementKey> rendered = new HashSet<>();
         List<CalendarItemResponse> result = new ArrayList<>();
+
         for (ImportedEvent event : events.findOverlappingCalendarRangeByUserId(userId, from, to)) {
+            CalendarItemPlacement placement = placementByItem.get(
+                    new PlacementKey(CalendarItemOrderOverride.ItemType.IMPORTED_EVENT, event.getId()));
+            if (!visibleInRange(placement, fromDate, toDate)) continue;
             if (!courseIds.isEmpty() && !courseIds.contains(event.getCourseId())) continue;
-            Course course = courses.findByIdAndUserId(event.getCourseId(), userId).orElseThrow();
-            EventState state = states.findByUserIdAndEventId(userId, event.getId()).orElse(null);
-            int baselineOrder = state == null ? 0 : state.getDisplayOrder();
-            Map<String, Integer> orders = ordersByDate(
-                    event.getStartsAt(), event.getEndsAt(), event.isAllDay(), fromDate, toDate,
-                    CalendarItemOrderOverride.ItemType.IMPORTED_EVENT, event.getId(), baselineOrder, overrides);
-            CalendarItemResponse response = event(event, course, state, orders);
+            CalendarItemResponse response = eventResponse(userId, event, placement, fromDate, toDate, overrides);
             if (includeCompleted || !response.completed()) result.add(response);
+            rendered.add(new PlacementKey(CalendarItemOrderOverride.ItemType.IMPORTED_EVENT, event.getId()));
         }
         for (PersonalTodo todo : todos.findOverlappingCalendarRangeByUserId(userId, from, to)) {
-            TodoFolder folder = todo.getFolderId() == null ? null
-                    : folders.findByIdAndUserId(todo.getFolderId(), userId).orElse(null);
-            Map<String, Integer> orders = ordersByDate(
-                    todo.getDueAt(), todo.getEndsAt(), todo.isAllDay(), fromDate, toDate,
-                    CalendarItemOrderOverride.ItemType.PERSONAL_TODO, todo.getId(), todo.getDisplayOrder(), overrides);
-            CalendarItemResponse response = todo(todo, folder, orders);
+            CalendarItemPlacement placement = placementByItem.get(
+                    new PlacementKey(CalendarItemOrderOverride.ItemType.PERSONAL_TODO, todo.getId()));
+            if (!visibleInRange(placement, fromDate, toDate)) continue;
+            CalendarItemResponse response = todoResponse(userId, todo, placement, fromDate, toDate, overrides);
             if (includeCompleted || !response.completed()) result.add(response);
+            rendered.add(new PlacementKey(CalendarItemOrderOverride.ItemType.PERSONAL_TODO, todo.getId()));
         }
+
+        for (CalendarItemPlacement placement : placements
+                .findByUserIdAndScheduledDateGreaterThanEqualAndScheduledDateLessThanEqual(
+                        userId, fromDate, toDate)) {
+            PlacementKey key = new PlacementKey(placement.getItemType(), placement.getItemId());
+            if (!rendered.add(key)) continue;
+            CalendarItemResponse response = switch (placement.getItemType()) {
+                case IMPORTED_EVENT -> {
+                    ImportedEvent event = events.findByIdAndUserId(placement.getItemId(), userId)
+                            .orElseThrow(ResourceNotFoundException::new);
+                    if (!courseIds.isEmpty() && !courseIds.contains(event.getCourseId())) yield null;
+                    yield eventResponse(userId, event, placement, fromDate, toDate, overrides);
+                }
+                case PERSONAL_TODO -> todos.findByIdAndUserId(placement.getItemId(), userId)
+                        .map(todo -> todoResponse(userId, todo, placement, fromDate, toDate, overrides))
+                        .orElseThrow(ResourceNotFoundException::new);
+            };
+            if (response != null && (includeCompleted || !response.completed())) result.add(response);
+        }
+
         result.sort(Comparator.comparing((CalendarItemResponse item) -> seoulDate(item.startsAt()))
                 .thenComparingInt(CalendarItemResponse::displayOrder)
                 .thenComparing((CalendarItemResponse item) -> !item.allDay())
@@ -94,37 +115,158 @@ public class CalendarItemService {
         return result;
     }
 
-    private static LocalDate seoulDate(Instant instant) {
-        return instant.atZone(SEOUL).toLocalDate();
+    @Transactional(readOnly = true)
+    public List<CalendarItemResponse> library(UUID userId) {
+        return placements.findByUserIdAndScheduledDateIsNull(userId).stream()
+                .sorted(Comparator.comparing(CalendarItemPlacement::getFolderId,
+                                Comparator.nullsFirst(Comparator.naturalOrder()))
+                        .thenComparingInt(CalendarItemPlacement::getDisplayOrder)
+                        .thenComparing(CalendarItemPlacement::getItemId))
+                .map(placement -> item(userId, placement.getItemType(), placement.getItemId()))
+                .toList();
+    }
+
+    @Transactional(readOnly = true)
+    public CalendarItemResponse item(
+            UUID userId, CalendarItemOrderOverride.ItemType type, UUID itemId) {
+        CalendarItemPlacement placement = placements
+                .findByUserIdAndItemTypeAndItemId(userId, type, itemId).orElse(null);
+        return switch (type) {
+            case IMPORTED_EVENT -> eventResponse(
+                    userId,
+                    events.findByIdAndUserId(itemId, userId).orElseThrow(ResourceNotFoundException::new),
+                    placement, null, null, Map.of());
+            case PERSONAL_TODO -> todoResponse(
+                    userId,
+                    todos.findByIdAndUserId(itemId, userId).orElseThrow(ResourceNotFoundException::new),
+                    placement, null, null, Map.of());
+        };
     }
 
     public static CalendarItemResponse event(ImportedEvent event, Course course, EventState state) {
-        int baselineOrder = state == null ? 0 : state.getDisplayOrder();
-        return event(event, course, state, baselineOrderForStart(event.getStartsAt(), baselineOrder));
-    }
-
-    private static CalendarItemResponse event(
-            ImportedEvent event, Course course, EventState state, Map<String, Integer> displayOrderByDate) {
         int baselineOrder = state == null ? 0 : state.getDisplayOrder();
         return new CalendarItemResponse(
                 "IMPORTED_EVENT", event.getId(), event.getSummary(), event.getStartsAt(), event.getEndsAt(),
                 event.isAllDay(), state != null && state.isCompleted(), state == null ? null : state.getCompletedAt(),
                 state == null ? null : state.getNote(), course.getColor(), course.getId(), course.getName(),
-                state != null && state.isImportant(), null, null,
-                startDateOrder(event.getStartsAt(), baselineOrder, displayOrderByDate), displayOrderByDate);
+                state != null && state.isImportant(), null, null, baselineOrder,
+                baselineOrderForStart(event.getStartsAt(), baselineOrder), seoulDate(event.getStartsAt()), false, false);
     }
 
     public static CalendarItemResponse todo(PersonalTodo todo, TodoFolder folder) {
-        return todo(todo, folder, baselineOrderForStart(todo.getDueAt(), todo.getDisplayOrder()));
-    }
-
-    private static CalendarItemResponse todo(
-            PersonalTodo todo, TodoFolder folder, Map<String, Integer> displayOrderByDate) {
         return new CalendarItemResponse(
                 "PERSONAL_TODO", todo.getId(), todo.getTitle(), todo.getDueAt(), todo.getEndsAt(), todo.isAllDay(),
                 todo.isCompleted(), todo.getCompletedAt(), todo.getNote(), todo.getColor(), null, null,
                 todo.isImportant(), todo.getFolderId(), folder == null ? null : folder.getName(),
-                startDateOrder(todo.getDueAt(), todo.getDisplayOrder(), displayOrderByDate), displayOrderByDate);
+                todo.getDisplayOrder(), baselineOrderForStart(todo.getDueAt(), todo.getDisplayOrder()),
+                seoulDate(todo.getDueAt()), false, false);
+    }
+
+    private CalendarItemResponse eventResponse(
+            UUID userId,
+            ImportedEvent event,
+            CalendarItemPlacement placement,
+            LocalDate fromDate,
+            LocalDate toDate,
+            Map<OrderKey, Integer> overrides) {
+        Course course = courses.findByIdAndUserId(event.getCourseId(), userId).orElseThrow();
+        EventState state = states.findByUserIdAndEventId(userId, event.getId()).orElse(null);
+        int baselineOrder = placement == null
+                ? state == null ? 0 : state.getDisplayOrder()
+                : placement.getDisplayOrder();
+        Instant effectiveStart = effectiveStart(event.getStartsAt(), event.isAllDay(), placement);
+        Map<String, Integer> orders = responseOrders(
+                effectiveStart, event.getEndsAt(), event.isAllDay(), fromDate, toDate,
+                CalendarItemOrderOverride.ItemType.IMPORTED_EVENT, event.getId(), baselineOrder, overrides, placement);
+        int effectiveOrder = orders.getOrDefault(seoulDate(effectiveStart).toString(), baselineOrder);
+        TodoFolder folder = placement == null || placement.getFolderId() == null
+                ? null : folders.findByIdAndUserId(placement.getFolderId(), userId).orElse(null);
+        return new CalendarItemResponse(
+                "IMPORTED_EVENT", event.getId(), event.getSummary(), effectiveStart, event.getEndsAt(),
+                event.isAllDay(), state != null && state.isCompleted(), state == null ? null : state.getCompletedAt(),
+                state == null ? null : state.getNote(), course.getColor(), course.getId(), course.getName(),
+                state != null && state.isImportant(), placement == null ? null : placement.getFolderId(),
+                folder == null ? null : folder.getName(), effectiveOrder, orders,
+                placement == null ? seoulDate(event.getStartsAt()) : placement.getScheduledDate(),
+                placement != null && placement.getScheduledDate() == null,
+                placement != null && placement.isUserModified());
+    }
+
+    private CalendarItemResponse todoResponse(
+            UUID userId,
+            PersonalTodo todo,
+            CalendarItemPlacement placement,
+            LocalDate fromDate,
+            LocalDate toDate,
+            Map<OrderKey, Integer> overrides) {
+        int baselineOrder = placement == null ? todo.getDisplayOrder() : placement.getDisplayOrder();
+        Instant effectiveStart = effectiveStart(todo.getDueAt(), todo.isAllDay(), placement);
+        Map<String, Integer> orders = responseOrders(
+                effectiveStart, todo.getEndsAt(), todo.isAllDay(), fromDate, toDate,
+                CalendarItemOrderOverride.ItemType.PERSONAL_TODO, todo.getId(), baselineOrder, overrides, placement);
+        int effectiveOrder = orders.getOrDefault(seoulDate(effectiveStart).toString(), baselineOrder);
+        UUID folderId = placement == null ? todo.getFolderId() : placement.getFolderId();
+        TodoFolder folder = folderId == null ? null : folders.findByIdAndUserId(folderId, userId).orElse(null);
+        return new CalendarItemResponse(
+                "PERSONAL_TODO", todo.getId(), todo.getTitle(), effectiveStart, todo.getEndsAt(), todo.isAllDay(),
+                todo.isCompleted(), todo.getCompletedAt(), todo.getNote(), todo.getColor(), null, null,
+                todo.isImportant(), folderId, folder == null ? null : folder.getName(), effectiveOrder, orders,
+                placement == null ? seoulDate(todo.getDueAt()) : placement.getScheduledDate(),
+                placement != null && placement.getScheduledDate() == null,
+                placement != null && placement.isUserModified());
+    }
+
+    private Map<OrderKey, Integer> loadOrderOverrides(UUID userId, LocalDate fromDate, LocalDate toDate) {
+        Map<OrderKey, Integer> overrides = new HashMap<>();
+        for (CalendarItemOrderOverride override : orderOverrides
+                .findByUserIdAndCalendarDateGreaterThanEqualAndCalendarDateLessThanEqual(userId, fromDate, toDate)) {
+            overrides.put(new OrderKey(override.getCalendarDate(), override.getItemType(), override.getItemId()),
+                    override.getDisplayOrder());
+        }
+        return overrides;
+    }
+
+    private Map<PlacementKey, CalendarItemPlacement> placementMap(UUID userId) {
+        Map<PlacementKey, CalendarItemPlacement> result = new HashMap<>();
+        for (CalendarItemPlacement placement : placements.findByUserId(userId)) {
+            result.put(new PlacementKey(placement.getItemType(), placement.getItemId()), placement);
+        }
+        return result;
+    }
+
+    private static boolean visibleInRange(
+            CalendarItemPlacement placement, LocalDate fromDate, LocalDate toDate) {
+        if (placement == null) return true;
+        LocalDate date = placement.getScheduledDate();
+        return date != null && !date.isBefore(fromDate) && !date.isAfter(toDate);
+    }
+
+    private static Instant effectiveStart(
+            Instant original, boolean allDay, CalendarItemPlacement placement) {
+        if (placement == null || placement.getScheduledDate() == null) return original;
+        LocalTime time = allDay ? LocalTime.MIDNIGHT : original.atZone(SEOUL).toLocalTime();
+        return placement.getScheduledDate().atTime(time).atZone(SEOUL).toInstant();
+    }
+
+    private static Map<String, Integer> responseOrders(
+            Instant startsAt,
+            Instant endsAt,
+            boolean allDay,
+            LocalDate fromDate,
+            LocalDate toDate,
+            CalendarItemOrderOverride.ItemType type,
+            UUID itemId,
+            int baselineOrder,
+            Map<OrderKey, Integer> overrides,
+            CalendarItemPlacement placement) {
+        if (placement != null) {
+            return placement.getScheduledDate() == null
+                    ? Map.of()
+                    : Map.of(placement.getScheduledDate().toString(), baselineOrder);
+        }
+        if (fromDate == null || toDate == null) return baselineOrderForStart(startsAt, baselineOrder);
+        return ordersByDate(
+                startsAt, endsAt, allDay, fromDate, toDate, type, itemId, baselineOrder, overrides);
     }
 
     private static Map<String, Integer> ordersByDate(
@@ -159,11 +301,11 @@ public class CalendarItemService {
         return Map.of(seoulDate(startsAt).toString(), baselineOrder);
     }
 
-    private static int startDateOrder(
-            Instant startsAt, int baselineOrder, Map<String, Integer> displayOrderByDate) {
-        return displayOrderByDate.getOrDefault(seoulDate(startsAt).toString(), baselineOrder);
+    private static LocalDate seoulDate(Instant instant) {
+        return instant.atZone(SEOUL).toLocalDate();
     }
 
     private record OrderKey(
             LocalDate date, CalendarItemOrderOverride.ItemType itemType, UUID itemId) {}
+    private record PlacementKey(CalendarItemOrderOverride.ItemType itemType, UUID itemId) {}
 }

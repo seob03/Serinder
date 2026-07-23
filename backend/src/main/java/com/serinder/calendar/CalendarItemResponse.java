@@ -1,6 +1,7 @@
 package com.serinder.calendar;
 
 import java.time.Instant;
+import java.time.LocalDate;
 import java.util.Map;
 import java.util.UUID;
 
@@ -21,4 +22,7 @@ public record CalendarItemResponse(
         UUID folderId,
         String folderName,
         int displayOrder,
-        Map<String, Integer> displayOrderByDate) {}
+        Map<String, Integer> displayOrderByDate,
+        LocalDate scheduledDate,
+        boolean inLibrary,
+        boolean userModified) {}
