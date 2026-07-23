@@ -20,6 +20,21 @@ const WEEKDAYS: Array<{ value: RecurringScheduleInput['weekday']; label: string;
   { value: 'FRIDAY', label: '금', aria: '금요일' },
   { value: 'SATURDAY', label: '토', aria: '토요일' },
 ];
+const WEEKDAY_INDEX = Object.fromEntries(WEEKDAYS.map((day, index) => [day.value, index])) as
+  Record<RecurringScheduleInput['weekday'], number>;
+
+function lastOccurrenceDate(start: string, end: string, weekday: RecurringScheduleInput['weekday']) {
+  const startDate = new Date(`${start}T00:00:00Z`);
+  const firstOffset = (WEEKDAY_INDEX[weekday] - startDate.getUTCDay() + 7) % 7;
+  const first = new Date(startDate);
+  first.setUTCDate(first.getUTCDate() + firstOffset);
+  const endDate = new Date(`${end}T00:00:00Z`);
+  if (first > endDate) return null;
+  const elapsedDays = Math.floor((endDate.getTime() - first.getTime()) / 86_400_000);
+  const last = new Date(first);
+  last.setUTCDate(first.getUTCDate() + Math.floor(elapsedDays / 7) * 7);
+  return last.toISOString().slice(0, 10);
+}
 
 export function RecurringSchedules({ schedules, onCreate, onUpdate, onDelete }: RecurringSchedulesProps) {
   const [expanded, setExpanded] = useState(() => localStorage.getItem(EXPANDED_KEY) === 'true');
@@ -97,6 +112,7 @@ function RecurringScheduleForm({
   const [note, setNote] = useState(schedule?.note ?? '');
   const [pending, setPending] = useState(false);
   const [error, setError] = useState('');
+  const lastOccurrence = lastOccurrenceDate(registrationStartDate, registrationEndDate, weekday);
 
   async function submit(event: FormEvent) {
     event.preventDefault();
@@ -105,7 +121,11 @@ function RecurringScheduleForm({
       setError('등록 종료 날짜는 시작 날짜보다 빠를 수 없습니다.');
       return;
     }
-    if (deadlineMode === 'FIXED_DATE' && fixedDeadline < registrationEndDate) {
+    if (!lastOccurrence) {
+      setError('선택한 기간 안에 반복할 요일이 없습니다.');
+      return;
+    }
+    if (deadlineMode === 'FIXED_DATE' && fixedDeadline < lastOccurrence) {
       setError('고정 마감은 마지막 회차 시작일보다 빠를 수 없습니다.');
       return;
     }
@@ -161,7 +181,7 @@ function RecurringScheduleForm({
           onChange={(event) => setRelativeAmount(Number(event.target.value))} />
         <span>일 뒤</span>
       </div> : deadlineMode === 'FIXED_DATE' ? <label>고정 마감 날짜<input aria-label="고정 마감 날짜"
-        type="date" required min={registrationEndDate} value={fixedDeadline}
+        type="date" required min={lastOccurrence ?? registrationStartDate} value={fixedDeadline}
         onChange={(event) => setFixedDeadline(event.target.value)} /></label> : null}
       <fieldset className="todo-palette recurring-palette"><legend>색상</legend>
         {TODO_COLORS.map((option) => <label key={option.value} title={option.label}>

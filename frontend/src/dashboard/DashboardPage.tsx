@@ -306,6 +306,26 @@ export function DashboardPage({ userEmail, onLogout }: DashboardPageProps = {}) 
     const dragged = findItem(items, draggedKey);
     const target = findItem(items, targetKey);
     if (!dragged || !target || (dragged.id === target.id && dragged.type === target.type)) return;
+    const targetItems = itemsForDate(items, date);
+    if (!targetItems.some((item) => sameItem(item, dragged))) {
+      const withoutDragged = targetItems.filter((item) => !sameItem(item, dragged));
+      const targetIndex = withoutDragged.findIndex((item) => sameItem(item, target));
+      if (targetIndex < 0) return;
+      const insertionIndex = targetIndex + (placement === 'after' ? 1 : 0);
+      await moveItem(dragged, { scheduledDate: date, folderId: null, displayOrder: insertionIndex });
+      const ordered = [...withoutDragged];
+      ordered.splice(insertionIndex, 0, dragged);
+      try {
+        await reorderCalendarItems(date, ordered.map((item, displayOrder) => ({
+          type: item.type, id: item.id, displayOrder,
+        })));
+        reloadCalendarData();
+      } catch {
+        setError('일정 순서를 저장하지 못했습니다. 다시 불러와 주세요.');
+        reloadCalendarData();
+      }
+      return;
+    }
     const before = items;
     const reordered = reorderForDate(itemsForDate(items, date), date, draggedKey, targetKey, placement);
     const orders = new Map(reordered.map((item) => [`${item.type}:${item.id}`, item.displayOrderByDate]));

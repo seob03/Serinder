@@ -52,3 +52,24 @@ it('edits and deletes a fixed-deadline schedule', async () => {
   fireEvent.click(screen.getByRole('button', { name: '삭제 확인' }));
   await waitFor(() => expect(onDelete).toHaveBeenCalledWith('repeat-1'));
 });
+
+it('allows a fixed deadline after the final occurrence even when the registration period ends later', async () => {
+  const onCreate = vi.fn().mockResolvedValue(undefined);
+  localStorage.setItem('serinder.recurring-schedules-expanded', 'true');
+  render(<RecurringSchedules schedules={[]} onCreate={onCreate} onUpdate={vi.fn()} onDelete={vi.fn()} />);
+
+  fireEvent.click(screen.getByRole('button', { name: '새 반복 일정' }));
+  fireEvent.change(screen.getByLabelText('반복 일정 이름'), { target: { value: '월요일 강의' } });
+  fireEvent.change(screen.getByLabelText('언제부터 등록할까요?'), { target: { value: '2026-09-01' } });
+  fireEvent.change(screen.getByLabelText('언제까지 등록할까요?'), { target: { value: '2026-09-13' } });
+  fireEvent.click(screen.getByRole('radio', { name: '월요일' }));
+  fireEvent.click(screen.getByRole('radio', { name: '고정 날짜' }));
+  const deadline = screen.getByLabelText('고정 마감 날짜');
+  expect(deadline).toHaveAttribute('min', '2026-09-07');
+  fireEvent.change(deadline, { target: { value: '2026-09-12' } });
+  fireEvent.click(screen.getByRole('button', { name: '반복 일정 저장' }));
+
+  await waitFor(() => expect(onCreate).toHaveBeenCalledWith(expect.objectContaining({
+    weekday: 'MONDAY', fixedDeadline: '2026-09-12',
+  })));
+});

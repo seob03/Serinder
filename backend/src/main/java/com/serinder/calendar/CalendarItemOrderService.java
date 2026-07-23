@@ -23,14 +23,17 @@ class CalendarItemOrderService {
     private static final ZoneId SEOUL = ZoneId.of("Asia/Seoul");
 
     private final CalendarItemOrderOverrideRepository overrides;
+    private final CalendarItemPlacementRepository placements;
     private final EventRepository events;
     private final TodoRepository todos;
 
     CalendarItemOrderService(
             CalendarItemOrderOverrideRepository overrides,
+            CalendarItemPlacementRepository placements,
             EventRepository events,
             TodoRepository todos) {
         this.overrides = overrides;
+        this.placements = placements;
         this.events = events;
         this.todos = todos;
     }
@@ -65,6 +68,16 @@ class CalendarItemOrderService {
     }
 
     private void requireOwnedItemOnDate(UUID userId, LocalDate date, ReorderItem item) {
+        CalendarItemPlacement placement = placements
+                .findByUserIdAndItemTypeAndItemId(userId, item.type(), item.id())
+                .orElse(null);
+        if (placement != null) {
+            if (!date.equals(placement.getScheduledDate())) {
+                throw new RequestValidationException(
+                        "ITEM_NOT_ON_DATE", "Calendar item does not occur on date");
+            }
+            return;
+        }
         boolean occursOnDate;
         if (item.type() == ItemType.IMPORTED_EVENT) {
             ImportedEvent event = events.findByIdAndUserId(item.id(), userId)

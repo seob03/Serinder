@@ -118,6 +118,33 @@ it('accepts a todo drop on an empty selected date', () => {
   expect(onDropItem).toHaveBeenCalledWith('PERSONAL_TODO:todo-1');
 });
 
+it('keeps the dragged item visible to another week column and preserves the target slot', () => {
+  const onReorder = vi.fn();
+  const source = item('source', '화요일 일정');
+  const target = {
+    ...item('target', '수요일 일정'),
+    startsAt: '2026-07-15T00:00:00Z',
+    displayOrderByDate: { '2026-07-15': 0 },
+  };
+  const dataTransfer = {
+    setData: vi.fn(), getData: vi.fn().mockReturnValue(''),
+    effectAllowed: '', dropEffect: '',
+  };
+  render(<WeekBoard weekStart="2026-07-12" items={[source, target]} selectedDate="2026-07-14"
+    onPrevious={vi.fn()} onNext={vi.fn()} onThisWeek={vi.fn()} onShowMonth={vi.fn()}
+    onSelectDate={vi.fn()} onSelectItem={vi.fn()} onToggle={vi.fn()} onCreate={vi.fn()}
+    onReorder={onReorder} />);
+
+  fireEvent.dragStart(screen.getByRole('listitem', { name: '화요일 일정 일정' }), { dataTransfer });
+  const slot = screen.getByLabelText('수요일 일정 일정 앞에 놓기');
+  fireEvent.dragEnter(slot, { dataTransfer });
+  expect(slot).toHaveAttribute('data-active', 'true');
+  fireEvent.drop(slot, { dataTransfer });
+  expect(onReorder).toHaveBeenCalledWith(
+    'PERSONAL_TODO:source', 'PERSONAL_TODO:target', '2026-07-15', 'before',
+  );
+});
+
 it('offers right-click actions only for personal todos on month and day surfaces', () => {
   const onContextMenu = vi.fn();
   const personal = item('personal', '개인 할 일');

@@ -14,18 +14,22 @@ export interface DayTodoListProps {
   onSelect(item: CalendarItem): void;
   onDropItem?(itemKey: string): void;
   onReorder?(draggedKey: string, targetKey: string, placement: DropPlacement): void;
+  draggedItemKey?: string | null;
+  onDraggedItemChange?(itemKey: string | null): void;
   onContextMenu?(item: CalendarItem, x: number, y: number): void;
   className?: string;
 }
 
 export function DayTodoList(props: DayTodoListProps) {
-  const [draggedKey, setDraggedKey] = useState<string | null>(null);
+  const [localDraggedKey, setLocalDraggedKey] = useState<string | null>(null);
+  const draggedKey = props.draggedItemKey === undefined ? localDraggedKey : props.draggedItemKey;
   const [activeSlot, setActiveSlot] = useState<string | null>(null);
   const activeCardPlacement = useRef<DropPlacement>('before');
   const ordered = sortItemsForDate(props.items, props.date);
 
   function finishDrag() {
-    setDraggedKey(null);
+    setLocalDraggedKey(null);
+    props.onDraggedItemChange?.(null);
     setActiveSlot(null);
   }
 
@@ -81,16 +85,17 @@ export function DayTodoList(props: DayTodoListProps) {
             onDragStart={(event) => {
               event.dataTransfer.effectAllowed = 'move';
               event.dataTransfer.setData(CALENDAR_DRAG_TYPE, itemKey);
-              setDraggedKey(itemKey);
+              setLocalDraggedKey(itemKey);
+              props.onDraggedItemChange?.(itemKey);
             }}
             onDragEnd={finishDrag}
             onDragOver={(event) => activateCardSlot(event, itemKey, nextKey)}
             onDrop={(event) => {
               const source = event.dataTransfer.getData(CALENDAR_DRAG_TYPE) || draggedKey;
               if (!source) return;
-              const sourceIsInDay = ordered.some((candidate) => calendarItemKey(candidate) === source);
-              if (sourceIsInDay) dropSlot(event, itemKey, activeCardPlacement.current);
-              else {
+              if (draggedKey) {
+                dropSlot(event, itemKey, activeCardPlacement.current);
+              } else {
                 event.preventDefault();
                 event.stopPropagation();
                 props.onDropItem?.(source);

@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import type { CalendarItem } from '../api/calendar';
 import { addDaysToDateKey, itemsForDate } from './CalendarBoard';
 import type { DropPlacement } from '../todos/todoScheduling';
@@ -23,6 +24,7 @@ interface WeekBoardProps {
 const weekdays = ['일', '월', '화', '수', '목', '금', '토'];
 
 export function WeekBoard(props: WeekBoardProps) {
+  const [draggedItemKey, setDraggedItemKey] = useState<string | null>(null);
   const days = Array.from({ length: 7 }, (_, index) => addDaysToDateKey(props.weekStart, index));
   const weekEnd = days[6];
 
@@ -55,6 +57,7 @@ export function WeekBoard(props: WeekBoardProps) {
           <p className="week-progress-label">{completed} / {dayItems.length} 완료</p>
           <progress max={Math.max(dayItems.length, 1)} value={completed}>{completed} / {dayItems.length}</progress>
           <DayTodoList date={key} items={dayItems} onToggle={props.onToggle}
+            draggedItemKey={draggedItemKey} onDraggedItemChange={setDraggedItemKey}
             onContextMenu={props.onContextMenu}
             onSelect={(item) => props.onSelectItem(item, key)}
             onDropItem={(itemKey) => props.onDropItem?.(itemKey, key)}

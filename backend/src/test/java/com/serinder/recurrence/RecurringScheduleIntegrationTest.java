@@ -197,6 +197,48 @@ class RecurringScheduleIntegrationTest {
     }
 
     @Test
+    void extendingAMigratedScheduleDoesNotLetAnOffGridProtectedTodoBlockNewWeeks() throws Exception {
+        JsonNode created = createRelativeSchedule();
+        String scheduleId = created.get("id").asText();
+        String protectedId = created.get("occurrences").get(1).get("id").asText();
+        jdbc.update("""
+                update personal_todos
+                set occurrence_number = null,
+                    due_at = '2099-07-14 00:00:00+09',
+                    ends_at = '2099-07-18 00:00:00+09',
+                    completed = true,
+                    completed_at = now()
+                where id = ?::uuid
+                """, protectedId);
+
+        mvc.perform(patch("/api/recurring-schedules/" + scheduleId)
+                        .with(user("repeat@example.com")).with(csrf())
+                        .contentType(APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "baseTitle":"연장 강의",
+                                  "registrationStartDate":"2099-07-06",
+                                  "registrationEndDate":"2099-08-17",
+                                  "weekday":"MONDAY",
+                                  "deadlineMode":"RELATIVE",
+                                  "relativeAmount":3,
+                                  "color":"#7C3AED",
+                                  "important":true
+                                }
+                                """))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.occurrences", hasSize(8)))
+                .andExpect(jsonPath("$.occurrences[*].id", org.hamcrest.Matchers.hasItem(protectedId)))
+                .andExpect(jsonPath("$.occurrences[*].title", org.hamcrest.Matchers.hasItem("연장 강의 7회차")));
+
+        Integer seventhOccurrences = jdbc.queryForObject("""
+                select count(*) from personal_todos
+                where recurring_schedule_id = ?::uuid and occurrence_number = 7
+                """, Integer.class, scheduleId);
+        org.assertj.core.api.Assertions.assertThat(seventhOccurrences).isEqualTo(1);
+    }
+
+    @Test
     void deletingScheduleRemovesEveryLinkedOccurrenceIncludingMovedAndCompletedOnes() throws Exception {
         JsonNode created = createRelativeSchedule();
         JsonNode occurrences = created.get("occurrences");

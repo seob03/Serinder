@@ -403,6 +403,31 @@ class CalendarApiIntegrationTest {
     }
 
     @Test
+    void reorderUsesTheUserPlacementDateAfterAnItemMoves() throws Exception {
+        mvc.perform(patch("/api/calendar-items/IMPORTED_EVENT/" + eventA.getId() + "/placement")
+                        .with(user("a@example.com")).with(csrf())
+                        .contentType(APPLICATION_JSON)
+                        .content("{\"scheduledDate\":\"2026-07-21\",\"folderId\":null,\"displayOrder\":0}"))
+                .andExpect(status().isOk());
+
+        mvc.perform(post("/api/calendar-items/reorder").with(user("a@example.com")).with(csrf())
+                        .contentType(APPLICATION_JSON)
+                        .content("""
+                                {"date":"2026-07-21","items":[
+                                  {"type":"IMPORTED_EVENT","id":"%s","displayOrder":0}
+                                ]}
+                                """.formatted(eventA.getId())))
+                .andExpect(status().isNoContent());
+
+        Integer persistedOrder = jdbc.queryForObject("""
+                select display_order from calendar_item_order_overrides
+                where user_id = ? and calendar_date = date '2026-07-21'
+                  and item_type = 'IMPORTED_EVENT' and item_id = ?
+                """, Integer.class, userA, eventA.getId());
+        org.assertj.core.api.Assertions.assertThat(persistedOrder).isZero();
+    }
+
+    @Test
     void reorderRejectsForeignItemsWithoutPartiallyUpdatingOwnedItems() throws Exception {
         mvc.perform(post("/api/calendar-items/reorder").with(user("a@example.com")).with(csrf())
                         .contentType(APPLICATION_JSON)
