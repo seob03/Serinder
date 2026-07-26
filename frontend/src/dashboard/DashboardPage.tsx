@@ -60,6 +60,7 @@ export function DashboardPage({ userEmail, onLogout }: DashboardPageProps = {}) 
   const placementSequence = useRef(new Map<string, number>());
   const paletteReorderSequence = useRef(0);
   const calendarCache = useRef(new Map<string, CalendarItem[]>());
+  const calendarCacheGeneration = useRef(0);
 
   useEffect(() => {
     let active = true;
@@ -118,7 +119,8 @@ export function DashboardPage({ userEmail, onLogout }: DashboardPageProps = {}) 
   useEffect(() => {
     let active = true;
     const range = calendarRange(calendarView, month, weekStart);
-    const cacheKey = rangeKey(dataRevision, range);
+    const cacheGeneration = calendarCacheGeneration.current;
+    const cacheKey = rangeKey(cacheGeneration, range);
     const cached = calendarCache.current.get(cacheKey);
     if (cached) setItems(cached);
 
@@ -126,7 +128,7 @@ export function DashboardPage({ userEmail, onLogout }: DashboardPageProps = {}) 
       calendarCache.current.set(cacheKey, loaded);
       if (active) setItems(loaded);
       adjacentCalendarRanges(calendarView, month, weekStart).forEach((adjacent) => {
-        const adjacentKey = rangeKey(dataRevision, adjacent);
+        const adjacentKey = rangeKey(cacheGeneration, adjacent);
         if (calendarCache.current.has(adjacentKey)) return;
         void getCalendarItems(seoulMidnight(adjacent.from), seoulMidnight(adjacent.to))
           .then((prefetched) => calendarCache.current.set(adjacentKey, prefetched))
@@ -140,13 +142,20 @@ export function DashboardPage({ userEmail, onLogout }: DashboardPageProps = {}) 
   const dayItems = itemsForDate(visibleItems, selectedDate);
   const leftPanelVisible = calendarView === 'month' ? leftPanelOpen : weekLeftPanelOpen;
 
+  function invalidateCalendarCache() {
+    calendarCacheGeneration.current += 1;
+    calendarCache.current.clear();
+  }
+
   function replaceItem(updated: CalendarItem) {
+    invalidateCalendarCache();
     setItems((current) => upsertExisting(current, updated));
     setTodoLibrary((current) => upsertExisting(current, updated));
     setSelectedItem((current) => current?.id === updated.id && current.type === updated.type ? updated : current);
   }
 
   function replaceItemPreservingPosition(updated: CalendarItem) {
+    invalidateCalendarCache();
     const merge = (current: CalendarItem[]) => current.map((candidate) =>
       sameItem(candidate, updated) ? preserveCalendarPosition(candidate, updated) : candidate);
     setItems(merge);
@@ -177,6 +186,7 @@ export function DashboardPage({ userEmail, onLogout }: DashboardPageProps = {}) 
   }
 
   async function saveTodo(input: TodoInput) {
+    invalidateCalendarCache();
     if (libraryCreating) {
       const created = await createLibraryTodo(input);
       setTodoLibrary((current) => upsert(current, created));
@@ -200,6 +210,7 @@ export function DashboardPage({ userEmail, onLogout }: DashboardPageProps = {}) 
   async function removeTodo() {
     if (!selectedItem || selectedItem.type !== 'PERSONAL_TODO') return;
     await deleteTodo(selectedItem.id);
+    invalidateCalendarCache();
     setItems((current) => current.filter((item) => item.id !== selectedItem.id));
     setTodoLibrary((current) => current.filter((item) => item.id !== selectedItem.id));
     setSelectedItem(null);
@@ -237,6 +248,7 @@ export function DashboardPage({ userEmail, onLogout }: DashboardPageProps = {}) 
       const updated = await updateTodoFolder(id, patch);
       setFolders((current) => current.map((folder) => folder.id === id ? updated : folder));
       if (patch.name) {
+        invalidateCalendarCache();
         setItems((current) => current.map((item) => item.folderId === id ? { ...item, folderName: updated.name } : item));
         setTodoLibrary((current) => current.map((item) => item.folderId === id ? { ...item, folderName: updated.name } : item));
       }
@@ -247,6 +259,7 @@ export function DashboardPage({ userEmail, onLogout }: DashboardPageProps = {}) 
   }
 
   async function removeFolder(id: string) {
+    invalidateCalendarCache();
     const beforeFolders = folders;
     const beforeItems = items;
     const beforeLibrary = todoLibrary;
@@ -341,6 +354,7 @@ export function DashboardPage({ userEmail, onLogout }: DashboardPageProps = {}) 
   }
 
   function placeInCollections(updated: CalendarItem) {
+    invalidateCalendarCache();
     if (updated.inLibrary) {
       setItems((current) => current.filter((item) => !sameItem(item, updated)));
       setTodoLibrary((current) => upsert(current, updated));
@@ -380,6 +394,7 @@ export function DashboardPage({ userEmail, onLogout }: DashboardPageProps = {}) 
     const before = items;
     const reordered = reorderForDate(itemsForDate(items, date), date, draggedKey, targetKey, placement);
     const orders = new Map(reordered.map((item) => [`${item.type}:${item.id}`, item.displayOrderByDate]));
+    invalidateCalendarCache();
     setItems((current) => current.map((item) => {
       const displayOrderByDate = orders.get(`${item.type}:${item.id}`);
       return displayOrderByDate === undefined ? item : { ...item, displayOrderByDate };
@@ -410,6 +425,7 @@ export function DashboardPage({ userEmail, onLogout }: DashboardPageProps = {}) 
   }
 
   async function colorCourse(id: string, color: string) {
+    invalidateCalendarCache();
     const before = courses;
     const beforeSelected = selectedItem;
     setCourses((current) => current.map((course) => course.id === id ? { ...course, color } : course));
@@ -486,6 +502,7 @@ export function DashboardPage({ userEmail, onLogout }: DashboardPageProps = {}) 
   }
 
   function reloadCalendarData() {
+    invalidateCalendarCache();
     setDataRevision((current) => current + 1);
   }
 

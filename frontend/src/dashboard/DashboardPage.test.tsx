@@ -98,6 +98,19 @@ it('keeps the calendar rendered without a loading message while changing ranges'
   expect(screen.queryByRole('status')).not.toBeInTheDocument();
 });
 
+it('does not restore stale prefetched state after completing an item and returning to the month', async () => {
+  render(<DashboardPage />);
+  const completion = await screen.findByRole('checkbox', { name: '운영체제 강의 완료' });
+
+  fireEvent.click(completion);
+  await waitFor(() => expect(completion).toBeChecked());
+
+  fireEvent.click(screen.getByRole('button', { name: '다음 달' }));
+  fireEvent.click(screen.getByRole('button', { name: '이전 달' }));
+
+  expect(screen.getByRole('checkbox', { name: '운영체제 강의 완료' })).toBeChecked();
+});
+
 it('keeps separate monthly and weekly sidebar states and shows profile only with the sidebar', async () => {
   render(<DashboardPage userEmail="student@sejong.ac.kr" onLogout={vi.fn()} />);
   await screen.findByRole('heading', { name: '세린더' });
