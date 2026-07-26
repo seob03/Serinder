@@ -1,4 +1,4 @@
-import type { CalendarItem, RecurringSchedule, RecurringScheduleInput, TodoFolder } from '../api/calendar';
+import type { CalendarItem, RecurringSchedule, RecurringScheduleInput, TodoColor, TodoFolder } from '../api/calendar';
 import { RecurringSchedules } from './RecurringSchedules';
 import { TodoLibrary } from './TodoLibrary';
 import { LinkIcon } from './Icons';
@@ -21,6 +21,10 @@ interface SidebarProps {
   onCreateRecurring?(input: RecurringScheduleInput): Promise<void> | void;
   onUpdateRecurring?(id: string, input: RecurringScheduleInput): Promise<void> | void;
   onDeleteRecurring?(id: string): Promise<void> | void;
+  palette?: TodoColor[];
+  onAddColor?(color: string): Promise<void> | void;
+  onDeleteColor?(id: string): Promise<void> | void;
+  onReorderColors?(ids: string[]): Promise<void> | void;
   onOpenIntegration?(): void;
   userEmail?: string;
   onLogout?(): Promise<void> | void;
@@ -34,7 +38,6 @@ export function Sidebar(props: SidebarProps) {
   return <aside className="dashboard-sidebar" aria-label="일정 필터 패널">
     <div className="sidebar-scroll-content">
     <h1>세린더</h1>
-    <h2 className="dashboard-title">내 일정</h2>
     <nav aria-label="일정 보기">
       <button className={props.view === 'all' ? 'active' : ''} type="button" onClick={() => props.onView('all')}>모든 일정</button>
       <button className={props.view === 'remaining' ? 'active' : ''} type="button" onClick={() => props.onView('remaining')}>남은 일정</button>
@@ -53,7 +56,9 @@ export function Sidebar(props: SidebarProps) {
     <RecurringSchedules schedules={props.recurringSchedules ?? []}
       onCreate={(input) => props.onCreateRecurring?.(input)}
       onUpdate={(id, input) => props.onUpdateRecurring?.(id, input)}
-      onDelete={(id) => props.onDeleteRecurring?.(id)} />
+      onDelete={(id) => props.onDeleteRecurring?.(id)}
+      palette={props.palette} onAddColor={props.onAddColor}
+      onDeleteColor={props.onDeleteColor} onReorderColors={props.onReorderColors} />
     </div>
     <footer className="sidebar-footer">
       <button className="integration-launch" type="button" aria-label="ICS 연동하기" onClick={props.onOpenIntegration}>

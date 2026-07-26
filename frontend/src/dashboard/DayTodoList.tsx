@@ -93,7 +93,8 @@ export function DayTodoList(props: DayTodoListProps) {
         return <Fragment key={itemKey}>
           <DropSlot targetKey={itemKey} placement="before" label={`${item.title} 일정 앞에 놓기`}
             draggedKey={draggedKey} activeSlot={activeSlot} onActivate={setActiveSlot} onDrop={dropSlot} />
-          <li className="today-item" draggable aria-label={`${item.title} 일정`}
+          <li className={`today-item${draggedKey === itemKey ? ' is-drag-source' : ''}`}
+            data-drag-source={draggedKey === itemKey} draggable aria-label={`${item.title} 일정`}
             style={{ '--item-color': item.color } as React.CSSProperties}
             onContextMenu={(event) => {
               event.preventDefault();
@@ -124,9 +125,12 @@ export function DayTodoList(props: DayTodoListProps) {
               onChange={() => props.onToggle(item)} />
             <button className="today-item-content" type="button" aria-label={`${item.title} 일정 열기`}
               onClick={() => props.onSelect(item)}>
-              <OverflowTitle text={`${item.important ? '★ ' : ''}${item.title}`} />
+              <OverflowTitle text={item.title} />
               {subject && <OverflowTitle text={subject} className="course-name" />}
-              {deadline && <small className="deadline-status">{deadline}</small>}
+              {(deadline || item.important) && <span className="todo-card-meta" data-testid="todo-card-meta">
+                {deadline && <small className="deadline-status">{deadline}</small>}
+                {item.important && <ImportantBadge />}
+              </span>}
             </button>
             <span className="drag-grip" aria-hidden="true">⠿</span>
           </li>
@@ -152,7 +156,8 @@ interface DropSlotProps {
 function DropSlot({ targetKey, placement, label, draggedKey, activeSlot, onActivate, onDrop }: DropSlotProps) {
   const slotKey = `${placement}:${targetKey}`;
   const active = activeSlot === slotKey;
-  return <li className="today-drop-slot" data-visible={Boolean(draggedKey)} data-active={active}
+  return <li className={`today-drop-slot${active ? ' is-drop-gap' : ''}`}
+    data-visible={Boolean(draggedKey)} data-active={active} data-gap-open={active}
     aria-label={label}
     onDragEnter={(event) => {
       event.preventDefault();
@@ -163,4 +168,15 @@ function DropSlot({ targetKey, placement, label, draggedKey, activeSlot, onActiv
     onDrop={(event) => onDrop(event, targetKey, placement)}>
     {active && <span>여기에 놓기</span>}
   </li>;
+}
+
+export function ImportantBadge() {
+  return <span className="important-badge">
+    <svg className="important-pin-icon" viewBox="0 0 16 16" width="12" height="12"
+      fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round"
+      strokeLinejoin="round" aria-hidden="true">
+      <path d="m5.3 2.2 5.1 1.4-.9 3.2 1.7 1.7-6.4-1.7 2.4 2.4-1 3.7" />
+    </svg>
+    <span>중요</span>
+  </span>;
 }

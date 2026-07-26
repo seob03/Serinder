@@ -641,15 +641,15 @@ class CalendarApiIntegrationTest {
     }
 
     @Test
-    void todoRejectsColorsOutsidePaletteAndInvalidRanges() throws Exception {
+    void todoAcceptsAnySixDigitHexColorAndRejectsInvalidRanges() throws Exception {
         mvc.perform(post("/api/todos").with(user("a@example.com")).with(csrf())
                         .contentType(APPLICATION_JSON)
                         .content("""
-                                {"title":"Invalid color","dueAt":"2026-07-20T03:00:00Z",
+                                {"title":"Custom color","dueAt":"2026-07-20T03:00:00Z",
                                  "allDay":false,"color":"#123456"}
                                 """))
-                .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.code").value("VALIDATION_ERROR"));
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.color").value("#123456"));
 
         mvc.perform(post("/api/todos").with(user("a@example.com")).with(csrf())
                         .contentType(APPLICATION_JSON)

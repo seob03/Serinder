@@ -1,16 +1,21 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import type { CalendarItem, Course, TodoFolder } from '../api/calendar';
+import type { CalendarItem, Course, TodoColor, TodoFolder } from '../api/calendar';
 import { DashboardPage } from './DashboardPage';
 
 let items: CalendarItem[];
 let todoLibrary: CalendarItem[];
 let courses: Course[];
 let folders: TodoFolder[];
+let palette: TodoColor[];
 let subscription: Record<string, unknown>;
 let failCompletion = false;
 let expireTodoSession = false;
 let resetPositionOnCompletion = false;
+let deferPaletteReorderResponses = false;
+let deferredPaletteReorders: Array<{ ids: string[]; resolve(): void }>;
+let deferPaletteDeleteFailure = false;
+let resolvePaletteDeleteFailure: (() => void) | null;
 const requests: Request[] = [];
 
 beforeEach(() => {
@@ -21,12 +26,22 @@ beforeEach(() => {
   failCompletion = false;
   expireTodoSession = false;
   resetPositionOnCompletion = false;
+  deferPaletteReorderResponses = false;
+  deferredPaletteReorders = [];
+  deferPaletteDeleteFailure = false;
+  resolvePaletteDeleteFailure = null;
   requests.length = 0;
   courses = [
     { id: 'course-ds', name: '자료구조', color: '#2563EB' },
     { id: 'course-os', name: '운영체제', color: '#16A34A' },
   ];
   folders = [{ id: 'folder-study', name: '학업', collapsed: false, displayOrder: 0 }];
+  palette = [
+    { id: 'pink', color: '#DB2777', builtIn: true, displayOrder: 0 },
+    { id: 'yellow', color: '#CA8A04', builtIn: true, displayOrder: 1 },
+    { id: 'green', color: '#16A34A', builtIn: true, displayOrder: 2 },
+    { id: 'blue', color: '#2563EB', builtIn: true, displayOrder: 3 },
+  ];
   subscription = { configured: false };
   items = [
     imported('event-ds', '3주차 퀴즈 제출', '2026-07-14T01:00:00Z', courses[0]),
@@ -141,7 +156,8 @@ it('returns focus to the date add action after deleting a weekly todo card', asy
   fireEvent.click(await screen.findByRole('button', { name: '주간 확대' }));
   fireEvent.click(screen.getByRole('button', { name: '삭제할 할 일 일정 열기' }));
   fireEvent.click(screen.getByRole('button', { name: '삭제' }));
-  fireEvent.click(screen.getByRole('button', { name: '삭제 확인' }));
+  fireEvent.click(within(screen.getByRole('dialog', { name: '할 일 삭제 확인' }))
+    .getByRole('button', { name: '삭제' }));
 
   await waitFor(() => expect(screen.queryByRole('dialog', { name: '주간 일정 편집' })).not.toBeInTheDocument());
   await waitFor(() => expect(screen.getByRole('button', { name: '2026년 7월 14일 새 할 일' })).toHaveFocus());
@@ -274,15 +290,93 @@ it('shows a range item once in week with its course on the compact card', async 
   expect(within(dateColumn).getByText('자료구조').closest('.overflow-title')).toHaveClass('course-name');
 });
 
-it('updates a course color from the shared fixed palette', async () => {
+it('updates a course color from the shared user palette', async () => {
   render(<DashboardPage />);
   fireEvent.click((await screen.findAllByText('3주차 퀴즈 제출'))[0]);
-  const color = screen.getByRole('radio', { name: '자료구조 빨간색' });
+  const color = screen.getByRole('radio', { name: '#DB2777 색상' });
   fireEvent.click(color);
 
   await waitFor(() => expect(requests.some((request) =>
     new URL(request.url).pathname === '/api/courses/course-ds' && request.method === 'PATCH')).toBe(true));
   expect(color).toBeChecked();
+});
+
+it('adds a custom color to the signed-in user palette and reuses it in the todo editor', async () => {
+  render(<DashboardPage />);
+  await screen.findAllByText('3주차 퀴즈 제출');
+  fireEvent.click(screen.getByRole('button', { name: '새 할 일' }));
+  fireEvent.click(screen.getByRole('button', { name: '커스텀 색상 추가' }));
+
+  const dialog = screen.getByRole('dialog', { name: '커스텀 색상 추가' });
+  fireEvent.change(within(dialog).getByLabelText('HEX 색상'), { target: { value: '#654321' } });
+  fireEvent.click(within(dialog).getByRole('button', { name: '색상 추가' }));
+
+  await waitFor(() => expect(requests.some((request) =>
+    new URL(request.url).pathname === '/api/todo-colors' && request.method === 'POST')).toBe(true));
+  expect(await screen.findByRole('radio', { name: '#654321 색상' })).toBeInTheDocument();
+});
+
+it('keeps the latest palette order when earlier network responses arrive late', async () => {
+  deferPaletteReorderResponses = true;
+  render(<DashboardPage />);
+  await screen.findAllByText('3주차 퀴즈 제출');
+  fireEvent.click(screen.getByRole('button', { name: '새 할 일' }));
+  fireEvent.click(screen.getByRole('button', { name: '색상 편집' }));
+
+  dragPaletteColor('#DB2777 색상 이동', '#CA8A04 색상 이동');
+  await waitFor(() => expect(paletteOrder()[0]).toBe('#CA8A04'));
+  dragPaletteColor('#2563EB 색상 이동', '#CA8A04 색상 이동');
+  await waitFor(() => expect(deferredPaletteReorders).toHaveLength(2));
+  expect(paletteOrder()[0]).toBe('#2563EB');
+
+  deferredPaletteReorders[1].resolve();
+  await waitFor(() => expect(paletteOrder()[0]).toBe('#2563EB'));
+  deferredPaletteReorders[0].resolve();
+  await waitFor(() => expect(paletteOrder()[0]).toBe('#2563EB'));
+});
+
+it('does not restore a deleted custom color from an older reorder response', async () => {
+  palette = [...palette, {
+    id: 'custom-delete', color: '#654321', builtIn: false, displayOrder: palette.length,
+  }];
+  deferPaletteReorderResponses = true;
+  render(<DashboardPage />);
+  await screen.findAllByText('3주차 퀴즈 제출');
+  fireEvent.click(screen.getByRole('button', { name: '새 할 일' }));
+  fireEvent.click(screen.getByRole('button', { name: '색상 편집' }));
+
+  dragPaletteColor('#654321 색상 이동', '#DB2777 색상 이동');
+  await waitFor(() => expect(deferredPaletteReorders).toHaveLength(1));
+  fireEvent.click(screen.getByRole('button', { name: '#654321 색상 삭제' }));
+  await waitFor(() =>
+    expect(screen.queryByRole('radio', { name: '#654321 색상' })).not.toBeInTheDocument());
+
+  deferredPaletteReorders[0].resolve();
+  await waitFor(() =>
+    expect(screen.queryByRole('radio', { name: '#654321 색상' })).not.toBeInTheDocument());
+});
+
+it('restores only the failed deletion without removing a color added meanwhile', async () => {
+  palette = [...palette, {
+    id: 'custom-failing-delete', color: '#654321', builtIn: false, displayOrder: palette.length,
+  }];
+  deferPaletteDeleteFailure = true;
+  render(<DashboardPage />);
+  await screen.findAllByText('3주차 퀴즈 제출');
+  fireEvent.click(screen.getByRole('button', { name: '새 할 일' }));
+  fireEvent.click(screen.getByRole('button', { name: '색상 편집' }));
+  fireEvent.click(screen.getByRole('button', { name: '#654321 색상 삭제' }));
+  await waitFor(() => expect(resolvePaletteDeleteFailure).not.toBeNull());
+
+  fireEvent.click(screen.getByRole('button', { name: '커스텀 색상 추가' }));
+  const dialog = screen.getByRole('dialog', { name: '커스텀 색상 추가' });
+  fireEvent.change(within(dialog).getByLabelText('HEX 색상'), { target: { value: '#ABCDEF' } });
+  fireEvent.click(within(dialog).getByRole('button', { name: '색상 추가' }));
+  expect(await screen.findByRole('radio', { name: '#ABCDEF 색상' })).toBeInTheDocument();
+
+  resolvePaletteDeleteFailure?.();
+  expect(await screen.findByRole('radio', { name: '#654321 색상' })).toBeInTheDocument();
+  expect(screen.getByRole('radio', { name: '#ABCDEF 색상' })).toBeInTheDocument();
 });
 
 it('refetches courses after import and shows a newly imported course event', async () => {
@@ -309,8 +403,8 @@ it('keeps imported source fields read-only and saves a note', async () => {
   expect(screen.queryByLabelText('일정 날짜')).not.toBeInTheDocument();
   expect(screen.getByText('시작')).toBeInTheDocument();
   const important = screen.getByLabelText('중요 일정');
-  expect(important.closest('label')).toHaveClass('check-label');
-  expect(important.closest('label')).toHaveTextContent(/^중요 일정$/);
+  expect(important.closest('label')).toHaveClass('important-toggle');
+  expect(important.closest('label')).toHaveTextContent('중요한 일정으로 표시');
   fireEvent.click(important);
   await waitFor(() => expect(items.find((item) => item.id === 'event-ds')?.important).toBe(true));
   fireEvent.change(screen.getByLabelText('메모'), { target: { value: '복습하기' } });
@@ -354,7 +448,8 @@ it('creates, edits, and deletes a personal todo', async () => {
   fireEvent.click(screen.getByRole('button', { name: '변경 저장' }));
   expect(await screen.findByRole('button', { name: '도서관 책 반납' })).toBeInTheDocument();
   fireEvent.click(screen.getByRole('button', { name: '삭제' }));
-  fireEvent.click(screen.getByRole('button', { name: '삭제 확인' }));
+  fireEvent.click(within(screen.getByRole('dialog', { name: '할 일 삭제 확인' }))
+    .getByRole('button', { name: '삭제' }));
   await waitFor(() => expect(screen.queryByRole('button', { name: '도서관 책 반납' })).not.toBeInTheDocument());
 });
 
@@ -588,7 +683,7 @@ it('rolls an optimistic completion back when the API fails', async () => {
   expect(screen.getByText('0 / 2 완료')).toBeInTheDocument();
 });
 
-it('shows an empty date and preserves a todo draft after session expiry', async () => {
+it('shows an empty date without persisting a todo draft after session expiry', async () => {
   render(<DashboardPage />);
   await screen.findAllByText('3주차 퀴즈 제출');
   fireEvent.click(screen.getByRole('button', { name: '2026년 7월 16일 선택' }));
@@ -600,9 +695,8 @@ it('shows an empty date and preserves a todo draft after session expiry', async 
   fireEvent.click(screen.getByRole('button', { name: '할 일 저장' }));
 
   expect(await screen.findByRole('alert')).toHaveTextContent('로그인 후 다시 시도');
-  expect(JSON.parse(sessionStorage.getItem('serinder.todo-draft') ?? '{}')).toMatchObject({
-    title: '로그인 뒤 이어쓰기', note: '임시 메모',
-  });
+  expect(sessionStorage.getItem('serinder.todo-draft')).toBeNull();
+  expect(screen.getByLabelText('할 일 제목')).toHaveValue('로그인 뒤 이어쓰기');
 });
 
 async function handleFetch(input: RequestInfo | URL, init?: RequestInit) {
@@ -614,6 +708,38 @@ async function handleFetch(input: RequestInfo | URL, init?: RequestInit) {
     return json({ created: 1, updated: 0, archived: 0, restored: 0, skipped: 0, skippedEvents: [] });
   }
   if (pathname === '/api/courses' && request.method === 'GET') return json(courses);
+  if (pathname === '/api/todo-colors' && request.method === 'GET') return json(palette);
+  if (pathname === '/api/todo-colors' && request.method === 'POST') {
+    const body = await request.json() as { color: string };
+    const created = { id: `custom-${palette.length}`, color: body.color, builtIn: false, displayOrder: palette.length };
+    palette = [...palette, created];
+    return json(created, 201);
+  }
+  if (pathname === '/api/todo-colors/reorder' && request.method === 'PUT') {
+    const body = await request.json() as { ids: string[] };
+    const byId = new Map(palette.map((entry) => [entry.id, entry]));
+    const reordered = body.ids.map((id, displayOrder) => ({ ...byId.get(id)!, displayOrder }));
+    palette = reordered;
+    if (deferPaletteReorderResponses) {
+      return new Promise<Response>((resolve) => {
+        deferredPaletteReorders.push({
+          ids: body.ids,
+          resolve: () => resolve(json(reordered)),
+        });
+      });
+    }
+    return json(reordered);
+  }
+  if (pathname.startsWith('/api/todo-colors/') && request.method === 'DELETE') {
+    const id = pathname.split('/').at(-1)!;
+    if (deferPaletteDeleteFailure) {
+      return new Promise<Response>((resolve) => {
+        resolvePaletteDeleteFailure = () => resolve(jsonError(500));
+      });
+    }
+    palette = palette.filter((entry) => entry.id !== id);
+    return new Response(null, { status: 204 });
+  }
   if (pathname === '/api/recurring-schedules' && request.method === 'GET') return json([]);
   if (pathname === '/api/calendar-items/library' && request.method === 'GET') return json(todoLibrary);
   if (pathname === '/api/calendar-subscriptions' && request.method === 'GET') return json(subscription);
@@ -766,4 +892,22 @@ function json(body: unknown, status = 200) {
 
 function jsonError(status: number) {
   return json({ code: 'REQUEST_FAILED', message: 'failed', fieldErrors: {}, traceId: 'trace-dashboard' }, status);
+}
+
+function dragPaletteColor(sourceLabel: string, targetLabel: string) {
+  const data = new Map<string, string>();
+  const dataTransfer = {
+    setData: vi.fn((type: string, value: string) => data.set(type, value)),
+    getData: vi.fn((type: string) => data.get(type) ?? ''),
+    effectAllowed: '', dropEffect: '',
+  };
+  fireEvent.dragStart(screen.getByLabelText(sourceLabel), { dataTransfer });
+  fireEvent.dragOver(screen.getByLabelText(targetLabel), { dataTransfer });
+  fireEvent.drop(screen.getByLabelText(targetLabel), { dataTransfer });
+}
+
+function paletteOrder() {
+  return Array.from(document.querySelectorAll<HTMLInputElement>(
+    '.todo-palette-swatches input[type="radio"]',
+  )).map((input) => input.value);
 }

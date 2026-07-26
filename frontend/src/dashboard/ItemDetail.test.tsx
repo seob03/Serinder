@@ -39,6 +39,6 @@ it('changes the whole course color from the imported event detail palette', () =
     onChangeCourseColor={onChangeCourseColor} onClose={vi.fn()} />);
 
   expect(document.querySelector('input[type="color"]')).not.toBeInTheDocument();
-  fireEvent.click(screen.getByRole('radio', { name: '자료구조 보라색' }));
-  expect(onChangeCourseColor).toHaveBeenCalledWith('course-1', '#7C3AED');
+  fireEvent.click(screen.getByRole('radio', { name: '#DB2777 색상' }));
+  expect(onChangeCourseColor).toHaveBeenCalledWith('course-1', '#DB2777');
 });

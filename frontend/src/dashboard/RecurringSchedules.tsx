@@ -1,14 +1,19 @@
 import { useState, type FormEvent } from 'react';
 import { createPortal } from 'react-dom';
-import type { RecurringSchedule, RecurringScheduleInput } from '../api/calendar';
-import { TODO_COLORS } from '../todos/TodoEditor';
-import { ChevronIcon, CloseIcon, TrashIcon } from './Icons';
+import type { RecurringSchedule, RecurringScheduleInput, TodoColor } from '../api/calendar';
+import { DEFAULT_TODO_PALETTE, TODO_COLORS } from '../todos/TodoEditor';
+import { TodoColorPalette } from '../todos/TodoColorPalette';
+import { ChevronIcon, CloseIcon, PinIcon, TrashIcon } from './Icons';
 
 interface RecurringSchedulesProps {
   schedules: RecurringSchedule[];
   onCreate(input: RecurringScheduleInput): Promise<void> | void;
   onUpdate(id: string, input: RecurringScheduleInput): Promise<void> | void;
   onDelete(id: string): Promise<void> | void;
+  palette?: TodoColor[];
+  onAddColor?(color: string): Promise<void> | void;
+  onDeleteColor?(id: string): Promise<void> | void;
+  onReorderColors?(ids: string[]): Promise<void> | void;
 }
 
 const EXPANDED_KEY = 'serinder.recurring-schedules-expanded';
@@ -37,7 +42,10 @@ function lastOccurrenceDate(start: string, end: string, weekday: RecurringSchedu
   return last.toISOString().slice(0, 10);
 }
 
-export function RecurringSchedules({ schedules, onCreate, onUpdate, onDelete }: RecurringSchedulesProps) {
+export function RecurringSchedules({
+  schedules, onCreate, onUpdate, onDelete, palette = DEFAULT_TODO_PALETTE,
+  onAddColor, onDeleteColor, onReorderColors,
+}: RecurringSchedulesProps) {
   const [expanded, setExpanded] = useState(() => localStorage.getItem(EXPANDED_KEY) === 'true');
   const [editing, setEditing] = useState<RecurringSchedule | 'new' | null>(null);
   const [confirmDelete, setConfirmDelete] = useState<string | null>(null);
@@ -80,6 +88,8 @@ export function RecurringSchedules({ schedules, onCreate, onUpdate, onDelete }: 
       </ul>
     </>}
     {editing && createPortal(<RecurringScheduleForm schedule={editing === 'new' ? undefined : editing}
+      palette={palette} onAddColor={onAddColor} onDeleteColor={onDeleteColor}
+      onReorderColors={onReorderColors}
       onCancel={() => setEditing(null)}
       onSubmit={async (input) => {
         if (editing === 'new') await onCreate(input);
@@ -90,9 +100,13 @@ export function RecurringSchedules({ schedules, onCreate, onUpdate, onDelete }: 
 }
 
 function RecurringScheduleForm({
-  schedule, onSubmit, onCancel,
+  schedule, palette, onAddColor, onDeleteColor, onReorderColors, onSubmit, onCancel,
 }: {
   schedule?: RecurringSchedule;
+  palette: TodoColor[];
+  onAddColor?(color: string): Promise<void> | void;
+  onDeleteColor?(id: string): Promise<void> | void;
+  onReorderColors?(ids: string[]): Promise<void> | void;
   onSubmit(input: RecurringScheduleInput): Promise<void> | void;
   onCancel(): void;
 }) {
@@ -185,14 +199,14 @@ function RecurringScheduleForm({
         type="date" required min={lastOccurrence ?? registrationStartDate} value={fixedDeadline}
         onChange={(event) => setFixedDeadline(event.target.value)} /></label> : null}
       <fieldset className="todo-palette recurring-palette"><legend>색상</legend>
-        {TODO_COLORS.map((option) => <label key={option.value} title={option.label}>
-          <input type="radio" name="recurring-color" aria-label={`반복 일정 ${option.label}`}
-            checked={color === option.value} onChange={() => setColor(option.value)} />
-          <span style={{ '--todo-color': option.value } as React.CSSProperties} />
-        </label>)}
+        <TodoColorPalette palette={palette} value={color} name="recurring-color" onChange={setColor}
+          onAddColor={onAddColor} onDeleteColor={onDeleteColor} onReorderColors={onReorderColors} />
       </fieldset>
-      <label className="check-label"><input type="checkbox" checked={important}
-        onChange={(event) => setImportant(event.target.checked)} />중요 일정</label>
+      <label className="important-toggle"><input type="checkbox" checked={important}
+        onChange={(event) => setImportant(event.target.checked)} />
+        <span className="important-toggle-icon" aria-hidden="true"><PinIcon /></span>
+        <span><strong>중요한 일정으로 표시</strong><small>마감 정보를 더 눈에 띄게 표시해요.</small></span>
+      </label>
       <label>메모<textarea aria-label="반복 일정 메모" maxLength={2000} value={note}
         onChange={(event) => setNote(event.target.value)} /></label>
       {error && <p className="form-error" role="alert">{error}</p>}

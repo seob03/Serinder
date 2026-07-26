@@ -1,4 +1,4 @@
-import { createEvent, fireEvent, render, screen } from '@testing-library/react';
+import { createEvent, fireEvent, render, screen, within } from '@testing-library/react';
 import { expect, it, vi } from 'vitest';
 import type { CalendarItem } from '../api/calendar';
 import { DayTodoList } from './DayTodoList';
@@ -81,6 +81,55 @@ it('clears an active insertion marker when the shared drag ends elsewhere', () =
     onToggle={vi.fn()} onSelect={vi.fn()} draggedItemKey={null} />);
   expect(screen.queryByText('여기에 놓기')).not.toBeInTheDocument();
   expect(slot).toHaveAttribute('data-active', 'false');
+});
+
+it('collapses only the dragged card and opens a responsive insertion gap', () => {
+  const dataTransfer = {
+    setData: vi.fn(), getData: vi.fn().mockReturnValue('PERSONAL_TODO:first'),
+    effectAllowed: '', dropEffect: '',
+  };
+  render(<DayTodoList date="2026-07-14" items={[item('first', '첫 번째'), item('second', '두 번째')]}
+    onToggle={vi.fn()} onSelect={vi.fn()} />);
+
+  const source = screen.getByRole('listitem', { name: '첫 번째 일정' });
+  const slot = screen.getByLabelText('두 번째 일정 앞에 놓기');
+  fireEvent.dragStart(source, { dataTransfer });
+  expect(source).toHaveAttribute('data-drag-source', 'true');
+  expect(source).toHaveClass('is-drag-source');
+
+  fireEvent.dragEnter(slot, { dataTransfer });
+  expect(slot).toHaveAttribute('data-gap-open', 'true');
+  expect(slot).toHaveClass('is-drop-gap');
+
+  fireEvent.dragEnd(source, { dataTransfer });
+  expect(source).toHaveAttribute('data-drag-source', 'false');
+  expect(slot).toHaveAttribute('data-gap-open', 'false');
+});
+
+it('shows importance beside deadline metadata without prefixing the title', () => {
+  vi.useFakeTimers();
+  vi.setSystemTime(new Date('2030-07-14T03:00:00Z'));
+  const important = {
+    ...item('important', '시험 준비'),
+    important: true,
+    endsAt: '2030-07-18T15:00:00Z',
+  };
+  render(<DayTodoList date="2026-07-14" items={[important]} onToggle={vi.fn()} onSelect={vi.fn()} />);
+
+  expect(screen.getByTitle('시험 준비')).toHaveTextContent('시험 준비');
+  expect(screen.getByTitle('시험 준비')).not.toHaveTextContent('★');
+  const metadata = screen.getByTestId('todo-card-meta');
+  expect(within(metadata).getByText('마감까지 4일')).toBeInTheDocument();
+  expect(within(metadata).getByText('중요')).toBeInTheDocument();
+  expect(metadata).toHaveClass('todo-card-meta');
+  vi.useRealTimers();
+});
+
+it('shows an importance badge even when the todo has no deadline', () => {
+  render(<DayTodoList date="2026-07-14" items={[{ ...item('important', '중요 메모'), important: true }]}
+    onToggle={vi.fn()} onSelect={vi.fn()} />);
+
+  expect(screen.getByTestId('todo-card-meta')).toHaveTextContent('중요');
 });
 
 it('keeps the deadline and a single-line hover-reveal course name on compact cards', () => {

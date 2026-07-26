@@ -1,6 +1,7 @@
 package com.serinder.course;
 
 import com.serinder.common.ResourceNotFoundException;
+import com.serinder.todo.TodoColorPalette;
 import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
@@ -21,7 +22,7 @@ public class CourseService {
     @Transactional
     public CourseResponse updateColor(UUID userId, UUID courseId, String color) {
         Course course = courses.findByIdAndUserId(courseId, userId).orElseThrow(ResourceNotFoundException::new);
-        course.updateColor(color, Instant.now());
+        course.updateColor(TodoColorPalette.require(color), Instant.now());
         return CourseResponse.from(courses.saveAndFlush(course));
     }
 

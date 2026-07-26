@@ -1,3 +1,4 @@
+import { useEffect, useState } from 'react';
 import type { CalendarItem } from '../api/calendar';
 import { CALENDAR_DRAG_TYPE } from '../todos/todoScheduling';
 import { OverflowTitle } from './OverflowTitle';
@@ -17,8 +18,29 @@ interface CalendarBoardProps {
 }
 
 export function CalendarBoard(props: CalendarBoardProps) {
+  const [todoDragging, setTodoDragging] = useState(false);
+  const [hoveredDate, setHoveredDate] = useState<string | null>(null);
   const { month, items, selectedDate } = props;
   const days = monthCells(month);
+
+  useEffect(() => {
+    const start = (event: globalThis.DragEvent) => {
+      if (hasCalendarDrag(event.dataTransfer)) setTodoDragging(true);
+    };
+    const clear = () => {
+      setTodoDragging(false);
+      setHoveredDate(null);
+    };
+    document.addEventListener('dragstart', start);
+    document.addEventListener('dragend', clear);
+    document.addEventListener('drop', clear);
+    return () => {
+      document.removeEventListener('dragstart', start);
+      document.removeEventListener('dragend', clear);
+      document.removeEventListener('drop', clear);
+    };
+  }, []);
+
   return <section className="calendar-board" aria-label="월간 달력">
     <header className="calendar-toolbar">
       <div className="month-controls">
@@ -39,9 +61,29 @@ export function CalendarBoard(props: CalendarBoardProps) {
         const chips = monthChips(dayItems);
         const outside = date.getMonth() !== month.getMonth();
         return <div key={key} aria-label={`${key} Todo 놓기`}
-          className={`day-cell${outside ? ' outside-month' : ''}${key === selectedDate ? ' selected-day' : ''}`}
-          onDragOver={(event) => { event.preventDefault(); event.dataTransfer.dropEffect = 'move'; }}
-          onDrop={(event) => { event.preventDefault(); props.onDropItem?.(event.dataTransfer.getData(CALENDAR_DRAG_TYPE), key); }}>
+          className={`day-cell${outside ? ' outside-month' : ''}${key === selectedDate ? ' selected-day' : ''}${hoveredDate === key ? ' is-drop-hovered' : ''}`}
+          data-drop-eligible={todoDragging} data-drop-hovered={hoveredDate === key}
+          onDragEnter={(event) => {
+            if (!todoDragging && !hasCalendarDrag(event.dataTransfer)) return;
+            event.preventDefault();
+            setTodoDragging(true);
+            setHoveredDate(key);
+          }}
+          onDragLeave={(event) => {
+            if (!event.currentTarget.contains(event.relatedTarget as Node | null)
+              && hoveredDate === key) setHoveredDate(null);
+          }}
+          onDragOver={(event) => {
+            if (!todoDragging && !hasCalendarDrag(event.dataTransfer)) return;
+            event.preventDefault();
+            event.dataTransfer.dropEffect = 'move';
+          }}
+          onDrop={(event) => {
+            event.preventDefault();
+            props.onDropItem?.(event.dataTransfer.getData(CALENDAR_DRAG_TYPE), key);
+            setTodoDragging(false);
+            setHoveredDate(null);
+          }}>
           <button className="day-number" type="button" aria-label={`${date.getFullYear()}년 ${date.getMonth() + 1}월 ${date.getDate()}일 선택`}
             onClick={() => props.onSelectDate(key)}>{date.getDate()}</button>
           <div className="day-items">
@@ -54,13 +96,19 @@ export function CalendarBoard(props: CalendarBoardProps) {
                 props.onContextMenu?.(chip.item, event.clientX, event.clientY);
               }}
               onClick={() => chip.item ? props.onSelectItem(chip.item) : props.onSelectDate(key)}>
-              <OverflowTitle text={`${chip.item?.important ? '★ ' : ''}${chip.title}`} /></button>)}
+              <OverflowTitle text={chip.title} /></button>)}
             {chips.length > 3 && <span className="overflow-count">외 {chips.length - 3}개</span>}
           </div>
         </div>;
       })}
     </div>
   </section>;
+}
+
+function hasCalendarDrag(dataTransfer: DataTransfer | null) {
+  if (!dataTransfer) return false;
+  return Array.from(dataTransfer.types ?? []).includes(CALENDAR_DRAG_TYPE)
+    || (typeof dataTransfer.getData === 'function' && Boolean(dataTransfer.getData(CALENDAR_DRAG_TYPE)));
 }
 
 interface MonthChip {

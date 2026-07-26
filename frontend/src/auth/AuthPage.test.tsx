@@ -37,7 +37,7 @@ it('restores an authenticated session through /api/auth/me', async () => {
 
   render(<App />);
 
-  expect(await screen.findByRole('heading', { name: '내 일정' })).toBeInTheDocument();
+  expect(await screen.findByRole('region', { name: '월간 달력' })).toBeInTheDocument();
   fireEvent.click(screen.getByRole('button', { name: '내정보 열기' }));
   expect(screen.getByText('student@example.com')).toBeInTheDocument();
 });
@@ -64,7 +64,7 @@ it('signs in with a CSRF token and opens the authenticated app', async () => {
   await fillLogin();
   fireEvent.click(screen.getByRole('button', { name: '로그인' }));
 
-  expect(await screen.findByRole('heading', { name: '내 일정' })).toBeInTheDocument();
+  expect(await screen.findByRole('region', { name: '월간 달력' })).toBeInTheDocument();
 });
 
 it('shows the invalid login response inline', async () => {

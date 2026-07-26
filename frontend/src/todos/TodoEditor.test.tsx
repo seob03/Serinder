@@ -64,13 +64,83 @@ it('keeps the compact delete action beside close in the editor header', () => {
     completed: false, completedAt: null, color: '#7B2336', courseId: null, courseName: '미분류•기타',
     important: false, folderId: null, folderName: null, displayOrder: 0, displayOrderByDate: {},
   };
+  const onDelete = vi.fn().mockResolvedValue(undefined);
   render(<TodoEditor item={item} selectedDate="2026-07-14"
-    onSave={vi.fn()} onDelete={vi.fn()} onClose={vi.fn()} />);
+    onSave={vi.fn()} onDelete={onDelete} onClose={vi.fn()} />);
 
   const actions = screen.getByRole('button', { name: '삭제' }).parentElement;
   expect(actions).toHaveClass('todo-editor-header-actions');
   expect(within(actions!).getByRole('button', { name: '닫기' })).toBeInTheDocument();
   expect(screen.queryByRole('button', { name: '할 일 삭제' })).not.toBeInTheDocument();
+
+  fireEvent.click(screen.getByRole('button', { name: '삭제' }));
+  const dialog = screen.getByRole('dialog', { name: '할 일 삭제 확인' });
+  expect(within(dialog).getByText('삭제하면 복구할 수 없습니다.')).toBeInTheDocument();
+  expect(onDelete).not.toHaveBeenCalled();
+  fireEvent.click(within(dialog).getByRole('button', { name: '삭제' }));
+  expect(onDelete).toHaveBeenCalledOnce();
+});
+
+it('clears an unfinished new-todo draft whenever the editor closes', () => {
+  const onClose = vi.fn();
+  const { unmount } = render(<TodoEditor selectedDate="2026-07-14"
+    onSave={vi.fn()} onClose={onClose} />);
+  fireEvent.change(screen.getByLabelText('할 일 제목'), { target: { value: '남지 않아야 할 제목' } });
+  fireEvent.click(screen.getByRole('button', { name: '취소' }));
+  expect(onClose).toHaveBeenCalledOnce();
+  unmount();
+
+  render(<TodoEditor selectedDate="2026-07-15" onSave={vi.fn()} onClose={vi.fn()} />);
+  expect(screen.getByLabelText('할 일 제목')).toHaveValue('');
+});
+
+it('styles the optional suffix separately and uses an accessible important toggle card', () => {
+  render(<TodoEditor selectedDate="2026-07-14" onSave={vi.fn()} onClose={vi.fn()} />);
+
+  expect(screen.getByText('(선택)')).toHaveClass('optional-label');
+  const important = screen.getByLabelText('중요한 할 일');
+  expect(important.closest('label')).toHaveClass('important-toggle');
+  expect(important.closest('label')).toHaveTextContent('중요한 일정으로 표시');
+});
+
+it('adds, reorders, and deletes only custom colors from the shared palette', async () => {
+  const palette = [
+    { id: 'pink', color: '#DB2777', builtIn: true, displayOrder: 0 },
+    { id: 'yellow', color: '#CA8A04', builtIn: true, displayOrder: 1 },
+    { id: 'custom', color: '#123456', builtIn: false, displayOrder: 2 },
+  ];
+  const onAddColor = vi.fn().mockResolvedValue(undefined);
+  const onDeleteColor = vi.fn().mockResolvedValue(undefined);
+  const onReorderColors = vi.fn().mockResolvedValue(undefined);
+  render(<TodoEditor selectedDate="2026-07-14" onSave={vi.fn()} onClose={vi.fn()}
+    palette={palette} onAddColor={onAddColor} onDeleteColor={onDeleteColor}
+    onReorderColors={onReorderColors} />);
+
+  expect(screen.getAllByRole('radio', { name: /색상/ })).toHaveLength(3);
+  fireEvent.click(screen.getByRole('button', { name: '커스텀 색상 추가' }));
+  const addDialog = screen.getByRole('dialog', { name: '커스텀 색상 추가' });
+  fireEvent.change(within(addDialog).getByLabelText('HEX 색상'), { target: { value: '#ABCDEF' } });
+  fireEvent.click(within(addDialog).getByRole('button', { name: '색상 추가' }));
+  await waitFor(() => expect(onAddColor).toHaveBeenCalledWith('#ABCDEF'));
+  await waitFor(() => expect(screen.queryByRole('dialog', { name: '커스텀 색상 추가' })).not.toBeInTheDocument());
+
+  fireEvent.click(screen.getByRole('button', { name: '색상 편집' }));
+  expect(screen.queryByRole('button', { name: '#DB2777 색상 삭제' })).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: '#123456 색상 삭제' }));
+  expect(onDeleteColor).toHaveBeenCalledWith('custom');
+
+  const customSwatch = screen.getByLabelText('#123456 색상 이동');
+  const pinkSwatch = screen.getByLabelText('#DB2777 색상 이동');
+  const data = new Map<string, string>();
+  const dataTransfer = {
+    setData: vi.fn((type: string, value: string) => data.set(type, value)),
+    getData: vi.fn((type: string) => data.get(type) ?? ''),
+    effectAllowed: '', dropEffect: '',
+  };
+  fireEvent.dragStart(customSwatch, { dataTransfer });
+  fireEvent.dragOver(pinkSwatch, { dataTransfer });
+  fireEvent.drop(pinkSwatch, { dataTransfer });
+  expect(onReorderColors).toHaveBeenCalledWith(['custom', 'pink', 'yellow']);
 });
 
 it('submits an inclusive all-day range without mixing in library folder assignment', async () => {
@@ -79,9 +149,9 @@ it('submits an inclusive all-day range without mixing in library folder assignme
 
   fireEvent.change(screen.getByLabelText('할 일 제목'), { target: { value: '시험 준비' } });
   fireEvent.change(screen.getByLabelText('종료 날짜'), { target: { value: '2026-07-16' } });
-  fireEvent.click(screen.getByRole('radio', { name: '보라색' }));
+  fireEvent.click(screen.getByRole('radio', { name: '#2563EB 색상' }));
   const important = screen.getByLabelText('중요한 할 일');
-  expect(important.closest('label')).toHaveClass('check-label');
+  expect(important.closest('label')).toHaveClass('important-toggle');
   fireEvent.click(important);
   expect(screen.queryByLabelText('할 일 폴더')).not.toBeInTheDocument();
   fireEvent.click(screen.getByRole('button', { name: '할 일 저장' }));
@@ -90,7 +160,7 @@ it('submits an inclusive all-day range without mixing in library folder assignme
     dueAt: '2026-07-14',
     endsAt: '2026-07-17',
     allDay: true,
-    color: '#7C3AED',
+    color: '#2563EB',
     important: true,
     folderId: null,
   })));

@@ -1,14 +1,14 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  createLibraryTodo, createRecurringSchedule, createTodo, createTodoFolder,
-  deleteRecurringSchedule, deleteTodo,
+  createLibraryTodo, createRecurringSchedule, createTodo, createTodoColor, createTodoFolder,
+  deleteRecurringSchedule, deleteTodo, deleteTodoColor,
   deleteTodoFolder, getCalendarItems, getCourses, getRecurringSchedules, getTodoFolders,
-  getTodoLibrary, getCalendarSubscription, reorderCalendarItems, refreshCalendarSubscription,
-  reorderTodoFolders,
+  getTodoColors, getTodoLibrary, getCalendarSubscription, reorderCalendarItems, refreshCalendarSubscription,
+  reorderTodoColors, reorderTodoFolders,
   saveCalendarSubscription, deleteCalendarSubscription, moveCalendarItem, updateCourseColor, updateImportedEvent,
   updateRecurringSchedule, updateTodo, updateTodoFolder,
   type CalendarItem, type CalendarSubscription, type Course, type RecurringSchedule,
-  type RecurringScheduleInput, type TodoFolder, type TodoInput,
+  type RecurringScheduleInput, type TodoColor, type TodoFolder, type TodoInput,
 } from '../api/calendar';
 import { TodoEditor } from '../todos/TodoEditor';
 import { CalendarIntegrationDialog } from '../import/CalendarIntegrationDialog';
@@ -24,6 +24,7 @@ import { WeekBoard } from './WeekBoard';
 import { WeeklyItemDialog } from './WeeklyItemDialog';
 import { ItemContextMenu } from './ItemContextMenu';
 import { ChevronIcon } from './Icons';
+import { ConfirmDialog } from './ConfirmDialog';
 
 interface DashboardPageProps {
   userEmail?: string;
@@ -38,6 +39,7 @@ export function DashboardPage({ userEmail, onLogout }: DashboardPageProps = {}) 
   const [weekStart, setWeekStart] = useState(() => startOfWeekKey(todayKey));
   const [selectedDate, setSelectedDate] = useState(todayKey);
   const [courses, setCourses] = useState<Course[]>([]);
+  const [palette, setPalette] = useState<TodoColor[]>([]);
   const [folders, setFolders] = useState<TodoFolder[]>([]);
   const [items, setItems] = useState<CalendarItem[]>([]);
   const [todoLibrary, setTodoLibrary] = useState<CalendarItem[]>([]);
@@ -56,7 +58,15 @@ export function DashboardPage({ userEmail, onLogout }: DashboardPageProps = {}) 
   const [error, setError] = useState('');
   const weeklyDialogWasOpen = useRef(false);
   const placementSequence = useRef(new Map<string, number>());
+  const paletteReorderSequence = useRef(0);
   const calendarCache = useRef(new Map<string, CalendarItem[]>());
+
+  useEffect(() => {
+    let active = true;
+    getTodoColors().then((loaded) => { if (active) setPalette(loaded); })
+      .catch(() => { if (active) setError('색상 팔레트를 불러오지 못했습니다.'); });
+    return () => { active = false; };
+  }, []);
 
   useEffect(() => {
     const open = calendarView === 'week' && (creating || selectedItem !== null);
@@ -415,6 +425,48 @@ export function DashboardPage({ userEmail, onLogout }: DashboardPageProps = {}) 
     }
   }
 
+  async function addPaletteColor(color: string) {
+    paletteReorderSequence.current += 1;
+    const created = await createTodoColor(color);
+    setPalette((current) => [...current, created].sort((a, b) => a.displayOrder - b.displayOrder));
+  }
+
+  async function removePaletteColor(id: string) {
+    paletteReorderSequence.current += 1;
+    const removed = palette.find((entry) => entry.id === id);
+    setPalette((current) => current.filter((entry) => entry.id !== id));
+    try {
+      await deleteTodoColor(id);
+    } catch {
+      if (removed) {
+        setPalette((current) => {
+          if (current.some((entry) => entry.id === removed.id)) return current;
+          return [...current, removed]
+            .sort((left, right) => left.displayOrder - right.displayOrder)
+            .map((entry, displayOrder) => ({ ...entry, displayOrder }));
+        });
+      }
+      setError('색상을 삭제하지 못했습니다.');
+    }
+  }
+
+  async function reorderPalette(ids: string[]) {
+    const sequence = ++paletteReorderSequence.current;
+    const before = palette;
+    const byId = new Map(palette.map((entry) => [entry.id, entry]));
+    setPalette(ids.map((id, displayOrder) => ({ ...byId.get(id)!, displayOrder })));
+    try {
+      const reordered = await reorderTodoColors(ids);
+      if (paletteReorderSequence.current === sequence) setPalette(reordered);
+    }
+    catch {
+      if (paletteReorderSequence.current === sequence) {
+        setPalette(before);
+        setError('색상 순서를 저장하지 못했습니다.');
+      }
+    }
+  }
+
   async function saveSubscription(url: string) {
     const saved = await saveCalendarSubscription(url);
     setSubscription(saved);
@@ -518,6 +570,8 @@ export function DashboardPage({ userEmail, onLogout }: DashboardPageProps = {}) 
         interactionResetKey={calendarView}
         recurringSchedules={recurringSchedules} onCreateRecurring={addRecurring}
         onUpdateRecurring={changeRecurring} onDeleteRecurring={removeRecurring}
+        palette={palette} onAddColor={addPaletteColor}
+        onDeleteColor={removePaletteColor} onReorderColors={reorderPalette}
         onSelectTodo={selectItem} onOpenIntegration={() => setIntegrationOpen(true)}
         userEmail={userEmail} onLogout={onLogout} onTodoContextMenu={showContextMenu} /></div>
     </div>
@@ -551,12 +605,17 @@ export function DashboardPage({ userEmail, onLogout }: DashboardPageProps = {}) 
     </main>
     {calendarView === 'month' && <div className="dashboard-right">
       <div id="dashboard-selected-day">{creating ? <TodoEditor selectedDate={selectedDate} courses={courses}
-        onSave={saveTodo} onClose={() => setCreating(false)} />
+        palette={palette} onAddColor={addPaletteColor} onDeleteColor={removePaletteColor}
+        onReorderColors={reorderPalette} onSave={saveTodo} onClose={() => setCreating(false)} />
         : selectedItem?.type === 'IMPORTED_EVENT' ? <ItemDetail item={selectedItem} onSaveNote={saveNote}
           onToggleImportant={toggleImportance} onChangeCourseColor={colorCourse}
+          palette={palette} onAddColor={addPaletteColor} onDeleteColor={removePaletteColor}
+          onReorderColors={reorderPalette}
           onClose={() => setSelectedItem(null)} />
         : selectedItem?.type === 'PERSONAL_TODO' ? <TodoEditor item={selectedItem} selectedDate={selectedDate}
-          courses={courses} onSave={saveTodo} onDelete={removeTodo} onClose={() => setSelectedItem(null)} />
+          courses={courses} palette={palette} onAddColor={addPaletteColor} onDeleteColor={removePaletteColor}
+          onReorderColors={reorderPalette} onSave={saveTodo} onDelete={removeTodo}
+          onClose={() => setSelectedItem(null)} />
         : <TodayPanel date={selectedDate} items={dayItems} error={error} onToggle={(item) => void toggleCompletion(item)}
           onDropItem={(itemKey) => void moveDroppedTodo(itemKey, selectedDate)}
           onReorder={(draggedKey, targetKey, placement) => void reorderDay(draggedKey, targetKey, selectedDate, placement)}
@@ -567,15 +626,23 @@ export function DashboardPage({ userEmail, onLogout }: DashboardPageProps = {}) 
   {calendarView === 'week' && (creating || selectedItem) && <WeeklyItemDialog
     label={creating ? '주간 새 할 일' : '주간 일정 편집'} returnFocusLabel={weeklyAddLabel(selectedDate)}
     onClose={closeWeeklyDialog}>
-    {creating ? <TodoEditor selectedDate={selectedDate} courses={courses} onSave={saveTodo} onClose={closeWeeklyDialog} />
+    {creating ? <TodoEditor selectedDate={selectedDate} courses={courses} palette={palette}
+      onAddColor={addPaletteColor} onDeleteColor={removePaletteColor} onReorderColors={reorderPalette}
+      onSave={saveTodo} onClose={closeWeeklyDialog} />
       : selectedItem?.type === 'IMPORTED_EVENT' ? <ItemDetail item={selectedItem}
         onSaveNote={async (item, note) => { await saveNote(item, note); closeWeeklyDialog(); }}
-        onToggleImportant={toggleImportance} onChangeCourseColor={colorCourse} onClose={closeWeeklyDialog} />
+        onToggleImportant={toggleImportance} onChangeCourseColor={colorCourse}
+        palette={palette} onAddColor={addPaletteColor} onDeleteColor={removePaletteColor}
+        onReorderColors={reorderPalette} onClose={closeWeeklyDialog} />
       : selectedItem?.type === 'PERSONAL_TODO' ? <TodoEditor item={selectedItem} selectedDate={selectedDate}
-        courses={courses} onSave={saveTodo} onDelete={removeTodo} onClose={closeWeeklyDialog} /> : null}
+        courses={courses} palette={palette} onAddColor={addPaletteColor} onDeleteColor={removePaletteColor}
+        onReorderColors={reorderPalette} onSave={saveTodo} onDelete={removeTodo}
+        onClose={closeWeeklyDialog} /> : null}
   </WeeklyItemDialog>}
   {libraryCreating && <WeeklyItemDialog label="Todo 보관함 새 할 일" onClose={() => setLibraryCreating(false)}>
-    <TodoEditor selectedDate={todayKey} courses={courses} onSave={saveTodo}
+    <TodoEditor selectedDate={todayKey} courses={courses} palette={palette}
+      onAddColor={addPaletteColor} onDeleteColor={removePaletteColor} onReorderColors={reorderPalette}
+      onSave={saveTodo}
       onClose={() => setLibraryCreating(false)} />
   </WeeklyItemDialog>}
   <CalendarIntegrationDialog open={integrationOpen} subscription={subscription}
@@ -585,16 +652,9 @@ export function DashboardPage({ userEmail, onLogout }: DashboardPageProps = {}) 
   {contextMenu && <ItemContextMenu {...contextMenu} onClose={() => setContextMenu(null)}
     onArchive={(item) => void archiveItem(item)}
     onRequestDelete={(item) => { setContextMenu(null); setDeleteCandidate(item); }} />}
-  {deleteCandidate && <div className="confirm-backdrop" role="presentation">
-    <section className="delete-confirm" role="dialog" aria-modal="true" aria-labelledby="delete-confirm-title">
-      <h2 id="delete-confirm-title">할 일을 삭제할까요?</h2>
-      <p><strong>{deleteCandidate.title}</strong> 항목은 삭제 후 복구할 수 없습니다.</p>
-      <div>
-        <button className="quiet-button" type="button" onClick={() => setDeleteCandidate(null)}>취소</button>
-        <button className="danger-button" type="button" onClick={() => void confirmContextDelete()}>할 일 삭제</button>
-      </div>
-    </section>
-  </div>}
+  <ConfirmDialog open={deleteCandidate !== null} title="할 일 삭제 확인"
+    message={deleteCandidate ? `${deleteCandidate.title} 항목은 삭제하면 복구할 수 없습니다.` : ''}
+    onCancel={() => setDeleteCandidate(null)} onConfirm={() => void confirmContextDelete()} />
   </>;
 }
 

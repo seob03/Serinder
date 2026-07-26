@@ -30,6 +30,82 @@ it('accepts a sidebar todo on month and week date surfaces', () => {
   expect(onDropItem).toHaveBeenCalledWith('PERSONAL_TODO:todo-1', '2026-07-18');
 });
 
+it('marks all month dates eligible during drag and emphasizes the hovered date', () => {
+  const dataTransfer = {
+    setData: vi.fn(), getData: vi.fn().mockReturnValue('PERSONAL_TODO:todo-1'),
+    effectAllowed: '', dropEffect: '',
+  };
+  render(<CalendarBoard month={new Date(2026, 6, 1)} items={[item('todo-1', '일정')]}
+    selectedDate="2026-07-14" onPrevious={vi.fn()} onNext={vi.fn()} onToday={vi.fn()}
+    onExpandWeek={vi.fn()} onSelectDate={vi.fn()} onSelectItem={vi.fn()} />);
+
+  fireEvent.dragStart(screen.getByRole('button', { name: '일정' }), { dataTransfer });
+  const target = screen.getByLabelText('2026-07-18 Todo 놓기');
+  expect(target).toHaveAttribute('data-drop-eligible', 'true');
+  fireEvent.dragEnter(target, { dataTransfer });
+  expect(target).toHaveAttribute('data-drop-hovered', 'true');
+  expect(target).toHaveClass('is-drop-hovered');
+  fireEvent.dragEnd(screen.getByRole('button', { name: '일정' }), { dataTransfer });
+  expect(target).toHaveAttribute('data-drop-eligible', 'false');
+  expect(target).toHaveAttribute('data-drop-hovered', 'false');
+});
+
+it('marks week columns eligible during drag and clears every indicator after drop', () => {
+  const dataTransfer = {
+    setData: vi.fn(), getData: vi.fn().mockReturnValue('PERSONAL_TODO:source'),
+    effectAllowed: '', dropEffect: '',
+  };
+  render(<WeekBoard weekStart="2026-07-12" items={[item('source', '화요일 일정')]}
+    selectedDate="2026-07-14" onPrevious={vi.fn()} onNext={vi.fn()} onThisWeek={vi.fn()}
+    onShowMonth={vi.fn()} onSelectDate={vi.fn()} onSelectItem={vi.fn()} onToggle={vi.fn()}
+    onCreate={vi.fn()} onDropItem={vi.fn()} />);
+
+  const source = screen.getByRole('listitem', { name: '화요일 일정 일정' });
+  fireEvent.dragStart(source, { dataTransfer });
+  const saturday = screen.getByRole('region', { name: '2026년 7월 18일 할 일' });
+  expect(saturday).toHaveAttribute('data-drop-eligible', 'true');
+  fireEvent.dragEnter(saturday, { dataTransfer });
+  expect(saturday).toHaveAttribute('data-drop-hovered', 'true');
+  fireEvent.drop(screen.getByLabelText('2026-07-18 Todo 놓기'), { dataTransfer });
+  expect(saturday).toHaveAttribute('data-drop-eligible', 'false');
+  expect(saturday).toHaveAttribute('data-drop-hovered', 'false');
+  expect(screen.queryByText('여기에 놓기')).not.toBeInTheDocument();
+});
+
+it('marks week columns eligible before hover when a Todo starts dragging outside the board', () => {
+  const dataTransfer = {
+    setData: vi.fn(), getData: vi.fn().mockReturnValue('PERSONAL_TODO:external'),
+    types: ['application/x-serinder-item'], effectAllowed: '', dropEffect: '',
+  };
+  render(<><button draggable>외부 Todo</button><WeekBoard weekStart="2026-07-12" items={[]}
+    selectedDate="2026-07-14" onPrevious={vi.fn()} onNext={vi.fn()} onThisWeek={vi.fn()}
+    onShowMonth={vi.fn()} onSelectDate={vi.fn()} onSelectItem={vi.fn()} onToggle={vi.fn()}
+    onCreate={vi.fn()} /></>);
+
+  fireEvent.dragStart(screen.getByRole('button', { name: '외부 Todo' }), { dataTransfer });
+  expect(screen.getByRole('region', { name: '2026년 7월 18일 할 일' }))
+    .toHaveAttribute('data-drop-eligible', 'true');
+});
+
+it('schedules an external Todo over an existing week card instead of treating it as an in-day reorder', () => {
+  const onDropItem = vi.fn();
+  const onReorder = vi.fn();
+  const dataTransfer = {
+    setData: vi.fn(), getData: vi.fn().mockReturnValue('PERSONAL_TODO:external'),
+    types: ['application/x-serinder-item'], effectAllowed: '', dropEffect: '',
+  };
+  render(<><button draggable>외부 Todo</button><WeekBoard weekStart="2026-07-12"
+    items={[item('scheduled', '예정된 일정')]} selectedDate="2026-07-14"
+    onPrevious={vi.fn()} onNext={vi.fn()} onThisWeek={vi.fn()} onShowMonth={vi.fn()}
+    onSelectDate={vi.fn()} onSelectItem={vi.fn()} onToggle={vi.fn()} onCreate={vi.fn()}
+    onDropItem={onDropItem} onReorder={onReorder} /></>);
+
+  fireEvent.dragStart(screen.getByRole('button', { name: '외부 Todo' }), { dataTransfer });
+  fireEvent.drop(screen.getByRole('listitem', { name: '예정된 일정 일정' }), { dataTransfer });
+  expect(onDropItem).toHaveBeenCalledWith('PERSONAL_TODO:external', '2026-07-14');
+  expect(onReorder).not.toHaveBeenCalled();
+});
+
 it('starts ordering from the whole card while the grip remains a visual hint', () => {
   const onReorder = vi.fn();
   let removePreview: FrameRequestCallback | undefined;

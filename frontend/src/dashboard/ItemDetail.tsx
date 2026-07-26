@@ -1,19 +1,26 @@
 import { useEffect, useState } from 'react';
-import type { CalendarItem } from '../api/calendar';
-import { TODO_COLORS } from '../todos/TodoEditor';
+import type { CalendarItem, TodoColor } from '../api/calendar';
+import { DEFAULT_TODO_PALETTE } from '../todos/TodoEditor';
+import { TodoColorPalette } from '../todos/TodoColorPalette';
 import { seoulDateKey } from './CalendarBoard';
 import { deadlineLabel } from './deadline';
+import { PinIcon } from './Icons';
 
 interface ItemDetailProps {
   item: CalendarItem;
   onSaveNote(item: CalendarItem, note: string): Promise<void>;
   onToggleImportant(item: CalendarItem, important: boolean): Promise<void>;
   onChangeCourseColor?(courseId: string, color: string): Promise<void> | void;
+  palette?: TodoColor[];
+  onAddColor?(color: string): Promise<void> | void;
+  onDeleteColor?(id: string): Promise<void> | void;
+  onReorderColors?(ids: string[]): Promise<void> | void;
   onClose(): void;
 }
 
 export function ItemDetail({
-  item, onSaveNote, onToggleImportant, onChangeCourseColor, onClose,
+  item, onSaveNote, onToggleImportant, onChangeCourseColor,
+  palette = DEFAULT_TODO_PALETTE, onAddColor, onDeleteColor, onReorderColors, onClose,
 }: ItemDetailProps) {
   const [note, setNote] = useState(item.note ?? '');
   const [saving, setSaving] = useState(false);
@@ -46,16 +53,15 @@ export function ItemDetail({
     <label>강좌<input value={item.courseName ?? ''} disabled /></label>
     {item.courseId && <fieldset className="todo-palette course-detail-palette">
       <legend>강좌 색상</legend>
-      {TODO_COLORS.map((option) => <label key={option.value} title={option.label}>
-        <input type="radio" name={`detail-course-color-${item.courseId}`}
-          aria-label={`${item.courseName ?? '강좌'} ${option.label}`}
-          value={option.value} checked={item.color.toUpperCase() === option.value}
-          onChange={() => void onChangeCourseColor?.(item.courseId!, option.value)} />
-        <span style={{ '--todo-color': option.value } as React.CSSProperties} />
-      </label>)}
+      <TodoColorPalette palette={palette} value={item.color} name={`detail-course-color-${item.courseId}`}
+        onChange={(color) => void onChangeCourseColor?.(item.courseId!, color)}
+        onAddColor={onAddColor} onDeleteColor={onDeleteColor} onReorderColors={onReorderColors} />
     </fieldset>}
-    <label className="check-label"><input aria-label="중요 일정" type="checkbox" checked={item.important}
-      onChange={(event) => void toggleImportant(event.target.checked)} />중요 일정</label>
+    <label className="important-toggle"><input aria-label="중요 일정" type="checkbox" checked={item.important}
+      onChange={(event) => void toggleImportant(event.target.checked)} />
+      <span className="important-toggle-icon" aria-hidden="true"><PinIcon /></span>
+      <span><strong>중요한 일정으로 표시</strong><small>마감 정보를 더 눈에 띄게 표시해요.</small></span>
+    </label>
     <label>메모<textarea aria-label="메모" value={note} onChange={(event) => setNote(event.target.value)} maxLength={2000} /></label>
     {error && <p className="form-error" role="alert">{error}</p>}
     <button className="primary-button" type="button" disabled={saving} onClick={() => void save()}>메모 저장</button>

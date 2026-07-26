@@ -16,3 +16,4 @@ export const ChevronIcon = ({ direction = 'right' }: { direction?: 'left' | 'rig
     : direction === 'left' ? <path d="m14.5 6-6 6 6 6" /> : <path d="m9.5 6 6 6-6 6" />}</Icon>;
 export const LinkIcon = () => <Icon><path d="M10 14 14 10M8 16H6a4 4 0 0 1 0-8h3M16 8h2a4 4 0 1 1 0 8h-3" /></Icon>;
 export const CloseIcon = () => <Icon><path d="m6 6 12 12M18 6 6 18" /></Icon>;
+export const PinIcon = () => <Icon><path d="m9 4 6 0-.8 5 2.8 3H7l2.8-3z" /><path d="M12 12v8" /></Icon>;

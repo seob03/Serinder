@@ -116,9 +116,16 @@ it('reorders folders by dragging a folder header onto another folder', () => {
     getData: vi.fn((type: string) => data.get(type) ?? ''),
     effectAllowed: '', dropEffect: '',
   };
+  const source = screen.getByRole('button', { name: '경제학 폴더 펼치기' }).closest('.todo-folder')!;
+  const target = screen.getByLabelText('물리학 폴더에 놓기');
   fireEvent.dragStart(screen.getByRole('button', { name: '경제학 폴더 펼치기' }).parentElement!, { dataTransfer });
-  fireEvent.drop(screen.getByLabelText('물리학 폴더에 놓기'), { dataTransfer });
+  expect(source).toHaveAttribute('data-drag-source', 'true');
+  fireEvent.dragOver(target, { dataTransfer, clientY: 0 });
+  expect(target).toHaveAttribute('data-gap-open', 'true');
+  expect(target).toHaveAttribute('data-gap-placement', 'before');
+  fireEvent.drop(target, { dataTransfer });
   expect(onReorderFolders).toHaveBeenCalledWith(['economics', 'physics']);
+  expect(target).toHaveAttribute('data-gap-open', 'false');
 });
 
 it('closes creation forms on outside interaction and view changes', () => {
@@ -154,6 +161,93 @@ it('moves whole cards between the root and a folder', () => {
   dataTransfer.getData.mockReturnValue('PERSONAL_TODO:wave');
   fireEvent.drop(screen.getByLabelText('최상위 보관함에 놓기'), { dataTransfer });
   expect(onMove).toHaveBeenCalledWith('PERSONAL_TODO:wave', null, 1);
+});
+
+it('reorders root Todo cards with a responsive insertion gap and clears drag state', () => {
+  const onMove = vi.fn();
+  const data = new Map<string, string>();
+  const dataTransfer = {
+    setData: vi.fn((type: string, value: string) => data.set(type, value)),
+    getData: vi.fn((type: string) => data.get(type) ?? ''),
+    effectAllowed: '', dropEffect: '',
+  };
+  render(<TodoLibrary folders={[]} items={[
+    { ...todo('first', '첫 번째', null), displayOrder: 0 },
+    { ...todo('second', '두 번째', null), displayOrder: 1 },
+  ]} onCreateTodo={vi.fn()} onCreateFolder={vi.fn()} onUpdateFolder={vi.fn()}
+    onDeleteFolder={vi.fn()} onSelectItem={vi.fn()} onMove={onMove} />);
+
+  const source = screen.getByRole('listitem', { name: '첫 번째' });
+  fireEvent.dragStart(source, { dataTransfer });
+  expect(source).toHaveClass('is-drag-source');
+  expect(source).toHaveAttribute('data-drag-source', 'true');
+
+  const slot = screen.getByLabelText('두 번째 Todo 뒤에 놓기');
+  fireEvent.dragEnter(slot, { dataTransfer });
+  expect(slot).toHaveClass('is-drop-gap');
+  expect(slot).toHaveAttribute('data-gap-open', 'true');
+  fireEvent.drop(slot, { dataTransfer });
+  expect(onMove).toHaveBeenCalledWith('PERSONAL_TODO:second', null, 0);
+  expect(onMove).toHaveBeenCalledWith('PERSONAL_TODO:first', null, 1);
+  expect(source).toHaveAttribute('data-drag-source', 'false');
+  expect(slot).toHaveAttribute('data-gap-open', 'false');
+});
+
+it('uses the folder header midpoint when choosing before or after', () => {
+  const onReorderFolders = vi.fn();
+  render(<TodoLibrary folders={folders} items={[todo('wave', '파동 복습', 'physics')]}
+    onCreateTodo={vi.fn()} onCreateFolder={vi.fn()} onUpdateFolder={vi.fn()}
+    onDeleteFolder={vi.fn()} onSelectItem={vi.fn()} onMove={vi.fn()}
+    onReorderFolders={onReorderFolders} />);
+  const data = new Map<string, string>();
+  const dataTransfer = {
+    setData: vi.fn((type: string, value: string) => data.set(type, value)),
+    getData: vi.fn((type: string) => data.get(type) ?? ''),
+    effectAllowed: '', dropEffect: '',
+  };
+  const target = screen.getByLabelText('물리학 폴더에 놓기');
+
+  fireEvent.dragStart(screen.getByRole('button', { name: '경제학 폴더 펼치기' }).parentElement!, { dataTransfer });
+  vi.spyOn(target.querySelector<HTMLElement>('.todo-folder-header')!, 'getBoundingClientRect').mockReturnValue({
+    top: 0, bottom: 40, left: 0, right: 200, width: 200, height: 40, x: 0, y: 0, toJSON: () => ({}),
+  });
+  const dragOver = new MouseEvent('dragover', { bubbles: true, clientY: 30 });
+  Object.defineProperty(dragOver, 'dataTransfer', { value: dataTransfer });
+  fireEvent(target, dragOver);
+
+  expect(target).toHaveAttribute('data-gap-placement', 'after');
+  fireEvent.drop(target, { dataTransfer });
+  expect(onReorderFolders).toHaveBeenCalledWith(['physics', 'economics']);
+});
+
+it('exposes the library as an eligible destination for a calendar card dragged from outside', () => {
+  const dataTransfer = {
+    setData: vi.fn(), getData: vi.fn().mockReturnValue('PERSONAL_TODO:external'),
+    types: ['application/x-serinder-item'], effectAllowed: '', dropEffect: '',
+  };
+  render(<><button draggable>외부 일정</button><TodoLibrary folders={[]} items={[todo('root', '루트', null)]}
+    onCreateTodo={vi.fn()} onCreateFolder={vi.fn()} onUpdateFolder={vi.fn()}
+    onDeleteFolder={vi.fn()} onSelectItem={vi.fn()} onMove={vi.fn()} /></>);
+
+  fireEvent.dragStart(screen.getByRole('button', { name: '외부 일정' }), { dataTransfer });
+  expect(screen.getByLabelText('최상위 보관함에 놓기')).toHaveAttribute('data-drop-eligible', 'true');
+});
+
+it('shows importance in the library metadata without prefixing the title', () => {
+  vi.useFakeTimers();
+  vi.setSystemTime(new Date('2030-07-14T03:00:00Z'));
+  render(<TodoLibrary folders={[]} items={[{
+    ...todo('important', '시험 준비', null),
+    important: true,
+    endsAt: '2030-07-18T15:00:00Z',
+  }]} onCreateTodo={vi.fn()} onCreateFolder={vi.fn()} onUpdateFolder={vi.fn()}
+    onDeleteFolder={vi.fn()} onSelectItem={vi.fn()} onMove={vi.fn()} />);
+
+  const card = screen.getByRole('button', { name: '시험 준비 할 일 열기' });
+  expect(card.querySelector('.overflow-title')).toHaveTextContent('시험 준비');
+  expect(card.querySelector('.overflow-title')).not.toHaveTextContent('★');
+  expect(within(card).getByText('중요')).toBeInTheDocument();
+  vi.useRealTimers();
 });
 
 it('opens a context menu request from a whole library card', () => {

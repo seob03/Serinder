@@ -17,6 +17,7 @@ import com.serinder.calendarimport.ConcurrentImportException;
 import com.serinder.calendarimport.ImportTooLargeException;
 import com.serinder.calendarimport.InvalidCalendarException;
 import com.serinder.calendarsubscription.CalendarSubscriptionRefreshException;
+import com.serinder.todo.TodoColorAlreadyExistsException;
 import org.springframework.web.multipart.MaxUploadSizeExceededException;
 
 @RestControllerAdvice
@@ -88,6 +89,12 @@ public class GlobalExceptionHandler {
     ResponseEntity<ApiError> requestValidation(RequestValidationException exception, HttpServletRequest request) {
         return ResponseEntity.badRequest().body(error(
                 exception.getCode(), exception.getMessage(), Map.of(), request));
+    }
+
+    @ExceptionHandler(TodoColorAlreadyExistsException.class)
+    ResponseEntity<ApiError> duplicateTodoColor(HttpServletRequest request) {
+        return ResponseEntity.status(HttpStatus.CONFLICT).body(error(
+                "TODO_COLOR_ALREADY_EXISTS", "This color is already in your palette", Map.of(), request));
     }
 
     private ApiError error(String code, String message, Map<String, String> fieldErrors, HttpServletRequest request) {

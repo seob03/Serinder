@@ -64,6 +64,13 @@ export interface TodoFolder {
   displayOrder: number;
 }
 
+export interface TodoColor {
+  id: string;
+  color: string;
+  builtIn: boolean;
+  displayOrder: number;
+}
+
 export interface RecurringScheduleInput {
   baseTitle: string;
   registrationStartDate: string;
@@ -119,6 +126,26 @@ export function updateTodo(id: string, patch: Partial<TodoInput> & { completed?:
 
 export function deleteTodo(id: string) {
   return apiRequest<void>(`/api/todos/${id}`, { method: 'DELETE' });
+}
+
+export function getTodoColors() {
+  return apiRequest<TodoColor[]>('/api/todo-colors');
+}
+
+export function createTodoColor(color: string) {
+  return apiRequest<TodoColor>('/api/todo-colors', {
+    method: 'POST', body: JSON.stringify({ color }),
+  });
+}
+
+export function reorderTodoColors(ids: string[]) {
+  return apiRequest<TodoColor[]>('/api/todo-colors/reorder', {
+    method: 'PUT', body: JSON.stringify({ ids }),
+  });
+}
+
+export function deleteTodoColor(id: string) {
+  return apiRequest<void>(`/api/todo-colors/${id}`, { method: 'DELETE' });
 }
 
 export function getTodoFolders() {

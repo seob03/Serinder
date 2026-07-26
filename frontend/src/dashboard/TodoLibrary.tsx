@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type DragEvent, type FormEvent } from 'react';
+import { Fragment, useEffect, useRef, useState, type DragEvent, type FormEvent } from 'react';
 import { createPortal } from 'react-dom';
 import type { CalendarItem, TodoFolder } from '../api/calendar';
 import { CALENDAR_DRAG_TYPE, calendarItemKey } from '../todos/todoScheduling';
@@ -8,6 +8,7 @@ import { OverflowTitle } from './OverflowTitle';
 import { deadlineLabel } from './deadline';
 import { seoulDateKey } from './CalendarBoard';
 import { DEFAULT_TODO_SUBJECT } from '../todos/TodoEditor';
+import { ImportantBadge } from './DayTodoList';
 
 interface TodoLibraryProps {
   folders: TodoFolder[];
@@ -35,6 +36,10 @@ export function TodoLibrary({
   const [renamingId, setRenamingId] = useState<string | null>(null);
   const [rename, setRename] = useState('');
   const [activeDrop, setActiveDrop] = useState<string | null>(null);
+  const [draggedItemKey, setDraggedItemKey] = useState<string | null>(null);
+  const [activeItemGap, setActiveItemGap] = useState<string | null>(null);
+  const [draggedFolderId, setDraggedFolderId] = useState<string | null>(null);
+  const [activeFolderGap, setActiveFolderGap] = useState<string | null>(null);
   const [folderDeleteRequest, setFolderDeleteRequest] = useState<{
     folder: TodoFolder;
     todoCount: number;
@@ -54,6 +59,33 @@ export function TodoLibrary({
     }
     document.addEventListener('pointerdown', closeOnOutsidePointer);
     return () => document.removeEventListener('pointerdown', closeOnOutsidePointer);
+  }, []);
+
+  useEffect(() => {
+    const beginItemDrag = (event: globalThis.DragEvent) => {
+      const dataTransfer = event.dataTransfer;
+      if (!dataTransfer) return;
+      const itemKey = typeof dataTransfer.getData === 'function'
+        ? dataTransfer.getData(CALENDAR_DRAG_TYPE) : '';
+      if (itemKey || Array.from(dataTransfer.types ?? []).includes(CALENDAR_DRAG_TYPE)) {
+        setDraggedItemKey(itemKey || 'external-todo');
+      }
+    };
+    const clearDrag = () => {
+      setActiveDrop(null);
+      setDraggedItemKey(null);
+      setActiveItemGap(null);
+      setDraggedFolderId(null);
+      setActiveFolderGap(null);
+    };
+    document.addEventListener('dragstart', beginItemDrag);
+    document.addEventListener('dragend', clearDrag);
+    document.addEventListener('drop', clearDrag);
+    return () => {
+      document.removeEventListener('dragstart', beginItemDrag);
+      document.removeEventListener('dragend', clearDrag);
+      document.removeEventListener('drop', clearDrag);
+    };
   }, []);
 
   function submitFolder(event: FormEvent) {
@@ -77,6 +109,8 @@ export function TodoLibrary({
     event.stopPropagation();
     const itemKey = event.dataTransfer.getData(CALENDAR_DRAG_TYPE);
     setActiveDrop(null);
+    setActiveItemGap(null);
+    setDraggedItemKey(null);
     if (itemKey) void onMove(itemKey, folderId, displayOrder);
   }
 
@@ -86,10 +120,17 @@ export function TodoLibrary({
     event.preventDefault();
     event.stopPropagation();
     const ordered = folders.map((folder) => folder.id).filter((id) => id !== draggedId);
-    const bounds = event.currentTarget.getBoundingClientRect();
-    const afterTarget = bounds.height > 0 && event.clientY >= bounds.top + bounds.height / 2;
+    const indicatedPlacement = activeFolderGap?.endsWith(`:${targetId}`)
+      ? activeFolderGap.split(':')[0] : null;
+    const bounds = event.currentTarget.querySelector<HTMLElement>('.todo-folder-header')
+      ?.getBoundingClientRect() ?? event.currentTarget.getBoundingClientRect();
+    const afterTarget = indicatedPlacement
+      ? indicatedPlacement === 'after'
+      : bounds.height > 0 && event.clientY >= bounds.top + bounds.height / 2;
     ordered.splice(Math.max(0, ordered.indexOf(targetId) + (afterTarget ? 1 : 0)), 0, draggedId);
     setActiveDrop(null);
+    setActiveFolderGap(null);
+    setDraggedFolderId(null);
     void onReorderFolders?.(ordered);
   }
 
@@ -111,25 +152,43 @@ export function TodoLibrary({
     </form>}
 
     <div className="todo-library-root" aria-label="최상위 보관함에 놓기"
-      data-drop-active={activeDrop === 'root'}
+      data-drop-active={activeDrop === 'root'} data-drop-eligible={Boolean(draggedItemKey)}
       onDragEnter={(event) => { event.preventDefault(); setActiveDrop('root'); }}
       onDragOver={(event) => { event.preventDefault(); event.dataTransfer.dropEffect = 'move'; }}
       onDragLeave={(event) => {
         if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setActiveDrop(null);
       }}
       onDrop={(event) => dropInto(event, null, rootItems.length)}>
-      <TodoCards items={rootItems} onSelect={onSelectItem} onContextMenu={onContextMenu} />
+      <TodoCards items={rootItems} folderId={null} onSelect={onSelectItem}
+        onContextMenu={onContextMenu} onMove={onMove}
+        draggedItemKey={draggedItemKey} onDraggedItemChange={setDraggedItemKey}
+        activeGap={activeItemGap} onActiveGapChange={setActiveItemGap} />
     </div>
 
     <div className="todo-library-folders">
       {folders.map((folder) => {
         const folderItems = sorted(items.filter((item) => item.folderId === folder.id));
         const remaining = folderItems.filter((item) => !item.completed).length;
-        return <section className="todo-folder" key={folder.id}
+        const folderGap = activeFolderGap?.endsWith(`:${folder.id}`) ?? false;
+        const folderIsSource = draggedFolderId === folder.id;
+        return <section className={`todo-folder${folderGap ? ' is-drop-gap' : ''}${folderIsSource ? ' is-drag-source' : ''}`} key={folder.id}
           aria-label={`${folder.name} 폴더에 놓기`}
           data-drop-active={activeDrop === folder.id}
+          data-drop-eligible={Boolean(draggedItemKey || draggedFolderId)}
+          data-gap-open={folderGap} data-gap-placement={folderGap ? activeFolderGap?.split(':')[0] : undefined}
+          data-drag-source={folderIsSource}
           onDragEnter={(event) => { event.preventDefault(); setActiveDrop(folder.id); }}
-          onDragOver={(event) => { event.preventDefault(); event.dataTransfer.dropEffect = 'move'; }}
+          onDragOver={(event) => {
+            event.preventDefault();
+            event.dataTransfer.dropEffect = 'move';
+            const movingFolder = event.dataTransfer.getData(FOLDER_DRAG_TYPE) || draggedFolderId;
+            if (movingFolder && movingFolder !== folder.id) {
+              const bounds = event.currentTarget.querySelector<HTMLElement>('.todo-folder-header')
+                ?.getBoundingClientRect() ?? event.currentTarget.getBoundingClientRect();
+              const placement = event.clientY >= bounds.top + bounds.height / 2 ? 'after' : 'before';
+              setActiveFolderGap(`${placement}:${folder.id}`);
+            }
+          }}
           onDragLeave={(event) => {
             if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setActiveDrop(null);
           }}
@@ -144,8 +203,13 @@ export function TodoLibrary({
               event.stopPropagation();
               event.dataTransfer.effectAllowed = 'move';
               event.dataTransfer.setData(FOLDER_DRAG_TYPE, folder.id);
+              setDraggedFolderId(folder.id);
             }}
-            onDragEnd={() => setActiveDrop(null)}>
+            onDragEnd={() => {
+              setActiveDrop(null);
+              setDraggedFolderId(null);
+              setActiveFolderGap(null);
+            }}>
             <button type="button" aria-label={`${folder.name} 폴더 ${folder.collapsed ? '펼치기' : '접기'}`}
               aria-expanded={!folder.collapsed}
               title={folder.name}
@@ -170,7 +234,10 @@ export function TodoLibrary({
             <button type="submit">저장</button>
           </form>}
           {!folder.collapsed && (folderItems.length > 0
-            ? <TodoCards items={folderItems} onSelect={onSelectItem} onContextMenu={onContextMenu} />
+            ? <TodoCards items={folderItems} folderId={folder.id} onSelect={onSelectItem}
+              onContextMenu={onContextMenu} onMove={onMove}
+              draggedItemKey={draggedItemKey} onDraggedItemChange={setDraggedItemKey}
+              activeGap={activeItemGap} onActiveGapChange={setActiveItemGap} />
             : <p className="empty-folder">이 폴더는 비어 있습니다.</p>)}
         </section>;
       })}
@@ -209,38 +276,116 @@ function FolderDeleteDialog({
   </div>;
 }
 
-function TodoCards({ items, onSelect, onContextMenu }: {
+function TodoCards({
+  items, folderId, onSelect, onContextMenu, onMove, draggedItemKey, onDraggedItemChange,
+  activeGap, onActiveGapChange,
+}: {
   items: CalendarItem[];
+  folderId: string | null;
   onSelect(item: CalendarItem): void;
   onContextMenu?(item: CalendarItem, x: number, y: number): void;
+  onMove(itemKey: string, folderId: string | null, displayOrder: number): Promise<void> | void;
+  draggedItemKey: string | null;
+  onDraggedItemChange(itemKey: string | null): void;
+  activeGap: string | null;
+  onActiveGapChange(gap: string | null): void;
 }) {
   if (items.length === 0) return null;
+
+  async function dropAt(event: DragEvent, rawIndex: number) {
+    event.preventDefault();
+    event.stopPropagation();
+    const source = event.dataTransfer.getData(CALENDAR_DRAG_TYPE) || draggedItemKey;
+    if (!source) return;
+    const sourceIndex = items.findIndex((item) => calendarItemKey(item) === source);
+    const insertionIndex = sourceIndex >= 0 && sourceIndex < rawIndex ? rawIndex - 1 : rawIndex;
+    const orderedKeys = items
+      .filter((item) => calendarItemKey(item) !== source)
+      .map(calendarItemKey);
+    orderedKeys.splice(insertionIndex, 0, source);
+    onDraggedItemChange(null);
+    onActiveGapChange(null);
+    await Promise.all(orderedKeys.map((itemKey, displayOrder) =>
+      onMove(itemKey, folderId, displayOrder)));
+  }
+
   return <ul className="sidebar-todo-list">
-    {items.map((item) => {
+    {items.map((item, index) => {
+      const itemKey = calendarItemKey(item);
       const subject = item.courseName ?? (item.type === 'PERSONAL_TODO' ? DEFAULT_TODO_SUBJECT : null);
       const deadline = deadlineLabel(item.endsAt, seoulDateKey(new Date().toISOString()), item.allDay);
-      return <li key={calendarItemKey(item)} draggable aria-label={item.title} title={item.title}
-        style={{ '--item-color': item.color } as React.CSSProperties}
-        onContextMenu={(event) => {
-          event.preventDefault();
-          onContextMenu?.(item, event.clientX, event.clientY);
-        }}
-        onDragStart={(event) => {
-          useCardAsDragPreview(event, 'sidebar-todo-list');
-          event.dataTransfer.effectAllowed = 'move';
-          event.dataTransfer.setData(CALENDAR_DRAG_TYPE, calendarItemKey(item));
-        }}>
-        <button type="button" aria-label={`${item.title} 할 일 열기`} onClick={() => onSelect(item)}>
-          <span className="library-drag-hint" aria-hidden="true">⠿</span>
-          <span className="library-todo-content">
-            <OverflowTitle text={`${item.important ? '★ ' : ''}${item.title}`} />
-            {subject && <OverflowTitle text={subject} className="course-name" />}
-            {deadline && <small className="deadline-status">{deadline}</small>}
-          </span>
-        </button>
-      </li>;
+      return <Fragment key={itemKey}>
+        <LibraryDropGap folderId={folderId} index={index} label={`${item.title} Todo 앞에 놓기`}
+          draggedItemKey={draggedItemKey} activeGap={activeGap}
+          onActiveGapChange={onActiveGapChange} onDrop={dropAt} />
+        <li draggable aria-label={item.title} title={item.title}
+          className={draggedItemKey === itemKey ? 'is-drag-source' : ''}
+          data-drag-source={draggedItemKey === itemKey}
+          style={{ '--item-color': item.color } as React.CSSProperties}
+          onContextMenu={(event) => {
+            event.preventDefault();
+            onContextMenu?.(item, event.clientX, event.clientY);
+          }}
+          onDragStart={(event) => {
+            useCardAsDragPreview(event, 'sidebar-todo-list');
+            event.dataTransfer.effectAllowed = 'move';
+            event.dataTransfer.setData(CALENDAR_DRAG_TYPE, itemKey);
+            onDraggedItemChange(itemKey);
+          }}
+          onDragEnd={() => {
+            onDraggedItemChange(null);
+            onActiveGapChange(null);
+          }}>
+          <button type="button" aria-label={`${item.title} 할 일 열기`} onClick={() => onSelect(item)}>
+            <span className="library-drag-hint" aria-hidden="true">⠿</span>
+            <span className="library-todo-content">
+              <OverflowTitle text={item.title} />
+              {subject && <OverflowTitle text={subject} className="course-name" />}
+              {(deadline || item.important) && <span className="todo-card-meta">
+                {deadline && <small className="deadline-status">{deadline}</small>}
+                {item.important && <ImportantBadge />}
+              </span>}
+            </span>
+          </button>
+        </li>
+        {index === items.length - 1 && <LibraryDropGap folderId={folderId} index={items.length}
+          label={`${item.title} Todo 뒤에 놓기`} draggedItemKey={draggedItemKey}
+          activeGap={activeGap} onActiveGapChange={onActiveGapChange} onDrop={dropAt} />}
+      </Fragment>;
     })}
   </ul>;
+}
+
+function LibraryDropGap({
+  folderId, index, label, draggedItemKey, activeGap, onActiveGapChange, onDrop,
+}: {
+  folderId: string | null;
+  index: number;
+  label: string;
+  draggedItemKey: string | null;
+  activeGap: string | null;
+  onActiveGapChange(gap: string | null): void;
+  onDrop(event: DragEvent, index: number): void;
+}) {
+  const gapKey = `${folderId ?? 'root'}:${index}`;
+  const active = activeGap === gapKey;
+  return <li className={`library-drop-slot${active ? ' is-drop-gap' : ''}`}
+    aria-label={label} data-visible={Boolean(draggedItemKey)}
+    data-active={active} data-gap-open={active}
+    onDragEnter={(event) => {
+      if (!draggedItemKey && !event.dataTransfer.getData(CALENDAR_DRAG_TYPE)) return;
+      event.preventDefault();
+      event.stopPropagation();
+      onActiveGapChange(gapKey);
+    }}
+    onDragOver={(event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      event.dataTransfer.dropEffect = 'move';
+    }}
+    onDrop={(event) => void onDrop(event, index)}>
+    {active && <span>여기에 놓기</span>}
+  </li>;
 }
 
 function sorted(items: CalendarItem[]) {

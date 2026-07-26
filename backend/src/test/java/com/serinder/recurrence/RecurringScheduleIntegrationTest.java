@@ -153,11 +153,12 @@ class RecurringScheduleIntegrationTest {
                                   "weekday":"MONDAY",
                                   "deadlineMode":"RELATIVE",
                                   "relativeAmount":3,
-                                  "color":"#0891B2",
+                                  "color":"#123456",
                                   "important":false
                                 }
                                 """))
                 .andExpect(status().isOk())
+                .andExpect(jsonPath("$.color").value("#123456"))
                 .andExpect(jsonPath("$.occurrences[*].title",
                         org.hamcrest.Matchers.hasItems(
                                 "K-MOOC 강의 1회차", "K-MOOC 강의 2회차", "직접 수정한 강의", "새 강의 4회차")));
