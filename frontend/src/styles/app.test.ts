@@ -110,3 +110,17 @@ it('indents temporary todos nested inside a folder', () => {
   expect(parseFloat(nested.marginLeft)).toBeGreaterThan(0);
   expect(parseFloat(nested.paddingLeft)).toBeGreaterThan(0);
 });
+
+it('keeps native drag sources rendered for the whole drag gesture', () => {
+  document.body.innerHTML = `
+    <ul class="today-list"><li class="today-item is-drag-source" data-drag-source="true"></li></ul>
+    <ul class="sidebar-todo-list"><li class="is-drag-source" data-drag-source="true"></li></ul>
+    <section class="todo-folder is-drag-source" data-drag-source="true"></section>`;
+
+  for (const selector of ['.today-item', '.sidebar-todo-list li', '.todo-folder']) {
+    const style = getComputedStyle(document.querySelector(selector)!);
+    expect(style.maxHeight).not.toBe('0px');
+    expect(style.pointerEvents).not.toBe('none');
+    expect(Number(style.opacity || '1')).toBeGreaterThan(0);
+  }
+});

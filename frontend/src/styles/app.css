@@ -305,9 +305,9 @@ button:disabled { cursor: wait; opacity: 0.65; }
 .today-item.is-drag-source,
 .today-item[data-drag-source='true'],
 .sidebar-todo-list li.is-drag-source,
-.sidebar-todo-list li[data-drag-source='true'] { min-height: 0 !important; max-height: 0 !important; margin: 0 !important; padding-top: 0 !important; padding-bottom: 0 !important; overflow: hidden; border-top-width: 0; border-bottom-width: 0; opacity: 0; pointer-events: none; }
+.sidebar-todo-list li[data-drag-source='true'] { opacity: 0.32; cursor: grabbing; }
 .todo-folder.is-drag-source,
-.todo-folder[data-drag-source='true'] { max-height: 0 !important; margin-block: 0 !important; overflow: hidden; border-width: 0; opacity: 0; pointer-events: none; }
+.todo-folder[data-drag-source='true'] { opacity: 0.38; cursor: grabbing; }
 .today-item-content { display: grid; gap: 0.15rem; min-width: 0; padding: 0; text-align: left; background: transparent; border: 0; }
 .today-item-content .course-name { color: var(--color-muted); font-size: 0.8rem; font-weight: 600; }
 .todo-card-meta { display: flex !important; align-items: center; justify-content: space-between; gap: 0.4rem; min-width: 0; overflow: visible !important; }
