@@ -307,7 +307,7 @@ button:disabled { cursor: wait; opacity: 0.65; }
 .today-list { position: relative; display: grid; gap: 0.18rem; padding: 0; list-style: none; }
 .today-item { position: relative; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 0.5rem; padding: 0.55rem; background: color-mix(in srgb, var(--item-color) 5%, white); border: 1px solid var(--color-border); border-left: 3px solid var(--item-color); border-radius: 0.5rem; cursor: grab; user-select: none; }
 .today-item,
-.sidebar-todo-list li { transition: max-height 150ms ease, min-height 150ms ease, padding 150ms ease, margin 150ms ease, opacity 110ms ease, border-width 150ms ease, transform 100ms ease; }
+.sidebar-todo-list li { transition: max-height 150ms ease, min-height 150ms ease, padding 150ms ease, margin 150ms ease, opacity 110ms ease, border-width 150ms ease, transform 120ms ease; }
 .today-item.is-drag-source,
 .today-item[data-drag-source='true'] {
   opacity: 0.001;
@@ -333,10 +333,11 @@ button:disabled { cursor: wait; opacity: 0.65; }
 .overflow-title-track { text-overflow: clip; }
 .overflow-title[data-overflow='true']:hover .overflow-title-track { transform: translateX(calc(-1 * var(--marquee-distance))); transition-duration: var(--marquee-duration); transition-timing-function: linear; }
 .drag-grip { display: grid; place-items: center; width: 1.75rem; height: 2.25rem; color: var(--color-muted); pointer-events: none; }
-.today-drop-slot { display: grid; place-items: center; min-height: 0; overflow: hidden; color: var(--color-burgundy); border-top: 2px solid transparent; opacity: 0; transition: min-height 120ms ease, opacity 120ms ease, border-color 120ms ease, transform 100ms ease; }
+.today-drop-slot { display: grid; place-items: center; min-height: 0; overflow: hidden; color: var(--color-burgundy); border-top: 2px solid transparent; opacity: 0; transition: min-height 120ms ease, opacity 120ms ease, border-color 120ms ease, transform 120ms ease; }
 .today-item + .today-drop-slot:not(:last-child):not([data-gap-open='true']) { min-height: 0.28rem; }
 .today-drop-slot[data-visible='true'] { min-height: 0.55rem; opacity: 1; }
 .today-drop-slot[data-active='true'], .today-drop-slot[data-gap-open='true'] { min-height: var(--drag-card-height, 4.25rem); margin-block: 0.08rem; background: #7b233608; border: 1px dashed #7b233668; border-radius: 0.4rem; }
+.today-drop-slot[data-suppressed='true'] { min-height: 0; margin: 0; padding: 0; border: 0; opacity: 0; pointer-events: none; }
 .today-drop-slot span { padding-top: 0.2rem; color: #7b233699; font-size: 0.66rem; font-weight: 800; pointer-events: none; }
 .today-list span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 700; }
 .today-list small, .empty-day { color: var(--color-muted); }

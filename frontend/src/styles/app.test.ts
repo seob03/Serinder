@@ -48,6 +48,19 @@ it('opens Todo insertion gaps to roughly one full card height', () => {
   expect(getComputedStyle(document.querySelector('.library-drop-slot')!).minHeight).toBe('4.25rem');
 });
 
+it('removes the duplicate home slot from layout and pointer hit testing', () => {
+  document.body.innerHTML = `
+    <ul class="today-list" data-dragging="true">
+      <li class="today-drop-slot" data-visible="true" data-suppressed="true"></li>
+      <li class="today-item"></li>
+    </ul>`;
+
+  const suppressed = getComputedStyle(document.querySelector('.today-drop-slot')!);
+  expect(parseFloat(suppressed.minHeight)).toBe(0);
+  expect(suppressed.pointerEvents).toBe('none');
+  expect(suppressed.opacity).toBe('0');
+});
+
 it('keeps the temporary Todo title and actions on separate compact rows', () => {
   document.body.innerHTML = `
     <section class="todo-library">

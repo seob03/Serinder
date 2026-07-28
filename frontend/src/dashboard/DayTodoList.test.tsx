@@ -188,6 +188,44 @@ it('removes the dragged card from layout and opens a same-height insertion gap',
   expect(screen.getByText('여기에 놓기')).toBeInTheDocument();
 });
 
+it('merges both sides of the dragged source into one immediately-open home gap', () => {
+  const dataTransfer = {
+    setData: vi.fn(), getData: vi.fn().mockReturnValue('PERSONAL_TODO:three'),
+    effectAllowed: '', dropEffect: '',
+  };
+  render(<DayTodoList date="2026-07-14" items={[
+    item('one', '1번'),
+    item('two', '2번'),
+    item('three', '3번'),
+    item('four', '4번'),
+    item('five', '5번'),
+  ]} onToggle={vi.fn()} onSelect={vi.fn()} />);
+
+  const source = screen.getByRole('listitem', { name: '3번 일정' });
+  vi.spyOn(source, 'getBoundingClientRect').mockReturnValue({
+    top: 100, bottom: 176, left: 0, right: 300, width: 300, height: 76,
+    x: 0, y: 100, toJSON: () => ({}),
+  });
+  const beforeSource = screen.getByLabelText('3번 일정 앞에 놓기');
+  const homeGap = screen.getByLabelText('4번 일정 앞에 놓기');
+
+  fireEvent.dragStart(source, { dataTransfer });
+
+  expect(beforeSource).toHaveAttribute('data-suppressed', 'true');
+  expect(homeGap).toHaveAttribute('data-gap-open', 'true');
+  expect(screen.getAllByText('여기에 놓기')).toHaveLength(1);
+
+  const upperHalf = createEvent.dragOver(source, { dataTransfer });
+  Object.defineProperty(upperHalf, 'clientY', { value: 110 });
+  fireEvent(source, upperHalf);
+  expect(homeGap).toHaveAttribute('data-gap-open', 'true');
+
+  const lowerHalf = createEvent.dragOver(source, { dataTransfer });
+  Object.defineProperty(lowerHalf, 'clientY', { value: 170 });
+  fireEvent(source, lowerHalf);
+  expect(homeGap).toHaveAttribute('data-gap-open', 'true');
+});
+
 it('uses the latest insertion gap after rapid drag movement', () => {
   const onReorder = vi.fn();
   const dataTransfer = {
