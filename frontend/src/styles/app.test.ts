@@ -29,7 +29,8 @@ it('reserves sidebar footer space and separates today cards', () => {
   expect(getComputedStyle(document.querySelector('.dashboard-sidebar')!).display).toBe('flex');
   expect(getComputedStyle(document.querySelector('.sidebar-scroll-content')!).overflowY).toBe('auto');
   expect(getComputedStyle(document.querySelector('.sidebar-footer')!).flexShrink).toBe('0');
-  expect(getComputedStyle(document.querySelector('.today-drop-slot')!).minHeight).not.toBe('0px');
+  expect(parseFloat(getComputedStyle(document.querySelector('.today-list')!).gap)).toBeGreaterThan(0);
+  expect(getComputedStyle(document.querySelector('.today-drop-slot')!).position).toBe('absolute');
 });
 
 it('opens Todo insertion gaps to roughly one full card height', () => {
@@ -43,7 +44,7 @@ it('opens Todo insertion gaps to roughly one full card height', () => {
       <li class="library-drop-slot" data-visible="true" data-gap-open="true"></li>
     </ul>`;
 
-  expect(getComputedStyle(document.querySelector('.today-drop-slot')!).minHeight)
+  expect(getComputedStyle(document.querySelector('.today-drop-slot')!).height)
     .toContain('--drag-card-height');
   expect(getComputedStyle(document.querySelector('.library-drop-slot')!).minHeight).toBe('4.25rem');
 });
@@ -59,6 +60,26 @@ it('removes the duplicate home slot from layout and pointer hit testing', () => 
   expect(parseFloat(suppressed.minHeight)).toBe(0);
   expect(suppressed.pointerEvents).toBe('none');
   expect(suppressed.opacity).toBe('0');
+});
+
+it('keeps drag layout boxes fixed and renders the insertion guide as an overlay', () => {
+  document.body.innerHTML = `
+    <ul class="today-list" data-dragging="true" style="--drag-card-height: 76px">
+      <li class="today-item" style="--preview-shift: -80px"></li>
+      <li class="today-drop-slot" data-visible="true" data-gap-open="true"></li>
+    </ul>
+    <ul class="today-list"><li class="today-item" data-testid="settled-card"></li></ul>`;
+
+  const list = getComputedStyle(document.querySelector('.today-list')!);
+  const card = getComputedStyle(document.querySelector('.today-item')!);
+  const indicator = getComputedStyle(document.querySelector('.today-drop-slot')!);
+  expect(parseFloat(list.marginBottom)).toBe(0);
+  expect(card.transform).toContain('--preview-shift');
+  expect(card.transition).toContain('transform');
+  expect(getComputedStyle(document.querySelector('[data-testid="settled-card"]')!).transition)
+    .not.toContain('transform');
+  expect(indicator.position).toBe('absolute');
+  expect(indicator.pointerEvents).toBe('none');
 });
 
 it('keeps the temporary Todo title and actions on separate compact rows', () => {
@@ -141,7 +162,7 @@ it('indents temporary todos nested inside a folder', () => {
   expect(parseFloat(nested.paddingLeft)).toBeGreaterThan(0);
 });
 
-it('keeps native drag sources rendered while visually closing their list position', () => {
+it('keeps native drag sources and list layout boxes fixed during a drag', () => {
   document.body.innerHTML = `
     <ul class="today-list" data-dragging="true" style="--drag-card-height: 76px">
       <li class="today-item is-drag-source" data-drag-source="true"></li>
@@ -158,9 +179,8 @@ it('keeps native drag sources rendered while visually closing their list positio
     expect(Number(style.opacity || '1')).toBeGreaterThan(0);
   }
   expect(getComputedStyle(document.querySelector('[data-testid="following-card"]')!).transform)
-    .toContain('--drag-card-height');
-  expect(getComputedStyle(document.querySelector('.today-list')!).marginBottom)
-    .toContain('--drag-card-height');
+    .toContain('--preview-shift');
+  expect(parseFloat(getComputedStyle(document.querySelector('.today-list')!).marginBottom)).toBe(0);
 });
 
 it('keeps the important badge inside the card and outlines editable colors', () => {

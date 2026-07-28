@@ -136,7 +136,7 @@ it('clears an active insertion marker when the shared drag ends elsewhere', () =
   expect(slot).toHaveAttribute('data-active', 'false');
 });
 
-it('collapses only the dragged card and opens a responsive insertion gap', () => {
+it('visually hides only the dragged card and shows one insertion guide', () => {
   const dataTransfer = {
     setData: vi.fn(), getData: vi.fn().mockReturnValue('PERSONAL_TODO:first'),
     effectAllowed: '', dropEffect: '',
@@ -159,7 +159,7 @@ it('collapses only the dragged card and opens a responsive insertion gap', () =>
   expect(slot).toHaveAttribute('data-gap-open', 'false');
 });
 
-it('removes the dragged card from layout and opens a same-height insertion gap', () => {
+it('preserves the dragged card layout box and overlays a same-height insertion guide', () => {
   const dataTransfer = {
     setData: vi.fn(), getData: vi.fn().mockReturnValue('PERSONAL_TODO:three'),
     effectAllowed: '', dropEffect: '',
@@ -224,6 +224,36 @@ it('merges both sides of the dragged source into one immediately-open home gap',
   Object.defineProperty(lowerHalf, 'clientY', { value: 170 });
   fireEvent(source, lowerHalf);
   expect(homeGap).toHaveAttribute('data-gap-open', 'true');
+});
+
+it('previews a reorder with card transforms while preserving every layout box', () => {
+  const dataTransfer = {
+    setData: vi.fn(), getData: vi.fn().mockReturnValue('PERSONAL_TODO:two'),
+    effectAllowed: '', dropEffect: '',
+  };
+  render(<DayTodoList date="2026-07-14" items={[
+    item('one', '1번'),
+    item('two', '2번'),
+    item('three', '3번'),
+    item('four', '4번'),
+  ]} onToggle={vi.fn()} onSelect={vi.fn()} />);
+
+  const cards = screen.getAllByRole('listitem', { name: /\d번 일정$/ });
+  cards.forEach((card, index) => {
+    vi.spyOn(card, 'getBoundingClientRect').mockReturnValue({
+      top: index * 80, bottom: index * 80 + 76, left: 0, right: 300,
+      width: 300, height: 76, x: 0, y: index * 80, toJSON: () => ({}),
+    });
+  });
+
+  fireEvent.dragStart(cards[1], { dataTransfer });
+  fireEvent.dragEnter(screen.getByLabelText('4번 일정 앞에 놓기'), { dataTransfer });
+
+  expect(cards[0]).toHaveAttribute('data-preview-shift', '0');
+  expect(cards[1]).toHaveAttribute('data-preview-shift', '0');
+  expect(Number(cards[2].getAttribute('data-preview-shift'))).toBeLessThan(-76);
+  expect(cards[3]).toHaveAttribute('data-preview-shift', '0');
+  expect(screen.getAllByText('여기에 놓기')).toHaveLength(1);
 });
 
 it('uses the latest insertion gap after rapid drag movement', () => {

@@ -9,6 +9,7 @@ import { deadlineLabel } from './deadline';
 import { useCardAsDragPreview } from './dragPreview';
 import { OverflowTitle } from './OverflowTitle';
 import { DEFAULT_TODO_SUBJECT } from '../todos/TodoEditor';
+import { createTodoTransformPreview } from './todoTransformPreview';
 
 export interface DayTodoListProps {
   date: string;
@@ -26,7 +27,14 @@ export interface DayTodoListProps {
 export function DayTodoList(props: DayTodoListProps) {
   const [localDraggedKey, setLocalDraggedKey] = useState<string | null>(null);
   const draggedKey = props.draggedItemKey === undefined ? localDraggedKey : props.draggedItemKey;
-  const [draggedCardHeight, setDraggedCardHeight] = useState<number | null>(null);
+  const listRef = useRef<HTMLUListElement>(null);
+  const [dragLayout, setDragLayout] = useState<{
+    cardHeight: number;
+    cardDistance: number;
+    cardTops: number[];
+    cardHeights: number[];
+    listTop: number;
+  } | null>(null);
   const [activeSlot, setActiveSlot] = useState<number | null>(null);
   const activeSlotRef = useRef<number | null>(null);
   const onDraggedItemChangeRef = useRef(props.onDraggedItemChange);
@@ -34,6 +42,40 @@ export function DayTodoList(props: DayTodoListProps) {
   const draggedIndex = draggedKey
     ? ordered.findIndex((item) => calendarItemKey(item) === draggedKey)
     : -1;
+  const preview = dragLayout && draggedIndex >= 0 && activeSlot !== null
+    ? createTodoTransformPreview(
+      ordered.length, draggedIndex, activeSlot, dragLayout.cardDistance,
+    )
+    : null;
+  const indicatorTop = preview
+    ? dragLayout?.cardTops[preview.destinationIndex] ?? 0
+    : dragLayout && activeSlot !== null
+      ? activeSlot < dragLayout.cardTops.length
+        ? dragLayout.cardTops[activeSlot]
+        : (dragLayout.cardTops.at(-1) ?? 0) + dragLayout.cardDistance
+      : 0;
+
+  function measureDragLayout() {
+    const list = listRef.current;
+    const cards = Array.from(list?.querySelectorAll<HTMLElement>('.today-item') ?? []);
+    const bounds = cards.map((card) => card.getBoundingClientRect());
+    const listTop = list?.getBoundingClientRect().top ?? 0;
+    const fallbackHeight = bounds.find((bound) => bound.height > 0)?.height ?? 68;
+    const measuredDistance = bounds.length > 1
+      ? bounds.slice(1).map((bound, cardIndex) => bound.top - bounds[cardIndex].top)
+        .find((distance) => distance > 0)
+      : undefined;
+    const cardDistance = measuredDistance ?? fallbackHeight + 3;
+    const layout = {
+      cardHeight: fallbackHeight,
+      cardDistance,
+      cardTops: bounds.map((bound) => bound.top - listTop),
+      cardHeights: bounds.map((bound) => bound.height || fallbackHeight),
+      listTop,
+    };
+    setDragLayout(layout);
+    return layout;
+  }
 
   function setActiveInsertion(insertionIndex: number | null) {
     const normalized = insertionIndex !== null
@@ -56,7 +98,7 @@ export function DayTodoList(props: DayTodoListProps) {
   useEffect(() => {
     const clearDragState = () => {
       setLocalDraggedKey(null);
-      setDraggedCardHeight(null);
+      setDragLayout(null);
       onDraggedItemChangeRef.current?.(null);
       setActiveSlot(null);
       queueMicrotask(() => {
@@ -73,7 +115,7 @@ export function DayTodoList(props: DayTodoListProps) {
 
   function finishDrag() {
     setLocalDraggedKey(null);
-    setDraggedCardHeight(null);
+    setDragLayout(null);
     props.onDraggedItemChange?.(null);
     setActiveInsertion(null);
   }
@@ -97,7 +139,11 @@ export function DayTodoList(props: DayTodoListProps) {
     event.preventDefault();
     event.stopPropagation();
     event.dataTransfer.dropEffect = 'move';
-    const placement = cardDropPlacement(event);
+    const layout = dragLayout ?? measureDragLayout();
+    const midpoint = layout.listTop
+      + (layout.cardTops[targetIndex] ?? targetIndex * layout.cardDistance)
+      + (layout.cardHeights[targetIndex] ?? layout.cardHeight) / 2;
+    const placement: DropPlacement = event.clientY < midpoint ? 'before' : 'after';
     setActiveInsertion(targetIndex + (placement === 'after' ? 1 : 0));
   }
 
@@ -107,14 +153,13 @@ export function DayTodoList(props: DayTodoListProps) {
     event.preventDefault();
     event.dataTransfer.dropEffect = 'move';
 
-    const cards = Array.from(
-      event.currentTarget.querySelectorAll<HTMLElement>('.today-item:not([data-drag-source="true"])'),
-    );
-    const nextCard = cards.find((card) => {
-      const bounds = card.getBoundingClientRect();
-      return event.clientY < bounds.top + bounds.height / 2;
-    });
-    setActiveInsertion(nextCard ? Number(nextCard.dataset.itemIndex) : ordered.length);
+    const layout = dragLayout ?? measureDragLayout();
+    const nextIndex = ordered.findIndex((_, index) => (
+      event.clientY < layout.listTop
+        + (layout.cardTops[index] ?? index * layout.cardDistance)
+        + (layout.cardHeights[index] ?? layout.cardHeight) / 2
+    ));
+    setActiveInsertion(nextIndex >= 0 ? nextIndex : ordered.length);
   }
 
   return <div className={`today-drop-surface${props.className ? ` ${props.className}` : ''}`}
@@ -134,10 +179,10 @@ export function DayTodoList(props: DayTodoListProps) {
       }
       finishDrag();
     }}>
-    {ordered.length === 0 ? <p className="empty-day">일정이 없습니다.</p> : <ul className="today-list"
+    {ordered.length === 0 ? <p className="empty-day">일정이 없습니다.</p> : <ul ref={listRef} className="today-list"
       data-dragging={Boolean(draggedKey)}
-      style={draggedCardHeight === null ? undefined : {
-        '--drag-card-height': `${draggedCardHeight}px`,
+      style={dragLayout === null ? undefined : {
+        '--drag-card-height': `${dragLayout.cardHeight}px`,
       } as React.CSSProperties}>
       {ordered.map((item, index) => {
         const itemKey = calendarItemKey(item);
@@ -146,21 +191,29 @@ export function DayTodoList(props: DayTodoListProps) {
         return <Fragment key={itemKey}>
           <DropSlot insertionIndex={index} label={`${item.title} 일정 앞에 놓기`}
             draggedKey={draggedKey} activeSlot={activeSlot}
-            suppressed={draggedIndex === index}
+            suppressed={activeSlot !== index}
+            indicatorTop={indicatorTop}
             onActivate={setActiveInsertion} onDrop={dropSlot} />
           <li className={`today-item${draggedKey === itemKey ? ' is-drag-source' : ''}`}
             data-drag-source={draggedKey === itemKey}
             data-item-index={index}
+            data-preview-shift={preview?.shifts[index] ?? 0}
             draggable aria-label={`${item.title} 일정`}
-            style={{ '--item-color': item.color } as React.CSSProperties}
+            style={{
+              '--item-color': item.color,
+              '--preview-shift': `${preview?.shifts[index] ?? 0}px`,
+            } as React.CSSProperties}
             onContextMenu={(event) => {
               event.preventDefault();
               props.onContextMenu?.(item, event.clientX, event.clientY);
             }}
             onDragStart={(event) => {
               useCardAsDragPreview(event, 'today-list');
-              const cardHeight = event.currentTarget.getBoundingClientRect().height;
-              setDraggedCardHeight(cardHeight);
+              const cardHeight = event.currentTarget.getBoundingClientRect().height || 68;
+              const layout = measureDragLayout();
+              if (layout.cardHeight !== cardHeight) {
+                setDragLayout({ ...layout, cardHeight });
+              }
               event.dataTransfer.effectAllowed = 'move';
               event.dataTransfer.setData(CALENDAR_DRAG_TYPE, itemKey);
               setActiveInsertion(index + 1);
@@ -203,7 +256,9 @@ export function DayTodoList(props: DayTodoListProps) {
       })}
       <DropSlot insertionIndex={ordered.length}
         label={`${ordered[ordered.length - 1].title} 일정 뒤에 놓기`}
-        draggedKey={draggedKey} activeSlot={activeSlot} suppressed={false}
+        draggedKey={draggedKey} activeSlot={activeSlot}
+        suppressed={activeSlot !== ordered.length}
+        indicatorTop={indicatorTop}
         onActivate={setActiveInsertion} onDrop={dropSlot} />
     </ul>}
   </div>;
@@ -215,17 +270,21 @@ interface DropSlotProps {
   draggedKey: string | null;
   activeSlot: number | null;
   suppressed: boolean;
+  indicatorTop: number;
   onActivate(insertionIndex: number): void;
   onDrop(event: DragEvent, insertionIndex: number): void;
 }
 
 function DropSlot({
-  insertionIndex, label, draggedKey, activeSlot, suppressed, onActivate, onDrop,
+  insertionIndex, label, draggedKey, activeSlot, suppressed, indicatorTop, onActivate, onDrop,
 }: DropSlotProps) {
   const active = activeSlot === insertionIndex;
   return <li className={`today-drop-slot${active ? ' is-drop-gap' : ''}`}
     data-visible={Boolean(draggedKey)} data-active={active} data-gap-open={active}
     data-suppressed={suppressed}
+    style={active ? {
+      '--drop-indicator-top': `${indicatorTop}px`,
+    } as React.CSSProperties : undefined}
     aria-label={label}
     onDragEnter={(event) => {
       event.preventDefault();
