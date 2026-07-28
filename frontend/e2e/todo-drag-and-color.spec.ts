@@ -74,6 +74,48 @@ async function moveThirdTodoBetweenFourthAndFifth(
     .toBe(true);
 }
 
+async function moveThirdTodoImmediatelyUpOneRow(
+  page: import('@playwright/test').Page,
+  cards: import('@playwright/test').Locator,
+) {
+  await expect(cards).toHaveCount(5);
+  const before = await cards.evaluateAll((elements) =>
+    elements.map((element) => element.getAttribute('aria-label')));
+  const source = cards.nth(2);
+  const target = cards.nth(1);
+  const sourceBounds = await source.boundingBox();
+  const targetBounds = await target.boundingBox();
+  expect(sourceBounds).not.toBeNull();
+  expect(targetBounds).not.toBeNull();
+
+  await page.mouse.move(
+    sourceBounds!.x + sourceBounds!.width / 2,
+    sourceBounds!.y + sourceBounds!.height / 2,
+  );
+  await page.mouse.down();
+  await page.mouse.move(
+    sourceBounds!.x + sourceBounds!.width / 2 + 12,
+    sourceBounds!.y + sourceBounds!.height / 2 + 12,
+    { steps: 4 },
+  );
+  await expect(source).toHaveAttribute('data-drag-source', 'true');
+
+  const responsePromise = page.waitForResponse((candidate) =>
+    candidate.url().includes('/api/calendar-items/reorder')
+    && candidate.request().method() === 'POST');
+  await page.mouse.move(
+    targetBounds!.x + targetBounds!.width / 2,
+    targetBounds!.y + targetBounds!.height / 2,
+    { steps: 2 },
+  );
+  await page.mouse.up();
+  const response = await responsePromise;
+  expect(response.status()).toBe(204);
+  await expect.poll(async () => cards.evaluateAll((elements) =>
+    elements.map((element) => element.getAttribute('aria-label'))))
+    .toEqual([before[0], before[2], before[1], before[3], before[4]]);
+}
+
 test('opens a live gap and moves the third Todo between fourth and fifth in month view', async ({ page }) => {
   await signUp(page);
   for (let index = 1; index <= 5; index += 1) await createTodo(page, `다섯 항목 ${index}`);
@@ -89,6 +131,61 @@ test('opens a live gap and moves the third Todo between fourth and fifth in week
 
   await page.getByRole('button', { name: '주간 확대' }).click();
   await moveThirdTodoBetweenFourthAndFifth(page, page.locator('.week-todo-column .today-item'));
+});
+
+test('immediately inserts the Todo one row upward in month view', async ({ page }) => {
+  await signUp(page);
+  for (let index = 1; index <= 5; index += 1) await createTodo(page, `월간 즉시 삽입 ${index}`);
+
+  await moveThirdTodoImmediatelyUpOneRow(page, page.locator('.today-panel .today-item'));
+});
+
+test('immediately inserts the Todo one row upward in week view', async ({ page }) => {
+  await signUp(page);
+  for (let index = 1; index <= 5; index += 1) await createTodo(page, `주간 즉시 삽입 ${index}`);
+
+  await page.getByRole('button', { name: '주간 확대' }).click();
+  await moveThirdTodoImmediatelyUpOneRow(page, page.locator('.week-todo-column .today-item'));
+});
+
+test('keeps the insertion guide on the pointer during rapid vertical movement', async ({ page }) => {
+  await signUp(page);
+  for (let index = 1; index <= 5; index += 1) await createTodo(page, `포인터 정렬 ${index}`);
+
+  const cards = page.locator('.today-panel .today-item');
+  await expect(cards).toHaveCount(5);
+  const source = cards.nth(2);
+  const cardBounds = await cards.evaluateAll((elements) => elements.map((element) => {
+    const bounds = element.getBoundingClientRect();
+    return { top: bounds.top, bottom: bounds.bottom, x: bounds.x, width: bounds.width };
+  }));
+  const sourceBounds = await source.boundingBox();
+  expect(sourceBounds).not.toBeNull();
+  const x = sourceBounds!.x + sourceBounds!.width / 2;
+  await page.mouse.move(x, sourceBounds!.y + sourceBounds!.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(x + 12, sourceBounds!.y + sourceBounds!.height / 2 + 12, { steps: 4 });
+  await expect(source).toHaveAttribute('data-drag-source', 'true');
+
+  for (const pointerY of [
+    cardBounds[1].top + 4,
+    cardBounds[3].top + 4,
+    cardBounds[0].bottom - 4,
+    cardBounds[1].bottom - 4,
+  ]) {
+    await page.mouse.move(x, pointerY, { steps: 2 });
+    const guide = await page.locator('.today-panel .today-drop-slot[data-active="true"]')
+      .evaluateAll((elements) => elements.map((element) => {
+        const bounds = element.getBoundingClientRect();
+        return { top: bounds.top, bottom: bounds.bottom };
+      }));
+    expect(guide).toHaveLength(1);
+    expect(pointerY).toBeGreaterThanOrEqual(guide[0].top - 1);
+    expect(pointerY).toBeLessThanOrEqual(guide[0].bottom + 1);
+  }
+
+  await page.keyboard.press('Escape');
+  await expect(source).toHaveAttribute('data-drag-source', 'false');
 });
 
 test('opens one stable home gap without a full-card jump', async ({ page }) => {

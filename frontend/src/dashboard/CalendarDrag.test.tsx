@@ -230,7 +230,7 @@ it('shows and drops into the exact insertion slot', () => {
   expect(onReorder).toHaveBeenCalledWith('PERSONAL_TODO:first', 1);
 });
 
-it('drops on either half of a target card in one attempt', () => {
+it('uses the release row to drop before or on a target card in one attempt', () => {
   const onReorder = vi.fn();
   const onDropItem = vi.fn();
   const dataTransfer = {
@@ -249,17 +249,15 @@ it('drops on either half of a target card in one attempt', () => {
   });
 
   fireEvent.dragStart(card, { dataTransfer });
-  const upperHalf = createEvent.dragOver(target!, { dataTransfer });
-  Object.defineProperty(upperHalf, 'clientY', { value: 120 });
-  fireEvent(target!, upperHalf);
-  fireEvent.drop(target!, { dataTransfer });
+  const beforeTarget = createEvent.drop(target!, { dataTransfer });
+  Object.defineProperty(beforeTarget, 'clientY', { value: 80 });
+  fireEvent(target!, beforeTarget);
   expect(onReorder).toHaveBeenLastCalledWith('PERSONAL_TODO:first', 1);
 
   fireEvent.dragStart(card, { dataTransfer });
-  const lowerHalf = createEvent.dragOver(target!, { dataTransfer });
-  Object.defineProperty(lowerHalf, 'clientY', { value: 160 });
-  fireEvent(target!, lowerHalf);
-  fireEvent.drop(target!, { dataTransfer });
+  const onTarget = createEvent.drop(target!, { dataTransfer });
+  Object.defineProperty(onTarget, 'clientY', { value: 140 });
+  fireEvent(target!, onTarget);
   expect(onReorder).toHaveBeenLastCalledWith('PERSONAL_TODO:first', 2);
   expect(onDropItem).not.toHaveBeenCalled();
 });

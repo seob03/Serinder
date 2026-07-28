@@ -48,7 +48,7 @@ it('shows and drops into the exact insertion slot', () => {
   expect(onReorder).toHaveBeenCalledWith('PERSONAL_TODO:first', 1);
 });
 
-it('uses either half of a target card as a precise drop target', () => {
+it('uses the release coordinate on a target card', () => {
   const onReorder = vi.fn();
   const dataTransfer = {
     setData: vi.fn(), getData: vi.fn().mockReturnValue('PERSONAL_TODO:first'),
@@ -62,14 +62,11 @@ it('uses either half of a target card as a precise drop target', () => {
   });
 
   fireEvent.dragStart(screen.getByRole('listitem', { name: '첫 번째 일정' }), { dataTransfer });
-  const lowerHalf = createEvent.dragOver(target, { dataTransfer });
-  Object.defineProperty(lowerHalf, 'clientY', { value: 160 });
-  fireEvent(target, lowerHalf);
-  fireEvent.drop(target, { dataTransfer });
+  fireDropAt(target, dataTransfer, 160);
   expect(onReorder).toHaveBeenCalledWith('PERSONAL_TODO:first', 2);
 });
 
-it('uses the latest card half when drag-over and drop happen in one render frame', () => {
+it('uses the latest release coordinate when drag and drop happen in one render frame', () => {
   const onReorder = vi.fn();
   const dataTransfer = {
     setData: vi.fn(), getData: vi.fn().mockReturnValue('PERSONAL_TODO:first'),
@@ -85,10 +82,7 @@ it('uses the latest card half when drag-over and drop happen in one render frame
 
   fireEvent.dragStart(source, { dataTransfer });
   act(() => {
-    const lowerHalf = createEvent.dragOver(target, { dataTransfer });
-    Object.defineProperty(lowerHalf, 'clientY', { value: 160 });
-    fireEvent(target, lowerHalf);
-    fireEvent.drop(target, { dataTransfer });
+    fireDropAt(target, dataTransfer, 160);
   });
 
   expect(onReorder).toHaveBeenCalledWith('PERSONAL_TODO:first', 2);
@@ -116,7 +110,7 @@ it('reorders from the card body even when shared drag state clears before drop',
   Object.defineProperty(lowerHalf, 'clientY', { value: 160 });
   fireEvent(target, lowerHalf);
   rerender(<DayTodoList {...common} draggedItemKey={null} />);
-  fireEvent.drop(target, { dataTransfer, clientY: 160 });
+  fireDropAt(target, dataTransfer, 160);
 
   expect(onReorder).toHaveBeenCalledWith('PERSONAL_TODO:first', 2);
   expect(onDropItem).not.toHaveBeenCalled();
@@ -256,6 +250,117 @@ it('previews a reorder with card transforms while preserving every layout box', 
   expect(screen.getAllByText('여기에 놓기')).toHaveLength(1);
 });
 
+it('tracks every source drag coordinate without waiting for a dragover event', () => {
+  const dataTransfer = {
+    setData: vi.fn(), getData: vi.fn().mockReturnValue('PERSONAL_TODO:three'),
+    effectAllowed: '', dropEffect: '',
+  };
+  render(<DayTodoList date="2026-07-14" items={[
+    item('one', '1번'),
+    item('two', '2번'),
+    item('three', '3번'),
+    item('four', '4번'),
+    item('five', '5번'),
+  ]} onToggle={vi.fn()} onSelect={vi.fn()} />);
+
+  const source = screen.getByRole('listitem', { name: '3번 일정' });
+  const cards = screen.getAllByRole('listitem', { name: /\d번 일정$/ });
+  const list = screen.getByRole('list');
+  const surface = screen.getByLabelText('2026-07-14 Todo 놓기');
+  vi.spyOn(list, 'getBoundingClientRect').mockReturnValue(rect(0, 400));
+  vi.spyOn(surface, 'getBoundingClientRect').mockReturnValue(rect(0, 400));
+  cards.forEach((card, index) => {
+    vi.spyOn(card, 'getBoundingClientRect').mockReturnValue(rect(index * 80, 76));
+    Object.defineProperty(card, 'offsetTop', { configurable: true, value: index * 80 });
+    Object.defineProperty(card, 'offsetHeight', { configurable: true, value: 76 });
+  });
+
+  fireEvent.dragStart(source, { dataTransfer });
+  fireDragAt(source, dataTransfer, 85);
+  expect(screen.getByLabelText('2번 일정 앞에 놓기')).toHaveAttribute('data-active', 'true');
+
+  fireDragAt(source, dataTransfer, 245);
+  expect(screen.getByLabelText('5번 일정 앞에 놓기')).toHaveAttribute('data-active', 'true');
+
+  fireDragAt(source, dataTransfer, 154);
+  expect(screen.getByLabelText('2번 일정 앞에 놓기')).toHaveAttribute('data-active', 'true');
+  expect(screen.getAllByText('여기에 놓기')).toHaveLength(1);
+});
+
+it('tracks the pointer against the compacted rows when card heights differ', () => {
+  const onReorder = vi.fn();
+  const dataTransfer = {
+    setData: vi.fn(), getData: vi.fn().mockReturnValue('PERSONAL_TODO:three'),
+    effectAllowed: '', dropEffect: '',
+  };
+  render(<DayTodoList date="2026-07-14" items={[
+    item('one', '1번'),
+    item('two', '2번'),
+    item('three', '3번'),
+    item('four', '4번'),
+    item('five', '5번'),
+  ]} onToggle={vi.fn()} onSelect={vi.fn()} onReorder={onReorder} />);
+
+  const source = screen.getByRole('listitem', { name: '3번 일정' });
+  const cards = screen.getAllByRole('listitem', { name: /\d번 일정$/ });
+  const list = screen.getByRole('list');
+  const surface = screen.getByLabelText('2026-07-14 Todo 놓기');
+  const tops = [0, 60, 160, 260, 340];
+  const heights = [56, 96, 76, 76, 76];
+  vi.spyOn(list, 'getBoundingClientRect').mockReturnValue(rect(0, 420));
+  vi.spyOn(surface, 'getBoundingClientRect').mockReturnValue(rect(0, 420));
+  cards.forEach((card, index) => {
+    vi.spyOn(card, 'getBoundingClientRect').mockReturnValue(rect(tops[index], heights[index]));
+    Object.defineProperty(card, 'offsetTop', { configurable: true, value: tops[index] });
+    Object.defineProperty(card, 'offsetHeight', { configurable: true, value: heights[index] });
+  });
+
+  fireEvent.dragStart(source, { dataTransfer });
+  fireDragAt(source, dataTransfer, 245);
+
+  expect(screen.getByLabelText('5번 일정 앞에 놓기')).toHaveAttribute('data-active', 'true');
+  expect(screen.getAllByText('여기에 놓기')).toHaveLength(1);
+  fireDropAt(surface, dataTransfer, 245);
+  expect(onReorder).toHaveBeenCalledWith('PERSONAL_TODO:three', 4);
+});
+
+it('uses the drop coordinates when the Todo is released before another dragover', () => {
+  const onReorder = vi.fn();
+  const dataTransfer = {
+    setData: vi.fn(), getData: vi.fn().mockReturnValue('PERSONAL_TODO:three'),
+    effectAllowed: '', dropEffect: '',
+  };
+  render(<DayTodoList date="2026-07-14" items={[
+    item('one', '1번'),
+    item('two', '2번'),
+    item('three', '3번'),
+    item('four', '4번'),
+    item('five', '5번'),
+  ]} onToggle={vi.fn()} onSelect={vi.fn()} onReorder={onReorder} />);
+
+  const source = screen.getByRole('listitem', { name: '3번 일정' });
+  const cards = screen.getAllByRole('listitem', { name: /\d번 일정$/ });
+  const list = screen.getByRole('list');
+  const surface = screen.getByLabelText('2026-07-14 Todo 놓기');
+  vi.spyOn(list, 'getBoundingClientRect').mockReturnValue(rect(0, 400));
+  cards.forEach((card, index) => {
+    vi.spyOn(card, 'getBoundingClientRect').mockReturnValue(rect(index * 80, 76));
+    Object.defineProperty(card, 'offsetTop', { configurable: true, value: index * 80 });
+    Object.defineProperty(card, 'offsetHeight', { configurable: true, value: 76 });
+  });
+
+  fireEvent.dragStart(source, { dataTransfer });
+  const drop = createEvent.drop(surface, { dataTransfer });
+  Object.defineProperties(drop, {
+    clientX: { value: 100 },
+    clientY: { value: 85 },
+  });
+  fireEvent(surface, drop);
+
+  expect(onReorder).toHaveBeenCalledTimes(1);
+  expect(onReorder).toHaveBeenCalledWith('PERSONAL_TODO:three', 1);
+});
+
 it('uses the latest insertion gap after rapid drag movement', () => {
   const onReorder = vi.fn();
   const dataTransfer = {
@@ -300,16 +405,24 @@ it('uses the latest insertion gap when a fast drop lands on the list surface', (
   ]} onToggle={vi.fn()} onSelect={vi.fn()} onDropItem={onDropItem} onReorder={onReorder} />);
 
   const source = screen.getByRole('listitem', { name: '3번 일정' });
+  const cards = screen.getAllByRole('listitem', { name: /\d번 일정$/ });
+  const list = screen.getByRole('list');
+  vi.spyOn(list, 'getBoundingClientRect').mockReturnValue(rect(0, 400));
+  cards.forEach((card, index) => {
+    vi.spyOn(card, 'getBoundingClientRect').mockReturnValue(rect(index * 80, 76));
+    Object.defineProperty(card, 'offsetTop', { configurable: true, value: index * 80 });
+    Object.defineProperty(card, 'offsetHeight', { configurable: true, value: 76 });
+  });
   fireEvent.dragStart(source, { dataTransfer });
   fireEvent.dragEnter(screen.getByLabelText('5번 일정 앞에 놓기'), { dataTransfer });
-  fireEvent.drop(screen.getByLabelText('2026-07-14 Todo 놓기'), { dataTransfer });
+  fireDropAt(screen.getByLabelText('2026-07-14 Todo 놓기'), dataTransfer, 245);
 
   expect(onReorder).toHaveBeenCalledTimes(1);
   expect(onReorder).toHaveBeenCalledWith('PERSONAL_TODO:three', 4);
   expect(onDropItem).not.toHaveBeenCalled();
 });
 
-it('activates the nearest insertion gap when fast movement misses the narrow slot', () => {
+it('activates the pointer row when native dragover events are skipped', () => {
   const dataTransfer = {
     setData: vi.fn(), getData: vi.fn().mockReturnValue('PERSONAL_TODO:three'),
     effectAllowed: '', dropEffect: '',
@@ -324,18 +437,18 @@ it('activates the nearest insertion gap when fast movement misses the narrow slo
 
   const source = screen.getByRole('listitem', { name: '3번 일정' });
   const cards = screen.getAllByRole('listitem', { name: /\d번 일정$/ });
+  const list = screen.getByRole('list');
+  const surface = screen.getByLabelText('2026-07-14 Todo 놓기');
+  vi.spyOn(list, 'getBoundingClientRect').mockReturnValue(rect(0, 400));
+  vi.spyOn(surface, 'getBoundingClientRect').mockReturnValue(rect(0, 400));
   cards.forEach((card, index) => {
-    vi.spyOn(card, 'getBoundingClientRect').mockReturnValue({
-      top: index * 80, bottom: index * 80 + 72, left: 0, right: 300,
-      width: 300, height: 72, x: 0, y: index * 80, toJSON: () => ({}),
-    });
+    vi.spyOn(card, 'getBoundingClientRect').mockReturnValue(rect(index * 80, 72));
+    Object.defineProperty(card, 'offsetTop', { configurable: true, value: index * 80 });
+    Object.defineProperty(card, 'offsetHeight', { configurable: true, value: 72 });
   });
 
   fireEvent.dragStart(source, { dataTransfer });
-  const surface = screen.getByLabelText('2026-07-14 Todo 놓기');
-  const dragOver = createEvent.dragOver(surface, { dataTransfer });
-  Object.defineProperty(dragOver, 'clientY', { value: 325 });
-  fireEvent(surface, dragOver);
+  fireDragAt(source, dataTransfer, 245);
 
   expect(screen.getByLabelText('5번 일정 앞에 놓기')).toHaveAttribute('data-gap-open', 'true');
 });
@@ -417,3 +530,36 @@ it('shows the default subject line for a custom todo without a chosen course', (
 
   expect(screen.getByTitle('미분류•기타')).toHaveClass('course-name');
 });
+
+function rect(top: number, height: number) {
+  return {
+    top, bottom: top + height, left: 0, right: 300, width: 300, height,
+    x: 0, y: top, toJSON: () => ({}),
+  };
+}
+
+function fireDragAt(
+  target: Element,
+  dataTransfer: { getData: ReturnType<typeof vi.fn>; dropEffect: string },
+  clientY: number,
+) {
+  const drag = createEvent.drag(target, { dataTransfer });
+  Object.defineProperties(drag, {
+    clientX: { value: 100 },
+    clientY: { value: clientY },
+  });
+  fireEvent(target, drag);
+}
+
+function fireDropAt(
+  target: Element,
+  dataTransfer: { getData: ReturnType<typeof vi.fn>; dropEffect: string },
+  clientY: number,
+) {
+  const drop = createEvent.drop(target, { dataTransfer });
+  Object.defineProperties(drop, {
+    clientX: { value: 100 },
+    clientY: { value: clientY },
+  });
+  fireEvent(target, drop);
+}

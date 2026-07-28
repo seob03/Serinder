@@ -2,14 +2,17 @@ import { Fragment, useEffect, useRef, useState, type DragEvent } from 'react';
 import type { CalendarItem } from '../api/calendar';
 import {
   CALENDAR_DRAG_TYPE, calendarItemKey, sortItemsForDate,
-  type DropPlacement,
 } from '../todos/todoScheduling';
 import { seoulDateKey } from './CalendarBoard';
 import { deadlineLabel } from './deadline';
 import { useCardAsDragPreview } from './dragPreview';
 import { OverflowTitle } from './OverflowTitle';
 import { DEFAULT_TODO_SUBJECT } from '../todos/TodoEditor';
-import { createTodoTransformPreview } from './todoTransformPreview';
+import {
+  createTodoInsertionLayout,
+  createTodoTransformPreview,
+  renderedInsertionAtPointer,
+} from './todoTransformPreview';
 
 export interface DayTodoListProps {
   date: string;
@@ -27,14 +30,16 @@ export interface DayTodoListProps {
 export function DayTodoList(props: DayTodoListProps) {
   const [localDraggedKey, setLocalDraggedKey] = useState<string | null>(null);
   const draggedKey = props.draggedItemKey === undefined ? localDraggedKey : props.draggedItemKey;
+  const surfaceRef = useRef<HTMLDivElement>(null);
   const listRef = useRef<HTMLUListElement>(null);
   const [dragLayout, setDragLayout] = useState<{
     cardHeight: number;
     cardDistance: number;
-    cardTops: number[];
-    cardHeights: number[];
-    listTop: number;
+    insertionTops: number[];
   } | null>(null);
+  const dragLayoutRef = useRef<typeof dragLayout>(null);
+  const draggedKeyRef = useRef<string | null>(null);
+  const orderedKeysRef = useRef<string[]>([]);
   const [activeSlot, setActiveSlot] = useState<number | null>(null);
   const activeSlotRef = useRef<number | null>(null);
   const onDraggedItemChangeRef = useRef(props.onDraggedItemChange);
@@ -42,49 +47,72 @@ export function DayTodoList(props: DayTodoListProps) {
   const draggedIndex = draggedKey
     ? ordered.findIndex((item) => calendarItemKey(item) === draggedKey)
     : -1;
+  orderedKeysRef.current = ordered.map(calendarItemKey);
+  if (draggedKey) draggedKeyRef.current = draggedKey;
   const preview = dragLayout && draggedIndex >= 0 && activeSlot !== null
     ? createTodoTransformPreview(
       ordered.length, draggedIndex, activeSlot, dragLayout.cardDistance,
     )
     : null;
   const indicatorTop = preview
-    ? dragLayout?.cardTops[preview.destinationIndex] ?? 0
+    ? dragLayout?.insertionTops[preview.destinationIndex] ?? 0
     : dragLayout && activeSlot !== null
-      ? activeSlot < dragLayout.cardTops.length
-        ? dragLayout.cardTops[activeSlot]
-        : (dragLayout.cardTops.at(-1) ?? 0) + dragLayout.cardDistance
+      ? dragLayout.insertionTops[activeSlot] ?? dragLayout.insertionTops.at(-1) ?? 0
       : 0;
 
-  function measureDragLayout() {
+  function measureDragLayout(sourceIndex = sourceIndexFor(draggedKeyRef.current)) {
     const list = listRef.current;
     const cards = Array.from(list?.querySelectorAll<HTMLElement>('.today-item') ?? []);
     const bounds = cards.map((card) => card.getBoundingClientRect());
     const listTop = list?.getBoundingClientRect().top ?? 0;
     const fallbackHeight = bounds.find((bound) => bound.height > 0)?.height ?? 68;
-    const measuredDistance = bounds.length > 1
-      ? bounds.slice(1).map((bound, cardIndex) => bound.top - bounds[cardIndex].top)
-        .find((distance) => distance > 0)
-      : undefined;
-    const cardDistance = measuredDistance ?? fallbackHeight + 3;
+    const cardTops = cards.map((card, index) => (
+      index === 0 || card.offsetTop > 0 ? card.offsetTop : bounds[index].top - listTop
+    ));
+    const cardHeights = cards.map((card, index) => (
+      bounds[index].height || card.offsetHeight || fallbackHeight
+    ));
+    const insertionLayout = createTodoInsertionLayout(cardTops, cardHeights, sourceIndex);
     const layout = {
-      cardHeight: fallbackHeight,
-      cardDistance,
-      cardTops: bounds.map((bound) => bound.top - listTop),
-      cardHeights: bounds.map((bound) => bound.height || fallbackHeight),
-      listTop,
+      cardHeight: insertionLayout.sourceHeight,
+      cardDistance: insertionLayout.sourceDistance,
+      insertionTops: insertionLayout.insertionTops,
     };
+    dragLayoutRef.current = layout;
     setDragLayout(layout);
     return layout;
   }
 
-  function setActiveInsertion(insertionIndex: number | null) {
+  function sourceIndexFor(itemKey: string | null) {
+    return itemKey ? orderedKeysRef.current.indexOf(itemKey) : -1;
+  }
+
+  function setActiveInsertion(
+    insertionIndex: number | null,
+    sourceIndex = sourceIndexFor(draggedKeyRef.current),
+  ) {
     const normalized = insertionIndex !== null
-      && draggedIndex >= 0
-      && (insertionIndex === draggedIndex || insertionIndex === draggedIndex + 1)
-      ? draggedIndex + 1
+      && sourceIndex >= 0
+      && (insertionIndex === sourceIndex || insertionIndex === sourceIndex + 1)
+      ? sourceIndex + 1
       : insertionIndex;
+    if (activeSlotRef.current === normalized) return;
     activeSlotRef.current = normalized;
     setActiveSlot(normalized);
+  }
+
+  function insertionAtPointer(pointerY: number, itemKey = draggedKeyRef.current) {
+    const list = listRef.current;
+    if (!list) return null;
+    const sourceIndex = sourceIndexFor(itemKey);
+    const layout = dragLayoutRef.current ?? measureDragLayout(sourceIndex);
+    return renderedInsertionAtPointer(
+      pointerY,
+      list.getBoundingClientRect().top,
+      layout.insertionTops,
+      layout.cardHeight,
+      sourceIndex,
+    );
   }
 
   useEffect(() => {
@@ -103,11 +131,27 @@ export function DayTodoList(props: DayTodoListProps) {
       setActiveSlot(null);
       queueMicrotask(() => {
         activeSlotRef.current = null;
+        dragLayoutRef.current = null;
+        draggedKeyRef.current = null;
       });
     };
+    const trackDragPointer = (event: globalThis.DragEvent) => {
+      if (!draggedKeyRef.current || !surfaceRef.current || !listRef.current) return;
+      const bounds = surfaceRef.current.getBoundingClientRect();
+      const inside = event.clientX >= bounds.left && event.clientX <= bounds.right
+        && event.clientY >= bounds.top && event.clientY <= bounds.bottom;
+      if (!inside) {
+        if (activeSlotRef.current !== null) setActiveInsertion(null);
+        return;
+      }
+      const insertionIndex = insertionAtPointer(event.clientY);
+      if (insertionIndex !== null) setActiveInsertion(insertionIndex);
+    };
+    document.addEventListener('drag', trackDragPointer, true);
     document.addEventListener('dragend', clearDragState, true);
     document.addEventListener('drop', clearDragState, true);
     return () => {
+      document.removeEventListener('drag', trackDragPointer, true);
       document.removeEventListener('dragend', clearDragState, true);
       document.removeEventListener('drop', clearDragState, true);
     };
@@ -118,6 +162,8 @@ export function DayTodoList(props: DayTodoListProps) {
     setDragLayout(null);
     props.onDraggedItemChange?.(null);
     setActiveInsertion(null);
+    dragLayoutRef.current = null;
+    draggedKeyRef.current = null;
   }
 
   function dropSlot(event: DragEvent, insertionIndex: number) {
@@ -128,52 +174,23 @@ export function DayTodoList(props: DayTodoListProps) {
     finishDrag();
   }
 
-  function cardDropPlacement(event: DragEvent<HTMLElement>): DropPlacement {
-    const bounds = event.currentTarget.getBoundingClientRect();
-    return event.clientY < bounds.top + bounds.height / 2 ? 'before' : 'after';
-  }
-
-  function activateCardSlot(event: DragEvent<HTMLElement>, targetIndex: number) {
-    const source = draggedKey || event.dataTransfer.getData(CALENDAR_DRAG_TYPE);
-    if (!source) return;
-    event.preventDefault();
-    event.stopPropagation();
-    event.dataTransfer.dropEffect = 'move';
-    const layout = dragLayout ?? measureDragLayout();
-    const midpoint = layout.listTop
-      + (layout.cardTops[targetIndex] ?? targetIndex * layout.cardDistance)
-      + (layout.cardHeights[targetIndex] ?? layout.cardHeight) / 2;
-    const placement: DropPlacement = event.clientY < midpoint ? 'before' : 'after';
-    setActiveInsertion(targetIndex + (placement === 'after' ? 1 : 0));
-  }
-
-  function activateNearestSlot(event: DragEvent<HTMLDivElement>) {
-    const source = draggedKey || event.dataTransfer.getData(CALENDAR_DRAG_TYPE);
-    if (!source) return;
-    event.preventDefault();
-    event.dataTransfer.dropEffect = 'move';
-
-    const layout = dragLayout ?? measureDragLayout();
-    const nextIndex = ordered.findIndex((_, index) => (
-      event.clientY < layout.listTop
-        + (layout.cardTops[index] ?? index * layout.cardDistance)
-        + (layout.cardHeights[index] ?? layout.cardHeight) / 2
-    ));
-    setActiveInsertion(nextIndex >= 0 ? nextIndex : ordered.length);
-  }
-
-  return <div className={`today-drop-surface${props.className ? ` ${props.className}` : ''}`}
+  return <div ref={surfaceRef}
+    className={`today-drop-surface${props.className ? ` ${props.className}` : ''}`}
     aria-label={`${props.date} Todo 놓기`}
-    onDragOverCapture={activateNearestSlot}
-    onDragOver={(event) => event.preventDefault()}
+    onDragOver={(event) => {
+      event.preventDefault();
+      event.dataTransfer.dropEffect = 'move';
+    }}
     onDrop={(event) => {
       event.preventDefault();
+      event.stopPropagation();
       const source = event.dataTransfer.getData(CALENDAR_DRAG_TYPE) || draggedKey;
       const sourceIsInThisList = source && ordered.some(
         (candidate) => calendarItemKey(candidate) === source,
       );
-      if (sourceIsInThisList && activeSlotRef.current !== null) {
-        props.onReorder?.(source, activeSlotRef.current);
+      const insertionIndex = source ? insertionAtPointer(event.clientY, source) : null;
+      if (sourceIsInThisList && insertionIndex !== null) {
+        props.onReorder?.(source, insertionIndex);
       } else if (source) {
         props.onDropItem?.(source);
       }
@@ -209,36 +226,15 @@ export function DayTodoList(props: DayTodoListProps) {
             }}
             onDragStart={(event) => {
               useCardAsDragPreview(event, 'today-list');
-              const cardHeight = event.currentTarget.getBoundingClientRect().height || 68;
-              const layout = measureDragLayout();
-              if (layout.cardHeight !== cardHeight) {
-                setDragLayout({ ...layout, cardHeight });
-              }
+              draggedKeyRef.current = itemKey;
+              measureDragLayout(index);
               event.dataTransfer.effectAllowed = 'move';
               event.dataTransfer.setData(CALENDAR_DRAG_TYPE, itemKey);
               setActiveInsertion(index + 1);
               setLocalDraggedKey(itemKey);
               props.onDraggedItemChange?.(itemKey);
             }}
-            onDragEnd={finishDrag}
-            onDragOver={(event) => activateCardSlot(event, index)}
-            onDrop={(event) => {
-              const source = event.dataTransfer.getData(CALENDAR_DRAG_TYPE) || draggedKey;
-              if (!source) return;
-              const sourceIsInThisList = ordered.some(
-                (candidate) => calendarItemKey(candidate) === source,
-              );
-              if (sourceIsInThisList) {
-                const fallbackInsertion = index
-                  + (cardDropPlacement(event) === 'after' ? 1 : 0);
-                dropSlot(event, activeSlotRef.current ?? fallbackInsertion);
-              } else {
-                event.preventDefault();
-                event.stopPropagation();
-                props.onDropItem?.(source);
-                finishDrag();
-              }
-            }}>
+            onDragEnd={finishDrag}>
             <input type="checkbox" checked={item.completed} aria-label={`${item.title} 완료`}
               onChange={() => props.onToggle(item)} />
             <button className="today-item-content" type="button" aria-label={`${item.title} 일정 열기`}
