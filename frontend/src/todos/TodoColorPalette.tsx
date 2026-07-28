@@ -1,8 +1,7 @@
-import { useEffect, useMemo, useRef, useState, type DragEvent } from 'react';
+import { Fragment, useMemo, useRef, useState, type DragEvent } from 'react';
 import { createPortal } from 'react-dom';
 import type { TodoColor } from '../api/calendar';
-import { useFlipReorder } from '../dashboard/useFlipReorder';
-import { reorderPreview } from '../dashboard/reorderPreview';
+import { reorderAtInsertionIndex } from '../dashboard/reorderPreview';
 
 interface TodoColorPaletteProps {
   palette: TodoColor[];
@@ -19,26 +18,21 @@ const HEX_PATTERN = /^#[0-9A-F]{6}$/;
 export function TodoColorPalette({
   palette, value, name, onChange, onAddColor, onDeleteColor, onReorderColors,
 }: TodoColorPaletteProps) {
-  const [previewPalette, setPreviewPalette] = useState(palette);
+  const [draggedId, setDraggedId] = useState<string | null>(null);
+  const [activeInsertion, setActiveInsertion] = useState<number | null>(null);
   const colors = useMemo(() => {
-    if (!value || previewPalette.some((entry) => entry.color.toUpperCase() === value.toUpperCase())) return previewPalette;
-    return [...previewPalette, {
-      id: `current-${value}`, color: value.toUpperCase(), builtIn: true, displayOrder: previewPalette.length,
+    if (!value || palette.some((entry) => entry.color.toUpperCase() === value.toUpperCase())) return palette;
+    return [...palette, {
+      id: `current-${value}`, color: value.toUpperCase(), builtIn: true, displayOrder: palette.length,
     }];
-  }, [previewPalette, value]);
+  }, [palette, value]);
   const [adding, setAdding] = useState(false);
   const [editing, setEditing] = useState(false);
   const [hex, setHex] = useState('#7B2336');
   const [error, setError] = useState('');
   const [pending, setPending] = useState(false);
-  const [draggedId, setDraggedId] = useState<string | null>(null);
-  const lastPreviewTargetId = useRef<string | null>(null);
-  const colorOrderKey = colors.map((color) => color.id).join('|');
-  const swatchesRef = useFlipReorder<HTMLDivElement>(colorOrderKey);
-
-  useEffect(() => {
-    if (!draggedId) setPreviewPalette(palette);
-  }, [palette, draggedId]);
+  const swatchesRef = useRef<HTMLDivElement>(null);
+  const dragCenters = useRef<Array<{ id: string; centerX: number; centerY: number }>>([]);
 
   async function submitColor() {
     const normalized = hex.trim().toUpperCase();
@@ -62,19 +56,54 @@ export function TodoColorPalette({
     }
   }
 
-  function previewReorder(targetId: string, placement: 'before' | 'after') {
-    if (!draggedId || draggedId === targetId) return;
-    if (lastPreviewTargetId.current === targetId) return;
-    lastPreviewTargetId.current = targetId;
-    setPreviewPalette((current) => reorderPreview(current, draggedId, targetId, placement));
+  function captureCenters(sourceId: string) {
+    dragCenters.current = Array.from(
+      swatchesRef.current?.querySelectorAll<HTMLElement>('[data-color-id]') ?? [],
+    ).filter((entry) => entry.dataset.colorId !== sourceId)
+      .map((entry) => {
+        const bounds = entry.getBoundingClientRect();
+        return {
+          id: entry.dataset.colorId!,
+          centerX: bounds.left + bounds.width / 2,
+          centerY: bounds.top + bounds.height / 2,
+        };
+      });
   }
 
-  function finishReorder() {
+  function insertionFromPointer(clientX: number, clientY: number) {
+    if (!draggedId) return null;
+    const rows = dragCenters.current.reduce<Array<{
+      centerY: number;
+      startIndex: number;
+      entries: typeof dragCenters.current;
+    }>>((result, entry, index) => {
+      const row = result.at(-1);
+      if (!row || Math.abs(row.centerY - entry.centerY) > 4) {
+        result.push({ centerY: entry.centerY, startIndex: index, entries: [entry] });
+      } else {
+        row.entries.push(entry);
+      }
+      return result;
+    }, []);
+    const row = rows.reduce((nearest, candidate) =>
+      !nearest || Math.abs(candidate.centerY - clientY) < Math.abs(nearest.centerY - clientY)
+        ? candidate : nearest, rows[0]);
+    if (!row) return null;
+    const withinRow = row.entries.findIndex((entry) => clientX < entry.centerX);
+    const finalIndex = row.startIndex + (withinRow < 0 ? row.entries.length : withinRow);
+    const sourceIndex = colors.findIndex((entry) => entry.id === draggedId);
+    return finalIndex + (sourceIndex < finalIndex ? 1 : 0);
+  }
+
+  function finishReorder(renderedInsertionIndex = activeInsertion) {
     if (!draggedId || !onReorderColors) return;
-    const ids = previewPalette.map((entry) => entry.id);
-    if (!ids.includes(draggedId)) return;
+    const sourceIndex = palette.findIndex((entry) => entry.id === draggedId);
+    if (sourceIndex < 0) return;
+    const ids = reorderAtInsertionIndex(
+      palette, draggedId, renderedInsertionIndex ?? sourceIndex,
+    ).map((entry) => entry.id);
     void onReorderColors(ids);
-    lastPreviewTargetId.current = null;
+    setActiveInsertion(null);
     setDraggedId(null);
   }
 
@@ -89,9 +118,23 @@ export function TodoColorPalette({
 
   return <>
     <div className="todo-palette-toolbar">
-      <div ref={swatchesRef} className="todo-palette-swatches">
-        {colors.map((option) => <span className="todo-palette-entry" key={option.id}
-          data-flip-key={option.id}>
+      <div ref={swatchesRef} className="todo-palette-swatches"
+        onDragOver={(event) => {
+          if (!draggedId) return;
+          event.preventDefault();
+          const insertionIndex = insertionFromPointer(event.clientX, event.clientY);
+          if (insertionIndex !== null) setActiveInsertion(insertionIndex);
+        }}
+        onDrop={(event) => {
+          if (!draggedId) return;
+          event.preventDefault();
+          finishReorder();
+        }}>
+        {colors.map((option, index) => <Fragment key={option.id}>
+          {editing && <ColorDropSlot insertionIndex={index} activeInsertion={activeInsertion}
+            draggedId={draggedId} onActivate={setActiveInsertion} onDrop={finishReorder} />}
+          <span className={`todo-palette-entry${draggedId === option.id ? ' is-drag-source' : ''}`}
+            data-color-id={option.id}>
           <label title={option.color}>
             <input type="radio" name={name} aria-label={`${option.color} 색상`} value={option.color}
               checked={value.toUpperCase() === option.color.toUpperCase()}
@@ -102,31 +145,25 @@ export function TodoColorPalette({
             className="palette-edit-swatch" draggable
             aria-label={`${option.color} 색상 이동`}
             onDragStart={(event: DragEvent) => {
-              lastPreviewTargetId.current = null;
               setDraggedId(option.id);
+              setActiveInsertion(index);
+              captureCenters(option.id);
               useColorDragPreview(event, option.color);
               event.dataTransfer.setData('text/plain', option.id);
               event.dataTransfer.effectAllowed = 'move';
             }}
             onDragEnd={() => {
-              lastPreviewTargetId.current = null;
               setDraggedId(null);
-              setPreviewPalette(palette);
-            }}
-            onDragOver={(event) => {
-              event.preventDefault();
-              const bounds = event.currentTarget.getBoundingClientRect();
-              const currentIds = previewPalette.map((entry) => entry.id);
-              const placement = bounds.width > 0
-                ? (event.clientX < bounds.left + bounds.width / 2 ? 'before' : 'after')
-                : (currentIds.indexOf(draggedId ?? '') < currentIds.indexOf(option.id) ? 'after' : 'before');
-              previewReorder(option.id, placement);
-            }}
-            onDrop={(event) => { event.preventDefault(); finishReorder(); }}>
+              setActiveInsertion(null);
+            }}>
             {!option.builtIn && <button type="button" aria-label={`${option.color} 색상 삭제`}
               onClick={() => void onDeleteColor?.(option.id)}>×</button>}
           </span>}
-        </span>)}
+          </span>
+          {editing && index === colors.length - 1 && <ColorDropSlot insertionIndex={colors.length}
+            activeInsertion={activeInsertion} draggedId={draggedId}
+            onActivate={setActiveInsertion} onDrop={finishReorder} />}
+        </Fragment>)}
         <button className="palette-add-button" type="button" aria-label="커스텀 색상 추가"
           onClick={() => { setHex('#7B2336'); setError(''); setAdding(true); }}>+</button>
       </div>
@@ -156,4 +193,35 @@ export function TodoColorPalette({
       document.body,
     )}
   </>;
+}
+
+function ColorDropSlot({
+  insertionIndex, activeInsertion, draggedId, onActivate, onDrop,
+}: {
+  insertionIndex: number;
+  activeInsertion: number | null;
+  draggedId: string | null;
+  onActivate(insertionIndex: number): void;
+  onDrop(insertionIndex: number): void;
+}) {
+  const active = activeInsertion === insertionIndex;
+  return <span className={`palette-drop-slot${active ? ' is-drop-gap' : ''}`}
+    aria-label={`${insertionIndex + 1}번째 색상 위치`}
+    data-visible={Boolean(draggedId)} data-gap-open={active}
+    onDragEnter={(event) => {
+      if (!draggedId) return;
+      event.preventDefault();
+      event.stopPropagation();
+      onActivate(insertionIndex);
+    }}
+    onDragOver={(event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      event.dataTransfer.dropEffect = 'move';
+    }}
+    onDrop={(event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      onDrop(activeInsertion ?? insertionIndex);
+    }} />;
 }

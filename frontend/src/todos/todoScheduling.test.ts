@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
 import type { CalendarItem } from '../api/calendar';
-import { moveTodoToDate, reorderForDate } from './todoScheduling';
+import { moveTodoToDate, reorderForDate, reorderForDateAt } from './todoScheduling';
 
 function todo(overrides: Partial<CalendarItem> = {}): CalendarItem {
   return {
@@ -55,4 +55,17 @@ it('inserts after the final item', () => {
   expect(reorderForDate([first, middle, last], '2026-07-14',
     'PERSONAL_TODO:first', 'PERSONAL_TODO:last', 'after').map((item) => item.id))
     .toEqual(['middle', 'last', 'first']);
+});
+
+it('uses the rendered insertion slot after removing the dragged item', () => {
+  const first = todo({ id: 'first', displayOrderByDate: { '2026-07-14': 0 } });
+  const middle = todo({ id: 'middle', displayOrderByDate: { '2026-07-14': 1 } });
+  const last = todo({ id: 'last', displayOrderByDate: { '2026-07-14': 2 } });
+
+  expect(reorderForDateAt([first, middle, last], '2026-07-14',
+    'PERSONAL_TODO:first', 3).map((item) => item.id))
+    .toEqual(['middle', 'last', 'first']);
+  expect(reorderForDateAt([first, middle, last], '2026-07-14',
+    'PERSONAL_TODO:last', 1).map((item) => item.id))
+    .toEqual(['first', 'last', 'middle']);
 });

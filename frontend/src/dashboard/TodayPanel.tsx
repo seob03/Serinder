@@ -1,5 +1,4 @@
 import type { CalendarItem } from '../api/calendar';
-import type { DropPlacement } from '../todos/todoScheduling';
 import { DayTodoList } from './DayTodoList';
 
 interface TodayPanelProps {
@@ -10,7 +9,7 @@ interface TodayPanelProps {
   onSelect(item: CalendarItem): void;
   onCreate(): void;
   onDropItem?(itemKey: string): void;
-  onReorder?(draggedKey: string, targetKey: string, placement: DropPlacement): void;
+  onReorder?(draggedKey: string, insertionIndex: number): void;
   onContextMenu?(item: CalendarItem, x: number, y: number): void;
 }
 

@@ -9,8 +9,7 @@ import { deadlineLabel } from './deadline';
 import { seoulDateKey } from './CalendarBoard';
 import { DEFAULT_TODO_SUBJECT } from '../todos/TodoEditor';
 import { ImportantBadge } from './DayTodoList';
-import { useFlipReorder } from './useFlipReorder';
-import { reorderPreview } from './reorderPreview';
+import { reorderAtInsertionIndex } from './reorderPreview';
 
 interface TodoLibraryProps {
   folders: TodoFolder[];
@@ -41,21 +40,12 @@ export function TodoLibrary({
   const [draggedItemKey, setDraggedItemKey] = useState<string | null>(null);
   const [activeItemGap, setActiveItemGap] = useState<string | null>(null);
   const [draggedFolderId, setDraggedFolderId] = useState<string | null>(null);
-  const lastFolderPreviewTargetId = useRef<string | null>(null);
-  const [activeFolderGap, setActiveFolderGap] = useState<string | null>(null);
-  const [previewFolders, setPreviewFolders] = useState(folders);
+  const [activeFolderInsertion, setActiveFolderInsertion] = useState<number | null>(null);
   const [folderDeleteRequest, setFolderDeleteRequest] = useState<{
     folder: TodoFolder;
     hasImportedItems: boolean;
   } | null>(null);
   const rootItems = sorted(items.filter((item) => item.folderId === null));
-  const folderOrderKey = previewFolders.map((folder) => folder.id).join('|');
-  const folderListRef = useFlipReorder<HTMLDivElement>(folderOrderKey);
-
-  useEffect(() => {
-    if (!draggedFolderId) setPreviewFolders(folders);
-  }, [folders, draggedFolderId]);
-
   function closeForms() {
     setCreatingFolder(false);
     setRenamingId(null);
@@ -86,8 +76,7 @@ export function TodoLibrary({
       setDraggedItemKey(null);
       setActiveItemGap(null);
       setDraggedFolderId(null);
-      setActiveFolderGap(null);
-      lastFolderPreviewTargetId.current = null;
+      setActiveFolderInsertion(null);
     };
     document.addEventListener('dragstart', beginItemDrag);
     document.addEventListener('dragend', clearDrag, true);
@@ -125,23 +114,16 @@ export function TodoLibrary({
     if (itemKey) void onMove(itemKey, folderId, displayOrder);
   }
 
-  function previewFolderAt(targetId: string, placement: 'before' | 'after') {
-    if (!draggedFolderId || draggedFolderId === targetId) return;
-    if (lastFolderPreviewTargetId.current === targetId) return;
-    lastFolderPreviewTargetId.current = targetId;
-    setPreviewFolders((current) => reorderPreview(current, draggedFolderId, targetId, placement));
-  }
-
-  function dropFolder(event: DragEvent) {
+  function dropFolder(event: DragEvent, renderedInsertionIndex: number) {
     const draggedId = event.dataTransfer.getData(FOLDER_DRAG_TYPE);
     if (!folders.some((folder) => folder.id === draggedId)) return;
     event.preventDefault();
     event.stopPropagation();
-    const ordered = previewFolders.map((folder) => folder.id);
+    const ordered = reorderAtInsertionIndex(folders, draggedId, renderedInsertionIndex)
+      .map((folder) => folder.id);
     setActiveDrop(null);
-    setActiveFolderGap(null);
+    setActiveFolderInsertion(null);
     setDraggedFolderId(null);
-    lastFolderPreviewTargetId.current = null;
     void onReorderFolders?.(ordered);
   }
 
@@ -162,18 +144,22 @@ export function TodoLibrary({
       <button type="submit">만들기</button>
     </form>}
 
-    <div ref={folderListRef} className="todo-library-folders">
-      {previewFolders.map((folder) => {
+    <div className="todo-library-folders">
+      {folders.map((folder, folderIndex) => {
         const folderItems = sorted(items.filter((item) => item.folderId === folder.id));
         const remaining = folderItems.filter((item) => !item.completed).length;
-        const folderGap = activeFolderGap?.endsWith(`:${folder.id}`) ?? false;
         const folderIsSource = draggedFolderId === folder.id;
-        return <section className={`todo-folder${folderGap ? ' is-drop-gap' : ''}${folderIsSource ? ' is-drag-source' : ''}`} key={folder.id}
-          data-flip-key={folder.id}
+        return <Fragment key={folder.id}>
+          <FolderDropSlot folderName={folder.name} insertionIndex={folderIndex}
+            draggedFolderId={draggedFolderId} activeInsertion={activeFolderInsertion}
+            onActivate={setActiveFolderInsertion} onDrop={dropFolder} />
+          <section className={`todo-folder${folderIsSource ? ' is-drag-source' : ''}`}
           aria-label={`${folder.name} 폴더에 놓기`}
           data-drop-active={activeDrop === folder.id}
           data-drop-eligible={Boolean(draggedItemKey || draggedFolderId)}
-          data-gap-open={folderGap} data-gap-placement={folderGap ? activeFolderGap?.split(':')[0] : undefined}
+          data-gap-open={activeFolderInsertion === folderIndex || activeFolderInsertion === folderIndex + 1}
+          data-gap-placement={activeFolderInsertion === folderIndex
+            ? 'before' : activeFolderInsertion === folderIndex + 1 ? 'after' : undefined}
           data-drag-source={folderIsSource}
           onDragEnter={(event) => { event.preventDefault(); setActiveDrop(folder.id); }}
           onDragOver={(event) => {
@@ -183,9 +169,9 @@ export function TodoLibrary({
             if (movingFolder && movingFolder !== folder.id) {
               const bounds = event.currentTarget.querySelector<HTMLElement>('.todo-folder-header')
                 ?.getBoundingClientRect() ?? event.currentTarget.getBoundingClientRect();
-              const placement = event.clientY >= bounds.top + bounds.height / 2 ? 'after' : 'before';
-              setActiveFolderGap(`${placement}:${folder.id}`);
-              previewFolderAt(folder.id, placement);
+              setActiveFolderInsertion(
+                folderIndex + (event.clientY >= bounds.top + bounds.height / 2 ? 1 : 0),
+              );
             }
           }}
           onDragLeave={(event) => {
@@ -193,14 +179,13 @@ export function TodoLibrary({
           }}
           onDrop={(event) => {
             if (folders.some((candidate) => candidate.id === event.dataTransfer.getData(FOLDER_DRAG_TYPE))) {
-              dropFolder(event);
+              dropFolder(event, activeFolderInsertion ?? folderIndex);
             }
             else dropInto(event, folder.id, folderItems.length);
           }}>
           <div className="todo-folder-header" draggable
             onDragStart={(event) => {
               event.stopPropagation();
-              lastFolderPreviewTargetId.current = null;
               event.dataTransfer.effectAllowed = 'move';
               event.dataTransfer.setData(FOLDER_DRAG_TYPE, folder.id);
               setDraggedFolderId(folder.id);
@@ -208,9 +193,7 @@ export function TodoLibrary({
             onDragEnd={() => {
               setActiveDrop(null);
               setDraggedFolderId(null);
-              setActiveFolderGap(null);
-              lastFolderPreviewTargetId.current = null;
-              setPreviewFolders(folders);
+              setActiveFolderInsertion(null);
             }}>
             <button type="button" aria-label={`${folder.name} 폴더 ${folder.collapsed ? '펼치기' : '접기'}`}
               aria-expanded={!folder.collapsed}
@@ -241,7 +224,12 @@ export function TodoLibrary({
               draggedItemKey={draggedItemKey} onDraggedItemChange={setDraggedItemKey}
               activeGap={activeItemGap} onActiveGapChange={setActiveItemGap} />
             : <p className="empty-folder">이 폴더는 비어 있습니다.</p>)}
-        </section>;
+          </section>
+          {folderIndex === folders.length - 1 && <FolderDropSlot folderName={folder.name}
+            insertionIndex={folders.length} after draggedFolderId={draggedFolderId}
+            activeInsertion={activeFolderInsertion} onActivate={setActiveFolderInsertion}
+            onDrop={dropFolder} />}
+        </Fragment>;
       })}
     </div>
     <div className="todo-library-root" aria-label="최상위 보관함에 놓기"
@@ -271,6 +259,37 @@ export function TodoLibrary({
         setFolderDeleteRequest(null);
       }} />, document.body)}
   </section>;
+}
+
+function FolderDropSlot({
+  folderName, insertionIndex, after = false, draggedFolderId, activeInsertion, onActivate, onDrop,
+}: {
+  folderName: string;
+  insertionIndex: number;
+  after?: boolean;
+  draggedFolderId: string | null;
+  activeInsertion: number | null;
+  onActivate(insertionIndex: number): void;
+  onDrop(event: DragEvent, insertionIndex: number): void;
+}) {
+  const active = activeInsertion === insertionIndex;
+  return <div className={`folder-drop-slot${active ? ' is-drop-gap' : ''}`}
+    aria-label={`${folderName} 폴더 ${after ? '뒤' : '앞'}에 삽입`}
+    data-visible={Boolean(draggedFolderId)} data-gap-open={active}
+    onDragEnter={(event) => {
+      if (!draggedFolderId && !event.dataTransfer.getData(FOLDER_DRAG_TYPE)) return;
+      event.preventDefault();
+      event.stopPropagation();
+      onActivate(insertionIndex);
+    }}
+    onDragOver={(event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      event.dataTransfer.dropEffect = 'move';
+    }}
+    onDrop={(event) => onDrop(event, activeInsertion ?? insertionIndex)}>
+    {active && <span>여기에 놓기</span>}
+  </div>;
 }
 
 function FolderDeleteDialog({

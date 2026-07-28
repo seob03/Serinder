@@ -16,7 +16,7 @@ export interface DayTodoListProps {
   onToggle(item: CalendarItem): void;
   onSelect(item: CalendarItem): void;
   onDropItem?(itemKey: string): void;
-  onReorder?(draggedKey: string, targetKey: string, placement: DropPlacement): void;
+  onReorder?(draggedKey: string, insertionIndex: number): void;
   draggedItemKey?: string | null;
   onDraggedItemChange?(itemKey: string | null): void;
   onContextMenu?(item: CalendarItem, x: number, y: number): void;
@@ -26,8 +26,7 @@ export interface DayTodoListProps {
 export function DayTodoList(props: DayTodoListProps) {
   const [localDraggedKey, setLocalDraggedKey] = useState<string | null>(null);
   const draggedKey = props.draggedItemKey === undefined ? localDraggedKey : props.draggedItemKey;
-  const [activeSlot, setActiveSlot] = useState<string | null>(null);
-  const activeCardPlacement = useRef<DropPlacement>('before');
+  const [activeSlot, setActiveSlot] = useState<number | null>(null);
   const onDraggedItemChangeRef = useRef(props.onDraggedItemChange);
   const ordered = sortItemsForDate(props.items, props.date);
 
@@ -59,11 +58,11 @@ export function DayTodoList(props: DayTodoListProps) {
     setActiveSlot(null);
   }
 
-  function dropSlot(event: DragEvent, targetKey: string, placement: DropPlacement) {
+  function dropSlot(event: DragEvent, insertionIndex: number) {
     event.preventDefault();
     event.stopPropagation();
     const source = event.dataTransfer.getData(CALENDAR_DRAG_TYPE) || draggedKey;
-    if (source && source !== targetKey) props.onReorder?.(source, targetKey, placement);
+    if (source) props.onReorder?.(source, insertionIndex);
     finishDrag();
   }
 
@@ -72,16 +71,14 @@ export function DayTodoList(props: DayTodoListProps) {
     return event.clientY < bounds.top + bounds.height / 2 ? 'before' : 'after';
   }
 
-  function activateCardSlot(event: DragEvent<HTMLElement>, targetKey: string, nextKey?: string) {
+  function activateCardSlot(event: DragEvent<HTMLElement>, targetIndex: number) {
     const source = draggedKey || event.dataTransfer.getData(CALENDAR_DRAG_TYPE);
     if (!source) return;
     event.preventDefault();
     event.stopPropagation();
     event.dataTransfer.dropEffect = 'move';
-    if (source === targetKey) return;
     const placement = cardDropPlacement(event);
-    activeCardPlacement.current = placement;
-    setActiveSlot(placement === 'after' && nextKey ? `before:${nextKey}` : `${placement}:${targetKey}`);
+    setActiveSlot(targetIndex + (placement === 'after' ? 1 : 0));
   }
 
   return <div className={`today-drop-surface${props.className ? ` ${props.className}` : ''}`}
@@ -96,11 +93,10 @@ export function DayTodoList(props: DayTodoListProps) {
     {ordered.length === 0 ? <p className="empty-day">일정이 없습니다.</p> : <ul className="today-list">
       {ordered.map((item, index) => {
         const itemKey = calendarItemKey(item);
-        const nextKey = ordered[index + 1] ? calendarItemKey(ordered[index + 1]) : undefined;
         const deadline = deadlineLabel(item.endsAt, seoulDateKey(new Date().toISOString()), item.allDay);
         const subject = item.courseName ?? (item.type === 'PERSONAL_TODO' ? DEFAULT_TODO_SUBJECT : null);
         return <Fragment key={itemKey}>
-          <DropSlot targetKey={itemKey} placement="before" label={`${item.title} 일정 앞에 놓기`}
+          <DropSlot insertionIndex={index} label={`${item.title} 일정 앞에 놓기`}
             draggedKey={draggedKey} activeSlot={activeSlot} onActivate={setActiveSlot} onDrop={dropSlot} />
           <li className={`today-item${draggedKey === itemKey ? ' is-drag-source' : ''}`}
             data-drag-source={draggedKey === itemKey} draggable aria-label={`${item.title} 일정`}
@@ -117,12 +113,12 @@ export function DayTodoList(props: DayTodoListProps) {
               props.onDraggedItemChange?.(itemKey);
             }}
             onDragEnd={finishDrag}
-            onDragOver={(event) => activateCardSlot(event, itemKey, nextKey)}
+            onDragOver={(event) => activateCardSlot(event, index)}
             onDrop={(event) => {
               const source = event.dataTransfer.getData(CALENDAR_DRAG_TYPE) || draggedKey;
               if (!source) return;
               if (draggedKey) {
-                dropSlot(event, itemKey, activeCardPlacement.current);
+                dropSlot(event, activeSlot ?? index);
               } else {
                 event.preventDefault();
                 event.stopPropagation();
@@ -145,7 +141,7 @@ export function DayTodoList(props: DayTodoListProps) {
           </li>
         </Fragment>;
       })}
-      <DropSlot targetKey={calendarItemKey(ordered[ordered.length - 1])} placement="after"
+      <DropSlot insertionIndex={ordered.length}
         label={`${ordered[ordered.length - 1].title} 일정 뒤에 놓기`}
         draggedKey={draggedKey} activeSlot={activeSlot} onActivate={setActiveSlot} onDrop={dropSlot} />
     </ul>}
@@ -153,28 +149,26 @@ export function DayTodoList(props: DayTodoListProps) {
 }
 
 interface DropSlotProps {
-  targetKey: string;
-  placement: DropPlacement;
+  insertionIndex: number;
   label: string;
   draggedKey: string | null;
-  activeSlot: string | null;
-  onActivate(slotKey: string): void;
-  onDrop(event: DragEvent, targetKey: string, placement: DropPlacement): void;
+  activeSlot: number | null;
+  onActivate(insertionIndex: number): void;
+  onDrop(event: DragEvent, insertionIndex: number): void;
 }
 
-function DropSlot({ targetKey, placement, label, draggedKey, activeSlot, onActivate, onDrop }: DropSlotProps) {
-  const slotKey = `${placement}:${targetKey}`;
-  const active = activeSlot === slotKey;
+function DropSlot({ insertionIndex, label, draggedKey, activeSlot, onActivate, onDrop }: DropSlotProps) {
+  const active = activeSlot === insertionIndex;
   return <li className={`today-drop-slot${active ? ' is-drop-gap' : ''}`}
     data-visible={Boolean(draggedKey)} data-active={active} data-gap-open={active}
     aria-label={label}
     onDragEnter={(event) => {
       event.preventDefault();
       const source = draggedKey || event.dataTransfer.getData(CALENDAR_DRAG_TYPE);
-      if (source && source !== targetKey) onActivate(slotKey);
+      if (source) onActivate(insertionIndex);
     }}
     onDragOver={(event) => { event.preventDefault(); event.dataTransfer.dropEffect = 'move'; }}
-    onDrop={(event) => onDrop(event, targetKey, placement)}>
+    onDrop={(event) => onDrop(event, insertionIndex)}>
     {active && <span>여기에 놓기</span>}
   </li>;
 }

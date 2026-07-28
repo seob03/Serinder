@@ -132,7 +132,6 @@ it('adds, reorders, and deletes only custom colors from the shared palette', asy
   expect(onDeleteColor).toHaveBeenCalledWith('custom');
 
   const customSwatch = screen.getByLabelText('#123456 색상 이동');
-  const pinkSwatch = screen.getByLabelText('#DB2777 색상 이동');
   const data = new Map<string, string>();
   const dataTransfer = {
     setData: vi.fn((type: string, value: string) => data.set(type, value)),
@@ -140,14 +139,15 @@ it('adds, reorders, and deletes only custom colors from the shared palette', asy
     effectAllowed: '', dropEffect: '',
   };
   fireEvent.dragStart(customSwatch, { dataTransfer });
-  fireEvent.dragOver(pinkSwatch, { dataTransfer });
+  const firstSlot = screen.getByLabelText('1번째 색상 위치');
+  fireEvent.dragEnter(firstSlot, { dataTransfer });
   expect(screen.getAllByRole('radio', { name: /색상/ }).map((radio) => radio.getAttribute('value')))
-    .toEqual(['#123456', '#DB2777', '#CA8A04']);
-  fireEvent.drop(pinkSwatch, { dataTransfer });
+    .toEqual(['#DB2777', '#CA8A04', '#123456']);
+  fireEvent.drop(firstSlot, { dataTransfer });
   expect(onReorderColors).toHaveBeenCalledWith(['custom', 'pink', 'yellow']);
 });
 
-it('does not reverse a color reorder when the animated target midpoint moves under the pointer', () => {
+it('moves the active gap immediately between adjacent color insertion slots', () => {
   const palette = [
     { id: 'pink', color: '#DB2777', builtIn: true, displayOrder: 0 },
     { id: 'yellow', color: '#CA8A04', builtIn: true, displayOrder: 1 },
@@ -158,28 +158,102 @@ it('does not reverse a color reorder when the animated target midpoint moves und
   fireEvent.click(screen.getByRole('button', { name: '색상 편집' }));
 
   const source = screen.getByLabelText('#123456 색상 이동');
-  const targetBounds = {
-    top: 0, bottom: 30, left: 0, right: 100, width: 100, height: 30, x: 0, y: 0, toJSON: () => ({}),
-  };
-  const target = screen.getByLabelText('#DB2777 색상 이동');
-  vi.spyOn(target, 'getBoundingClientRect').mockReturnValue(targetBounds);
   const dataTransfer = {
     setData: vi.fn(), getData: vi.fn(), effectAllowed: '', dropEffect: '',
   };
   fireEvent.dragStart(source, { dataTransfer });
-  const firstDragOver = createEvent.dragOver(target, { dataTransfer });
-  Object.defineProperty(firstDragOver, 'clientX', { value: 25 });
-  fireEvent(target, firstDragOver);
-  expect(screen.getAllByRole('radio', { name: /색상/ }).map((radio) => radio.getAttribute('value')))
-    .toEqual(['#123456', '#DB2777', '#CA8A04']);
+  const firstSlot = screen.getByLabelText('1번째 색상 위치');
+  const secondSlot = screen.getByLabelText('2번째 색상 위치');
+  fireEvent.dragEnter(firstSlot, { dataTransfer });
+  expect(firstSlot).toHaveAttribute('data-gap-open', 'true');
+  fireEvent.dragEnter(secondSlot, { dataTransfer });
+  expect(firstSlot).toHaveAttribute('data-gap-open', 'false');
+  expect(secondSlot).toHaveAttribute('data-gap-open', 'true');
+});
 
-  const movedTarget = screen.getByLabelText('#DB2777 색상 이동');
-  vi.spyOn(movedTarget, 'getBoundingClientRect').mockReturnValue(targetBounds);
-  const secondDragOver = createEvent.dragOver(movedTarget, { dataTransfer });
-  Object.defineProperty(secondDragOver, 'clientX', { value: 75 });
-  fireEvent(movedTarget, secondDragOver);
-  expect(screen.getAllByRole('radio', { name: /색상/ }).map((radio) => radio.getAttribute('value')))
-    .toEqual(['#123456', '#DB2777', '#CA8A04']);
+it('opens and drops into the insertion slot between adjacent color centers', () => {
+  const palette = [
+    { id: 'pink', color: '#DB2777', builtIn: true, displayOrder: 0 },
+    { id: 'yellow', color: '#CA8A04', builtIn: true, displayOrder: 1 },
+    { id: 'custom', color: '#123456', builtIn: false, displayOrder: 2 },
+  ];
+  const onReorderColors = vi.fn();
+  render(<TodoEditor selectedDate="2026-07-14" onSave={vi.fn()} onClose={vi.fn()}
+    palette={palette} onReorderColors={onReorderColors} />);
+  fireEvent.click(screen.getByRole('button', { name: '색상 편집' }));
+  const data = new Map<string, string>();
+  const dataTransfer = {
+    setData: vi.fn((type: string, value: string) => data.set(type, value)),
+    getData: vi.fn((type: string) => data.get(type) ?? ''),
+    effectAllowed: '', dropEffect: '',
+  };
+
+  fireEvent.dragStart(screen.getByLabelText('#123456 색상 이동'), { dataTransfer });
+  const slot = screen.getByLabelText('2번째 색상 위치');
+  fireEvent.dragEnter(slot, { dataTransfer });
+  expect(slot).toHaveAttribute('data-gap-open', 'true');
+  fireEvent.drop(slot, { dataTransfer });
+  expect(onReorderColors).toHaveBeenCalledWith(['pink', 'custom', 'yellow']);
+});
+
+it('selects the gap between two color centers without requiring the pointer to hit a swatch', () => {
+  const palette = [
+    { id: 'pink', color: '#DB2777', builtIn: true, displayOrder: 0 },
+    { id: 'yellow', color: '#CA8A04', builtIn: true, displayOrder: 1 },
+    { id: 'custom', color: '#123456', builtIn: false, displayOrder: 2 },
+  ];
+  render(<TodoEditor selectedDate="2026-07-14" onSave={vi.fn()} onClose={vi.fn()}
+    palette={palette} onReorderColors={vi.fn()} />);
+  fireEvent.click(screen.getByRole('button', { name: '색상 편집' }));
+  const entries = Array.from(document.querySelectorAll<HTMLElement>('.todo-palette-entry'));
+  entries.forEach((entry, index) => vi.spyOn(entry, 'getBoundingClientRect').mockReturnValue({
+    top: 0, bottom: 30, left: index * 20, right: index * 20 + 20,
+    width: 20, height: 30, x: index * 20, y: 0, toJSON: () => ({}),
+  }));
+  const dataTransfer = {
+    setData: vi.fn(), getData: vi.fn(), effectAllowed: '', dropEffect: '',
+  };
+
+  fireEvent.dragStart(screen.getByLabelText('#123456 색상 이동'), { dataTransfer });
+  const swatches = document.querySelector('.todo-palette-swatches')!;
+  const betweenCenters = createEvent.dragOver(swatches, { dataTransfer });
+  Object.defineProperty(betweenCenters, 'clientX', { value: 20 });
+  fireEvent(swatches, betweenCenters);
+
+  expect(screen.getByLabelText('2번째 색상 위치')).toHaveAttribute('data-gap-open', 'true');
+});
+
+it('uses the nearest palette row when custom colors wrap onto another line', () => {
+  const palette = [
+    { id: 'pink', color: '#DB2777', builtIn: true, displayOrder: 0 },
+    { id: 'yellow', color: '#CA8A04', builtIn: true, displayOrder: 1 },
+    { id: 'green', color: '#16A34A', builtIn: true, displayOrder: 2 },
+    { id: 'custom', color: '#123456', builtIn: false, displayOrder: 3 },
+  ];
+  render(<TodoEditor selectedDate="2026-07-14" onSave={vi.fn()} onClose={vi.fn()}
+    palette={palette} onReorderColors={vi.fn()} />);
+  fireEvent.click(screen.getByRole('button', { name: '색상 편집' }));
+  const entries = Array.from(document.querySelectorAll<HTMLElement>('.todo-palette-entry'));
+  const positions = [
+    { left: 0, top: 0 }, { left: 20, top: 0 },
+    { left: 0, top: 30 }, { left: 20, top: 30 },
+  ];
+  entries.forEach((entry, index) => vi.spyOn(entry, 'getBoundingClientRect').mockReturnValue({
+    ...positions[index], bottom: positions[index].top + 20, right: positions[index].left + 20,
+    width: 20, height: 20, x: positions[index].left, y: positions[index].top, toJSON: () => ({}),
+  }));
+  const dataTransfer = {
+    setData: vi.fn(), getData: vi.fn(), effectAllowed: '', dropEffect: '',
+  };
+
+  fireEvent.dragStart(screen.getByLabelText('#123456 색상 이동'), { dataTransfer });
+  const swatches = document.querySelector('.todo-palette-swatches')!;
+  const secondRow = createEvent.dragOver(swatches, { dataTransfer });
+  Object.defineProperty(secondRow, 'clientX', { value: 20 });
+  Object.defineProperty(secondRow, 'clientY', { value: 40 });
+  fireEvent(swatches, secondRow);
+
+  expect(screen.getByLabelText('4번째 색상 위치')).toHaveAttribute('data-gap-open', 'true');
 });
 
 it('keeps start and end dates in one grid and exposes the styled all-day switch', () => {
