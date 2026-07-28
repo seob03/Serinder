@@ -173,7 +173,7 @@ button:disabled { cursor: wait; opacity: 0.65; }
 .library-todo-content .deadline-status { overflow: hidden; color: #ffe1e8; text-overflow: ellipsis; white-space: nowrap; font-size: 0.65rem; font-weight: 750; }
 .sidebar-todo-list .library-drop-slot { display: grid; place-items: center; min-height: 0; overflow: hidden; color: #ffffffb8; background: transparent; border: 0; border-left: 0; border-radius: 0; cursor: default; opacity: 0; transition: min-height 130ms ease, opacity 130ms ease, border-color 130ms ease; }
 .library-drop-slot[data-visible='true'] { min-height: 0.22rem; }
-.sidebar-todo-list .library-drop-slot[data-gap-open='true'] { min-height: 1.65rem; margin-block: 0.12rem; opacity: 1; border: 1px dashed #ffffff6b; border-radius: 0.35rem; }
+.sidebar-todo-list .library-drop-slot[data-gap-open='true'] { min-height: 4.25rem; margin-block: 0.12rem; opacity: 1; border: 1px dashed #ffffff6b; border-radius: 0.35rem; }
 .library-drop-slot span { font-size: 0.62rem; font-weight: 750; }
 .library-drag-hint { color: #ffffff80; font-size: 0.75rem; }
 .empty-folder { margin: 0.25rem 0 0.4rem; padding-left: 0.55rem; font-size: 0.72rem; opacity: 0.65; }
@@ -329,7 +329,7 @@ button:disabled { cursor: wait; opacity: 0.65; }
 .today-drop-slot { display: grid; place-items: center; min-height: 0; overflow: hidden; color: var(--color-burgundy); border-top: 2px solid transparent; opacity: 0; transition: min-height 120ms ease, opacity 120ms ease, border-color 120ms ease; }
 .today-item + .today-drop-slot:not(:last-child) { min-height: 0.28rem; }
 .today-drop-slot[data-visible='true'] { min-height: 0.55rem; opacity: 1; }
-.today-drop-slot[data-active='true'], .today-drop-slot[data-gap-open='true'] { min-height: 2.35rem; margin-block: 0.08rem; background: #7b233608; border: 1px dashed #7b233668; border-radius: 0.4rem; }
+.today-drop-slot[data-active='true'], .today-drop-slot[data-gap-open='true'] { min-height: 4.25rem; margin-block: 0.08rem; background: #7b233608; border: 1px dashed #7b233668; border-radius: 0.4rem; }
 .today-drop-slot span { padding-top: 0.2rem; color: #7b233699; font-size: 0.66rem; font-weight: 800; }
 .today-list span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 700; }
 .today-list small, .empty-day { color: var(--color-muted); }

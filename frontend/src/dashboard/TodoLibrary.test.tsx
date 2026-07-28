@@ -1,4 +1,4 @@
-import { createEvent, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, createEvent, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { expect, it, vi } from 'vitest';
 import type { CalendarItem, TodoFolder } from '../api/calendar';
 import { TodoLibrary } from './TodoLibrary';
@@ -242,6 +242,70 @@ it('reorders root Todo cards with a responsive insertion gap and clears drag sta
   expect(onMove).toHaveBeenCalledWith('PERSONAL_TODO:first', null, 1);
   expect(source).toHaveAttribute('data-drag-source', 'false');
   expect(slot).toHaveAttribute('data-gap-open', 'false');
+});
+
+it('uses the lower half of the whole Todo card as an after insertion target', () => {
+  const onMove = vi.fn();
+  const data = new Map<string, string>();
+  const dataTransfer = {
+    setData: vi.fn((type: string, value: string) => data.set(type, value)),
+    getData: vi.fn((type: string) => data.get(type) ?? ''),
+    effectAllowed: '', dropEffect: '',
+  };
+  render(<TodoLibrary folders={[]} items={[
+    { ...todo('first', '첫 번째', null), displayOrder: 0 },
+    { ...todo('second', '두 번째', null), displayOrder: 1 },
+  ]} onCreateTodo={vi.fn()} onCreateFolder={vi.fn()} onUpdateFolder={vi.fn()}
+    onDeleteFolder={vi.fn()} onSelectItem={vi.fn()} onMove={onMove} />);
+
+  const source = screen.getByRole('listitem', { name: '첫 번째' });
+  const target = screen.getByRole('listitem', { name: '두 번째' });
+  vi.spyOn(target, 'getBoundingClientRect').mockReturnValue({
+    top: 100, bottom: 180, left: 0, right: 240, width: 240, height: 80, x: 0, y: 100, toJSON: () => ({}),
+  });
+  fireEvent.dragStart(source, { dataTransfer });
+
+  act(() => {
+    const lowerHalf = createEvent.dragOver(target, { dataTransfer });
+    Object.defineProperty(lowerHalf, 'clientY', { value: 160 });
+    fireEvent(target, lowerHalf);
+    fireEvent.drop(target, { dataTransfer });
+  });
+
+  expect(onMove).toHaveBeenCalledWith('PERSONAL_TODO:second', null, 0);
+  expect(onMove).toHaveBeenCalledWith('PERSONAL_TODO:first', null, 1);
+});
+
+it('uses the upper half of the whole Todo card as a before insertion target', () => {
+  const onMove = vi.fn();
+  const data = new Map<string, string>();
+  const dataTransfer = {
+    setData: vi.fn((type: string, value: string) => data.set(type, value)),
+    getData: vi.fn((type: string) => data.get(type) ?? ''),
+    effectAllowed: '', dropEffect: '',
+  };
+  render(<TodoLibrary folders={[]} items={[
+    { ...todo('first', '첫 번째', null), displayOrder: 0 },
+    { ...todo('second', '두 번째', null), displayOrder: 1 },
+  ]} onCreateTodo={vi.fn()} onCreateFolder={vi.fn()} onUpdateFolder={vi.fn()}
+    onDeleteFolder={vi.fn()} onSelectItem={vi.fn()} onMove={onMove} />);
+
+  const source = screen.getByRole('listitem', { name: '두 번째' });
+  const target = screen.getByRole('listitem', { name: '첫 번째' });
+  vi.spyOn(target, 'getBoundingClientRect').mockReturnValue({
+    top: 100, bottom: 180, left: 0, right: 240, width: 240, height: 80, x: 0, y: 100, toJSON: () => ({}),
+  });
+  fireEvent.dragStart(source, { dataTransfer });
+
+  act(() => {
+    const upperHalf = createEvent.dragOver(target, { dataTransfer });
+    Object.defineProperty(upperHalf, 'clientY', { value: 120 });
+    fireEvent(target, upperHalf);
+    fireEvent.drop(target, { dataTransfer });
+  });
+
+  expect(onMove).toHaveBeenCalledWith('PERSONAL_TODO:second', null, 0);
+  expect(onMove).toHaveBeenCalledWith('PERSONAL_TODO:first', null, 1);
 });
 
 it('uses the folder header midpoint when choosing before or after', () => {
