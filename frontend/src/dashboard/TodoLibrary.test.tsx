@@ -153,10 +153,30 @@ it('reorders folders by dragging a folder header onto another folder', () => {
   expect(target).toHaveAttribute('data-gap-open', 'true');
   expect(target).toHaveAttribute('data-gap-placement', 'before');
   expect(screen.getAllByLabelText(/폴더에 놓기$/).map((entry) => entry.getAttribute('aria-label')))
-    .toEqual(['경제학 폴더에 놓기', '물리학 폴더에 놓기']);
+    .toEqual(['물리학 폴더에 놓기', '경제학 폴더에 놓기']);
   fireEvent.drop(target, { dataTransfer });
   expect(onReorderFolders).toHaveBeenCalledWith(['economics', 'physics']);
   expect(target).toHaveAttribute('data-gap-open', 'false');
+});
+
+it('reorders folders through explicit before and after insertion slots', () => {
+  const onReorderFolders = vi.fn();
+  render(<TodoLibrary folders={folders} items={[]} onCreateTodo={vi.fn()}
+    onCreateFolder={vi.fn()} onUpdateFolder={vi.fn()} onDeleteFolder={vi.fn()}
+    onSelectItem={vi.fn()} onMove={vi.fn()} onReorderFolders={onReorderFolders} />);
+  const data = new Map<string, string>();
+  const dataTransfer = {
+    setData: vi.fn((type: string, value: string) => data.set(type, value)),
+    getData: vi.fn((type: string) => data.get(type) ?? ''),
+    effectAllowed: '', dropEffect: '',
+  };
+
+  fireEvent.dragStart(screen.getByRole('button', { name: '경제학 폴더 펼치기' }).parentElement!, { dataTransfer });
+  const slot = screen.getByLabelText('물리학 폴더 앞에 삽입');
+  fireEvent.dragEnter(slot, { dataTransfer });
+  expect(slot).toHaveAttribute('data-gap-open', 'true');
+  fireEvent.drop(slot, { dataTransfer });
+  expect(onReorderFolders).toHaveBeenCalledWith(['economics', 'physics']);
 });
 
 it('closes creation forms on outside interaction and view changes', () => {
@@ -251,7 +271,7 @@ it('uses the folder header midpoint when choosing before or after', () => {
   expect(onReorderFolders).toHaveBeenCalledWith(['physics', 'economics']);
 });
 
-it('does not reverse a folder reorder when the animated target midpoint moves under the pointer', () => {
+it('responds when the pointer crosses from the upper to lower half of the same folder', () => {
   render(<TodoLibrary folders={folders} items={[]} onCreateTodo={vi.fn()}
     onCreateFolder={vi.fn()} onUpdateFolder={vi.fn()} onDeleteFolder={vi.fn()}
     onSelectItem={vi.fn()} onMove={vi.fn()} onReorderFolders={vi.fn()} />);
@@ -269,16 +289,14 @@ it('does not reverse a folder reorder when the animated target midpoint moves un
   const firstDragOver = createEvent.dragOver(target, { dataTransfer });
   Object.defineProperty(firstDragOver, 'clientY', { value: 10 });
   fireEvent(target, firstDragOver);
-  expect(screen.getAllByLabelText(/폴더에 놓기$/).map((entry) => entry.getAttribute('aria-label')))
-    .toEqual(['경제학 폴더에 놓기', '물리학 폴더에 놓기']);
+  expect(target).toHaveAttribute('data-gap-placement', 'before');
 
   const movedTarget = screen.getByLabelText('물리학 폴더에 놓기');
   vi.spyOn(movedTarget.querySelector<HTMLElement>('.todo-folder-header')!, 'getBoundingClientRect').mockReturnValue(targetBounds);
   const secondDragOver = createEvent.dragOver(movedTarget, { dataTransfer });
   Object.defineProperty(secondDragOver, 'clientY', { value: 30 });
   fireEvent(movedTarget, secondDragOver);
-  expect(screen.getAllByLabelText(/폴더에 놓기$/).map((entry) => entry.getAttribute('aria-label')))
-    .toEqual(['경제학 폴더에 놓기', '물리학 폴더에 놓기']);
+  expect(movedTarget).toHaveAttribute('data-gap-placement', 'after');
 });
 
 it('exposes the library as an eligible destination for a calendar card dragged from outside', () => {

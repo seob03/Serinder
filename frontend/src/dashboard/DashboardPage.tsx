@@ -12,7 +12,7 @@ import {
 } from '../api/calendar';
 import { TodoEditor } from '../todos/TodoEditor';
 import { CalendarIntegrationDialog } from '../import/CalendarIntegrationDialog';
-import { reorderForDate, type DropPlacement } from '../todos/todoScheduling';
+import { reorderForDateAt, sortItemsForDate } from '../todos/todoScheduling';
 import {
   addDaysToDateKey, CalendarBoard, itemsForDate, localDateKey, seoulDateKey,
   seoulMidnight, startOfWeekKey,
@@ -366,17 +366,14 @@ export function DashboardPage({ userEmail, onLogout }: DashboardPageProps = {}) 
   }
 
   async function reorderDay(
-    draggedKey: string, targetKey: string, date: string, placement: DropPlacement = 'before',
+    draggedKey: string, date: string, renderedInsertionIndex: number,
   ) {
     const dragged = findItem(items, draggedKey);
-    const target = findItem(items, targetKey);
-    if (!dragged || !target || (dragged.id === target.id && dragged.type === target.type)) return;
+    if (!dragged) return;
     const targetItems = itemsForDate(items, date);
     if (!targetItems.some((item) => sameItem(item, dragged))) {
-      const withoutDragged = targetItems.filter((item) => !sameItem(item, dragged));
-      const targetIndex = withoutDragged.findIndex((item) => sameItem(item, target));
-      if (targetIndex < 0) return;
-      const insertionIndex = targetIndex + (placement === 'after' ? 1 : 0);
+      const withoutDragged = sortItemsForDate(targetItems, date);
+      const insertionIndex = Math.max(0, Math.min(withoutDragged.length, renderedInsertionIndex));
       await moveItem(dragged, { scheduledDate: date, folderId: null, displayOrder: insertionIndex });
       const ordered = [...withoutDragged];
       ordered.splice(insertionIndex, 0, dragged);
@@ -392,7 +389,9 @@ export function DashboardPage({ userEmail, onLogout }: DashboardPageProps = {}) 
       return;
     }
     const before = items;
-    const reordered = reorderForDate(itemsForDate(items, date), date, draggedKey, targetKey, placement);
+    const reordered = reorderForDateAt(
+      itemsForDate(items, date), date, draggedKey, renderedInsertionIndex,
+    );
     const orders = new Map(reordered.map((item) => [`${item.type}:${item.id}`, item.displayOrderByDate]));
     invalidateCalendarCache();
     setItems((current) => current.map((item) => {
@@ -616,7 +615,7 @@ export function DashboardPage({ userEmail, onLogout }: DashboardPageProps = {}) 
         onCreate={(date) => { setSelectedDate(date); setSelectedItem(null); setCreating(true); }}
         onDropItem={(itemKey, date) => void moveDroppedTodo(itemKey, date)}
         onContextMenu={showContextMenu}
-        onReorder={(draggedKey, targetKey, date, placement) => void reorderDay(draggedKey, targetKey, date, placement)}
+        onReorder={(draggedKey, date, insertionIndex) => void reorderDay(draggedKey, date, insertionIndex)}
         onSelectDate={(date) => { setSelectedDate(date); setSelectedItem(null); setCreating(false); }}
         onSelectItem={selectItem} />}
     </main>
@@ -635,7 +634,7 @@ export function DashboardPage({ userEmail, onLogout }: DashboardPageProps = {}) 
           onClose={() => setSelectedItem(null)} />
         : <TodayPanel date={selectedDate} items={dayItems} error={error} onToggle={(item) => void toggleCompletion(item)}
           onDropItem={(itemKey) => void moveDroppedTodo(itemKey, selectedDate)}
-          onReorder={(draggedKey, targetKey, placement) => void reorderDay(draggedKey, targetKey, selectedDate, placement)}
+          onReorder={(draggedKey, insertionIndex) => void reorderDay(draggedKey, selectedDate, insertionIndex)}
           onContextMenu={showContextMenu}
           onSelect={selectItem} onCreate={() => { setCreating(true); setSelectedItem(null); }} />}</div>
     </div>}

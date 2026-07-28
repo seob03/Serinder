@@ -137,7 +137,10 @@ it('keeps the important badge inside the card and outlines editable colors', () 
   expect(getComputedStyle(document.querySelector('.palette-edit-swatch')!).borderStyle).toBe('dashed');
 });
 
-it('does not shift folder geometry while showing a live reorder target', () => {
-  document.body.innerHTML = '<section class="todo-folder" data-gap-open="true" data-gap-placement="before"></section>';
-  expect(getComputedStyle(document.querySelector('.todo-folder')!).marginTop).toBe('0.55rem');
+it('opens a dedicated folder insertion slot without changing folder margins', () => {
+  document.body.innerHTML = `
+    <div class="folder-drop-slot" data-visible="true" data-gap-open="true"></div>
+    <section class="todo-folder"></section>`;
+  expect(getComputedStyle(document.querySelector('.todo-folder')!).marginTop).toBe('0px');
+  expect(parseFloat(getComputedStyle(document.querySelector('.folder-drop-slot')!).minHeight)).toBeGreaterThan(0);
 });

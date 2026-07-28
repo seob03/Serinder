@@ -1,7 +1,7 @@
 import { useEffect, useState, type DragEvent } from 'react';
 import type { CalendarItem } from '../api/calendar';
 import { addDaysToDateKey, itemsForDate } from './CalendarBoard';
-import { CALENDAR_DRAG_TYPE, type DropPlacement } from '../todos/todoScheduling';
+import { CALENDAR_DRAG_TYPE } from '../todos/todoScheduling';
 import { DayTodoList } from './DayTodoList';
 
 interface WeekBoardProps {
@@ -17,7 +17,7 @@ interface WeekBoardProps {
   onToggle(item: CalendarItem): void;
   onCreate(date: string): void;
   onDropItem?(itemKey: string, date: string): void;
-  onReorder?(draggedKey: string, targetKey: string, date: string, placement: DropPlacement): void;
+  onReorder?(draggedKey: string, date: string, insertionIndex: number): void;
   onContextMenu?(item: CalendarItem, x: number, y: number): void;
 }
 
@@ -109,7 +109,7 @@ export function WeekBoard(props: WeekBoardProps) {
             onContextMenu={props.onContextMenu}
             onSelect={(item) => props.onSelectItem(item, key)}
             onDropItem={(itemKey) => props.onDropItem?.(itemKey, key)}
-            onReorder={(draggedKey, targetKey, placement) => props.onReorder?.(draggedKey, targetKey, key, placement)} />
+            onReorder={(draggedKey, insertionIndex) => props.onReorder?.(draggedKey, key, insertionIndex)} />
         </article>;
       })}
     </div>

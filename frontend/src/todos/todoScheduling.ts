@@ -50,6 +50,23 @@ export function reorderForDate(
   }));
 }
 
+export function reorderForDateAt(
+  items: CalendarItem[], date: string, draggedKey: string, renderedInsertionIndex: number,
+) {
+  const ordered = sortItemsForDate(items, date);
+  const from = ordered.findIndex((item) => calendarItemKey(item) === draggedKey);
+  if (from < 0) return ordered;
+  const [dragged] = ordered.splice(from, 1);
+  const insertionIndex = Math.max(0, Math.min(
+    ordered.length,
+    renderedInsertionIndex - (from < renderedInsertionIndex ? 1 : 0),
+  ));
+  ordered.splice(insertionIndex, 0, dragged);
+  return ordered.map((item, displayOrder) => ({
+    ...item, displayOrderByDate: { ...item.displayOrderByDate, [date]: displayOrder },
+  }));
+}
+
 export function formatItemTimeRange(item: CalendarItem) {
   const originalStart = item.originalStartsAt ?? item.startsAt;
   if (item.allDay) return '하루 종일';

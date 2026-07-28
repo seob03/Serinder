@@ -227,7 +227,7 @@ it('shows and drops into the exact insertion slot', () => {
   expect(slot).toHaveAttribute('data-active', 'true');
   expect(screen.getByText('여기에 놓기')).toBeInTheDocument();
   fireEvent.drop(slot, { dataTransfer });
-  expect(onReorder).toHaveBeenCalledWith('PERSONAL_TODO:first', 'PERSONAL_TODO:second', 'before');
+  expect(onReorder).toHaveBeenCalledWith('PERSONAL_TODO:first', 1);
 });
 
 it('drops on either half of a target card in one attempt', () => {
@@ -253,14 +253,14 @@ it('drops on either half of a target card in one attempt', () => {
   Object.defineProperty(upperHalf, 'clientY', { value: 120 });
   fireEvent(target!, upperHalf);
   fireEvent.drop(target!, { dataTransfer });
-  expect(onReorder).toHaveBeenLastCalledWith('PERSONAL_TODO:first', 'PERSONAL_TODO:second', 'before');
+  expect(onReorder).toHaveBeenLastCalledWith('PERSONAL_TODO:first', 1);
 
   fireEvent.dragStart(card, { dataTransfer });
   const lowerHalf = createEvent.dragOver(target!, { dataTransfer });
   Object.defineProperty(lowerHalf, 'clientY', { value: 160 });
   fireEvent(target!, lowerHalf);
   fireEvent.drop(target!, { dataTransfer });
-  expect(onReorder).toHaveBeenLastCalledWith('PERSONAL_TODO:first', 'PERSONAL_TODO:second', 'after');
+  expect(onReorder).toHaveBeenLastCalledWith('PERSONAL_TODO:first', 2);
   expect(onDropItem).not.toHaveBeenCalled();
 });
 
@@ -310,7 +310,7 @@ it('keeps the dragged item visible to another week column and preserves the targ
   expect(slot).toHaveAttribute('data-active', 'true');
   fireEvent.drop(slot, { dataTransfer });
   expect(onReorder).toHaveBeenCalledWith(
-    'PERSONAL_TODO:source', 'PERSONAL_TODO:target', '2026-07-15', 'before',
+    'PERSONAL_TODO:source', '2026-07-15', 0,
   );
 });
 

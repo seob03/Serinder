@@ -914,9 +914,16 @@ function dragPaletteColor(sourceLabel: string, targetLabel: string) {
     getData: vi.fn((type: string) => data.get(type) ?? ''),
     effectAllowed: '', dropEffect: '',
   };
-  fireEvent.dragStart(screen.getByLabelText(sourceLabel), { dataTransfer });
-  fireEvent.dragOver(screen.getByLabelText(targetLabel), { dataTransfer });
-  fireEvent.drop(screen.getByLabelText(targetLabel), { dataTransfer });
+  const source = screen.getByLabelText(sourceLabel);
+  const target = screen.getByLabelText(targetLabel);
+  const swatches = screen.getAllByLabelText(/ 색상 이동$/);
+  const sourceIndex = swatches.indexOf(source);
+  const targetIndex = swatches.indexOf(target);
+  const insertionIndex = sourceIndex < targetIndex ? targetIndex + 1 : targetIndex;
+  fireEvent.dragStart(source, { dataTransfer });
+  const slot = screen.getByLabelText(`${insertionIndex + 1}번째 색상 위치`);
+  fireEvent.dragEnter(slot, { dataTransfer });
+  fireEvent.drop(slot, { dataTransfer });
 }
 
 function paletteOrder() {

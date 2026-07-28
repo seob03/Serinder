@@ -45,7 +45,7 @@ it('shows and drops into the exact insertion slot', () => {
   fireEvent.dragEnter(slot, { dataTransfer });
   expect(slot).toHaveAttribute('data-active', 'true');
   fireEvent.drop(slot, { dataTransfer });
-  expect(onReorder).toHaveBeenCalledWith('PERSONAL_TODO:first', 'PERSONAL_TODO:second', 'before');
+  expect(onReorder).toHaveBeenCalledWith('PERSONAL_TODO:first', 1);
 });
 
 it('uses either half of a target card as a precise drop target', () => {
@@ -66,7 +66,7 @@ it('uses either half of a target card as a precise drop target', () => {
   Object.defineProperty(lowerHalf, 'clientY', { value: 160 });
   fireEvent(target, lowerHalf);
   fireEvent.drop(target, { dataTransfer });
-  expect(onReorder).toHaveBeenCalledWith('PERSONAL_TODO:first', 'PERSONAL_TODO:second', 'after');
+  expect(onReorder).toHaveBeenCalledWith('PERSONAL_TODO:first', 2);
 });
 
 it('clears an active insertion marker when the shared drag ends elsewhere', () => {
