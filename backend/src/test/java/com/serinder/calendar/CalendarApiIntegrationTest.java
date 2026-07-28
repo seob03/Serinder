@@ -291,6 +291,27 @@ class CalendarApiIntegrationTest {
     }
 
     @Test
+    void newTodosReceiveIncreasingDefaultDisplayOrdersPerUser() throws Exception {
+        mvc.perform(post("/api/todos").with(user("a@example.com")).with(csrf())
+                        .contentType(APPLICATION_JSON)
+                        .content("{\"title\":\"First\",\"dueAt\":\"2026-07-20\",\"allDay\":true}"))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.displayOrder").value(0));
+
+        mvc.perform(post("/api/todos").with(user("a@example.com")).with(csrf())
+                        .contentType(APPLICATION_JSON)
+                        .content("{\"title\":\"Second\",\"dueAt\":\"2026-07-20\",\"allDay\":true}"))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.displayOrder").value(1));
+
+        mvc.perform(post("/api/todos").with(user("b@example.com")).with(csrf())
+                        .contentType(APPLICATION_JSON)
+                        .content("{\"title\":\"Private first\",\"dueAt\":\"2026-07-20\",\"allDay\":true}"))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.displayOrder").value(0));
+    }
+
+    @Test
     void allDayTodoAcceptsDateOnlyAtSeoulBoundaryWhileTimedTodoKeepsInstant() throws Exception {
         mvc.perform(post("/api/todos").with(user("a@example.com")).with(csrf())
                         .contentType(APPLICATION_JSON)

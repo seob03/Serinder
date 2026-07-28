@@ -16,6 +16,13 @@ public interface TodoRepository extends Repository<PersonalTodo, UUID> {
     List<PersonalTodo> findByUserId(UUID userId);
     List<PersonalTodo> findByRecurringScheduleIdOrderByOccurrenceNumberAsc(UUID recurringScheduleId);
     @Query("""
+            select coalesce(max(todo.displayOrder), -1) + 1
+            from PersonalTodo todo
+            where todo.userId = :userId
+            """)
+    int findNextDisplayOrderByUserId(@Param("userId") UUID userId);
+
+    @Query("""
             select todo from PersonalTodo todo
             where todo.userId = :userId
               and todo.dueAt < :to

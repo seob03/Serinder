@@ -330,7 +330,7 @@ button:disabled { cursor: wait; opacity: 0.65; }
 .today-item + .today-drop-slot:not(:last-child) { min-height: 0.28rem; }
 .today-drop-slot[data-visible='true'] { min-height: 0.55rem; opacity: 1; }
 .today-drop-slot[data-active='true'], .today-drop-slot[data-gap-open='true'] { min-height: 4.25rem; margin-block: 0.08rem; background: #7b233608; border: 1px dashed #7b233668; border-radius: 0.4rem; }
-.today-drop-slot span { padding-top: 0.2rem; color: #7b233699; font-size: 0.66rem; font-weight: 800; }
+.today-drop-slot span { padding-top: 0.2rem; color: #7b233699; font-size: 0.66rem; font-weight: 800; pointer-events: none; }
 .today-list span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 700; }
 .today-list small, .empty-day { color: var(--color-muted); }
 .today-list .deadline-status { color: var(--color-burgundy); font-weight: 800; }
