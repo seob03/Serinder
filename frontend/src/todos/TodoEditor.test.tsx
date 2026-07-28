@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { createEvent, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import type { CalendarItem } from '../api/calendar';
 import { TodoEditor } from './TodoEditor';
@@ -145,6 +145,41 @@ it('adds, reorders, and deletes only custom colors from the shared palette', asy
     .toEqual(['#123456', '#DB2777', '#CA8A04']);
   fireEvent.drop(pinkSwatch, { dataTransfer });
   expect(onReorderColors).toHaveBeenCalledWith(['custom', 'pink', 'yellow']);
+});
+
+it('does not reverse a color reorder when the animated target midpoint moves under the pointer', () => {
+  const palette = [
+    { id: 'pink', color: '#DB2777', builtIn: true, displayOrder: 0 },
+    { id: 'yellow', color: '#CA8A04', builtIn: true, displayOrder: 1 },
+    { id: 'custom', color: '#123456', builtIn: false, displayOrder: 2 },
+  ];
+  render(<TodoEditor selectedDate="2026-07-14" onSave={vi.fn()} onClose={vi.fn()}
+    palette={palette} onReorderColors={vi.fn()} />);
+  fireEvent.click(screen.getByRole('button', { name: '색상 편집' }));
+
+  const source = screen.getByLabelText('#123456 색상 이동');
+  const targetBounds = {
+    top: 0, bottom: 30, left: 0, right: 100, width: 100, height: 30, x: 0, y: 0, toJSON: () => ({}),
+  };
+  const target = screen.getByLabelText('#DB2777 색상 이동');
+  vi.spyOn(target, 'getBoundingClientRect').mockReturnValue(targetBounds);
+  const dataTransfer = {
+    setData: vi.fn(), getData: vi.fn(), effectAllowed: '', dropEffect: '',
+  };
+  fireEvent.dragStart(source, { dataTransfer });
+  const firstDragOver = createEvent.dragOver(target, { dataTransfer });
+  Object.defineProperty(firstDragOver, 'clientX', { value: 25 });
+  fireEvent(target, firstDragOver);
+  expect(screen.getAllByRole('radio', { name: /색상/ }).map((radio) => radio.getAttribute('value')))
+    .toEqual(['#123456', '#DB2777', '#CA8A04']);
+
+  const movedTarget = screen.getByLabelText('#DB2777 색상 이동');
+  vi.spyOn(movedTarget, 'getBoundingClientRect').mockReturnValue(targetBounds);
+  const secondDragOver = createEvent.dragOver(movedTarget, { dataTransfer });
+  Object.defineProperty(secondDragOver, 'clientX', { value: 75 });
+  fireEvent(movedTarget, secondDragOver);
+  expect(screen.getAllByRole('radio', { name: /색상/ }).map((radio) => radio.getAttribute('value')))
+    .toEqual(['#123456', '#DB2777', '#CA8A04']);
 });
 
 it('keeps start and end dates in one grid and exposes the styled all-day switch', () => {

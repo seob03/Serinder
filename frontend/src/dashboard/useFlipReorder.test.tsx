@@ -10,7 +10,7 @@ function ReorderHarness({ keys }: { keys: string[] }) {
 }
 
 it('animates children from their previous position after a live reorder', () => {
-  const animate = vi.fn();
+  const animate = vi.fn(() => ({ cancel: vi.fn() }));
   const originalAnimate = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'animate');
   const originalBounds = HTMLElement.prototype.getBoundingClientRect;
   Object.defineProperty(HTMLElement.prototype, 'animate', {
@@ -37,6 +37,42 @@ it('animates children from their previous position after a live reorder', () => 
       duration: 170,
       easing: 'cubic-bezier(.2,.8,.2,1)',
     });
+  } finally {
+    HTMLElement.prototype.getBoundingClientRect = originalBounds;
+    if (originalAnimate) Object.defineProperty(HTMLElement.prototype, 'animate', originalAnimate);
+    else delete (HTMLElement.prototype as { animate?: unknown }).animate;
+  }
+});
+
+it('cancels the previous movement before retargeting a rapid reorder', () => {
+  const animations: Array<{ cancel: ReturnType<typeof vi.fn> }> = [];
+  const originalAnimate = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'animate');
+  const originalBounds = HTMLElement.prototype.getBoundingClientRect;
+  Object.defineProperty(HTMLElement.prototype, 'animate', {
+    configurable: true,
+    value: vi.fn(() => {
+      const animation = { cancel: vi.fn() };
+      animations.push(animation);
+      return animation;
+    }),
+  });
+  HTMLElement.prototype.getBoundingClientRect = function getBoundingClientRect() {
+    const index = this.parentElement ? [...this.parentElement.children].indexOf(this) : 0;
+    const left = index * 40;
+    return {
+      x: left, y: 0, left, top: 0, right: left + 30, bottom: 30,
+      width: 30, height: 30, toJSON: () => ({}),
+    };
+  };
+
+  try {
+    const { rerender } = render(<ReorderHarness keys={['first', 'second']} />);
+    rerender(<ReorderHarness keys={['second', 'first']} />);
+    expect(animations).toHaveLength(2);
+
+    rerender(<ReorderHarness keys={['first', 'second']} />);
+    expect(animations[0].cancel).toHaveBeenCalledOnce();
+    expect(animations[1].cancel).toHaveBeenCalledOnce();
   } finally {
     HTMLElement.prototype.getBoundingClientRect = originalBounds;
     if (originalAnimate) Object.defineProperty(HTMLElement.prototype, 'animate', originalAnimate);

@@ -1,7 +1,8 @@
-import { useEffect, useMemo, useState, type DragEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type DragEvent } from 'react';
 import { createPortal } from 'react-dom';
 import type { TodoColor } from '../api/calendar';
 import { useFlipReorder } from '../dashboard/useFlipReorder';
+import { reorderPreview } from '../dashboard/reorderPreview';
 
 interface TodoColorPaletteProps {
   palette: TodoColor[];
@@ -31,6 +32,7 @@ export function TodoColorPalette({
   const [error, setError] = useState('');
   const [pending, setPending] = useState(false);
   const [draggedId, setDraggedId] = useState<string | null>(null);
+  const lastPreviewTargetId = useRef<string | null>(null);
   const colorOrderKey = colors.map((color) => color.id).join('|');
   const swatchesRef = useFlipReorder<HTMLDivElement>(colorOrderKey);
 
@@ -62,15 +64,9 @@ export function TodoColorPalette({
 
   function previewReorder(targetId: string, placement: 'before' | 'after') {
     if (!draggedId || draggedId === targetId) return;
-    setPreviewPalette((current) => {
-      const source = current.find((entry) => entry.id === draggedId);
-      if (!source) return current;
-      const next = current.filter((entry) => entry.id !== draggedId);
-      const targetIndex = next.findIndex((entry) => entry.id === targetId);
-      if (targetIndex < 0) return current;
-      next.splice(targetIndex + (placement === 'after' ? 1 : 0), 0, source);
-      return next;
-    });
+    if (lastPreviewTargetId.current === targetId) return;
+    lastPreviewTargetId.current = targetId;
+    setPreviewPalette((current) => reorderPreview(current, draggedId, targetId, placement));
   }
 
   function finishReorder() {
@@ -78,6 +74,7 @@ export function TodoColorPalette({
     const ids = previewPalette.map((entry) => entry.id);
     if (!ids.includes(draggedId)) return;
     void onReorderColors(ids);
+    lastPreviewTargetId.current = null;
     setDraggedId(null);
   }
 
@@ -105,12 +102,17 @@ export function TodoColorPalette({
             className="palette-edit-swatch" draggable
             aria-label={`${option.color} 색상 이동`}
             onDragStart={(event: DragEvent) => {
+              lastPreviewTargetId.current = null;
               setDraggedId(option.id);
               useColorDragPreview(event, option.color);
               event.dataTransfer.setData('text/plain', option.id);
               event.dataTransfer.effectAllowed = 'move';
             }}
-            onDragEnd={() => { setDraggedId(null); setPreviewPalette(palette); }}
+            onDragEnd={() => {
+              lastPreviewTargetId.current = null;
+              setDraggedId(null);
+              setPreviewPalette(palette);
+            }}
             onDragOver={(event) => {
               event.preventDefault();
               const bounds = event.currentTarget.getBoundingClientRect();
