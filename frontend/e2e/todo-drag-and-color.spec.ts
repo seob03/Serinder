@@ -26,8 +26,7 @@ async function moveThirdTodoBetweenFourthAndFifth(
     elements.map((element) => element.getAttribute('aria-label')));
   const sourceLabel = before[2]!;
   const source = page.getByRole('listitem', { name: sourceLabel, exact: true });
-  const fifthTitle = before[4]!.replace(/ 일정$/, '');
-  const slot = page.getByLabel(`${fifthTitle} 일정 앞에 놓기`, { exact: true });
+  const fifth = page.getByRole('listitem', { name: before[4]!, exact: true });
 
   await source.scrollIntoViewIfNeeded();
   const sourceBounds = await source.boundingBox();
@@ -43,20 +42,20 @@ async function moveThirdTodoBetweenFourthAndFifth(
     { steps: 4 },
   );
   await expect(source).toHaveAttribute('data-drag-source', 'true');
-  const slotBounds = await slot.boundingBox();
-  expect(slotBounds).not.toBeNull();
+  const fifthBounds = await fifth.boundingBox();
+  expect(fifthBounds).not.toBeNull();
   await page.mouse.move(
-    slotBounds!.x + slotBounds!.width / 2,
-    slotBounds!.y + slotBounds!.height / 2,
-    { steps: 4 },
+    fifthBounds!.x + fifthBounds!.width / 2,
+    fifthBounds!.y + fifthBounds!.height / 2,
+    { steps: 6 },
   );
-  await expect(slot).toHaveAttribute('data-gap-open', 'true');
-  const openSlotBounds = await slot.boundingBox();
-  expect(openSlotBounds).not.toBeNull();
   await page.mouse.move(
-    openSlotBounds!.x + openSlotBounds!.width / 2,
-    openSlotBounds!.y + openSlotBounds!.height / 2,
+    fifthBounds!.x + fifthBounds!.width / 2,
+    fifthBounds!.y + Math.min(8, fifthBounds!.height * 0.2),
+    { steps: 3 },
   );
+  await expect(page.locator('.today-drop-slot[data-gap-open="true"]')).toHaveCount(1);
+  await expect(cards.nth(3)).toHaveAttribute('data-preview-shift', /-\d/);
 
   const responsePromise = page.waitForResponse((candidate) =>
     candidate.url().includes('/api/calendar-items/reorder')
@@ -68,6 +67,11 @@ async function moveThirdTodoBetweenFourthAndFifth(
   await expect.poll(async () => cards.evaluateAll((elements) =>
     elements.map((element) => element.getAttribute('aria-label'))))
     .toEqual([before[0], before[1], before[3], sourceLabel, before[4]]);
+  await expect(page.locator('.today-drop-slot[data-gap-open="true"]')).toHaveCount(0);
+  await expect(page.locator('.today-item[data-drag-source="true"]')).toHaveCount(0);
+  await expect.poll(async () => cards.evaluateAll((elements) =>
+    elements.every((element) => element.getAttribute('data-preview-shift') === '0')))
+    .toBe(true);
 }
 
 test('opens a live gap and moves the third Todo between fourth and fifth in month view', async ({ page }) => {
@@ -110,7 +114,7 @@ test('opens one stable home gap without a full-card jump', async ({ page }) => {
   );
 
   await expect(source).toHaveAttribute('data-drag-source', 'true');
-  await expect(page.locator('.today-panel .today-drop-slot[data-suppressed="true"]')).toHaveCount(1);
+  await expect(page.locator('.today-panel .today-drop-slot[data-suppressed="true"]')).toHaveCount(4);
   await expect(page.locator('.today-panel .today-drop-slot[data-gap-open="true"]')).toHaveCount(1);
 
   const positions: number[] = [];
