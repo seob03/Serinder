@@ -31,10 +31,18 @@ export function DayTodoList(props: DayTodoListProps) {
   const activeSlotRef = useRef<number | null>(null);
   const onDraggedItemChangeRef = useRef(props.onDraggedItemChange);
   const ordered = sortItemsForDate(props.items, props.date);
+  const draggedIndex = draggedKey
+    ? ordered.findIndex((item) => calendarItemKey(item) === draggedKey)
+    : -1;
 
   function setActiveInsertion(insertionIndex: number | null) {
-    activeSlotRef.current = insertionIndex;
-    setActiveSlot(insertionIndex);
+    const normalized = insertionIndex !== null
+      && draggedIndex >= 0
+      && (insertionIndex === draggedIndex || insertionIndex === draggedIndex + 1)
+      ? draggedIndex + 1
+      : insertionIndex;
+    activeSlotRef.current = normalized;
+    setActiveSlot(normalized);
   }
 
   useEffect(() => {
@@ -137,7 +145,9 @@ export function DayTodoList(props: DayTodoListProps) {
         const subject = item.courseName ?? (item.type === 'PERSONAL_TODO' ? DEFAULT_TODO_SUBJECT : null);
         return <Fragment key={itemKey}>
           <DropSlot insertionIndex={index} label={`${item.title} 일정 앞에 놓기`}
-            draggedKey={draggedKey} activeSlot={activeSlot} onActivate={setActiveInsertion} onDrop={dropSlot} />
+            draggedKey={draggedKey} activeSlot={activeSlot}
+            suppressed={draggedIndex === index}
+            onActivate={setActiveInsertion} onDrop={dropSlot} />
           <li className={`today-item${draggedKey === itemKey ? ' is-drag-source' : ''}`}
             data-drag-source={draggedKey === itemKey}
             data-item-index={index}
@@ -153,6 +163,7 @@ export function DayTodoList(props: DayTodoListProps) {
               setDraggedCardHeight(cardHeight);
               event.dataTransfer.effectAllowed = 'move';
               event.dataTransfer.setData(CALENDAR_DRAG_TYPE, itemKey);
+              setActiveInsertion(index + 1);
               setLocalDraggedKey(itemKey);
               props.onDraggedItemChange?.(itemKey);
             }}
@@ -192,7 +203,8 @@ export function DayTodoList(props: DayTodoListProps) {
       })}
       <DropSlot insertionIndex={ordered.length}
         label={`${ordered[ordered.length - 1].title} 일정 뒤에 놓기`}
-        draggedKey={draggedKey} activeSlot={activeSlot} onActivate={setActiveInsertion} onDrop={dropSlot} />
+        draggedKey={draggedKey} activeSlot={activeSlot} suppressed={false}
+        onActivate={setActiveInsertion} onDrop={dropSlot} />
     </ul>}
   </div>;
 }
@@ -202,14 +214,18 @@ interface DropSlotProps {
   label: string;
   draggedKey: string | null;
   activeSlot: number | null;
+  suppressed: boolean;
   onActivate(insertionIndex: number): void;
   onDrop(event: DragEvent, insertionIndex: number): void;
 }
 
-function DropSlot({ insertionIndex, label, draggedKey, activeSlot, onActivate, onDrop }: DropSlotProps) {
+function DropSlot({
+  insertionIndex, label, draggedKey, activeSlot, suppressed, onActivate, onDrop,
+}: DropSlotProps) {
   const active = activeSlot === insertionIndex;
   return <li className={`today-drop-slot${active ? ' is-drop-gap' : ''}`}
     data-visible={Boolean(draggedKey)} data-active={active} data-gap-open={active}
+    data-suppressed={suppressed}
     aria-label={label}
     onDragEnter={(event) => {
       event.preventDefault();

@@ -87,6 +87,43 @@ test('opens a live gap and moves the third Todo between fourth and fifth in week
   await moveThirdTodoBetweenFourthAndFifth(page, page.locator('.week-todo-column .today-item'));
 });
 
+test('opens one stable home gap without a full-card jump', async ({ page }) => {
+  await signUp(page);
+  for (let index = 1; index <= 4; index += 1) await createTodo(page, `원래 자리 ${index}`);
+
+  const cards = page.locator('.today-panel .today-item');
+  await expect(cards).toHaveCount(4);
+  const source = cards.nth(1);
+  const following = cards.nth(2);
+  const sourceBounds = await source.boundingBox();
+  expect(sourceBounds).not.toBeNull();
+
+  await page.mouse.move(
+    sourceBounds!.x + sourceBounds!.width / 2,
+    sourceBounds!.y + sourceBounds!.height / 2,
+  );
+  await page.mouse.down();
+  await page.mouse.move(
+    sourceBounds!.x + sourceBounds!.width / 2 + 12,
+    sourceBounds!.y + sourceBounds!.height / 2 + 12,
+    { steps: 3 },
+  );
+
+  await expect(source).toHaveAttribute('data-drag-source', 'true');
+  await expect(page.locator('.today-panel .today-drop-slot[data-suppressed="true"]')).toHaveCount(1);
+  await expect(page.locator('.today-panel .today-drop-slot[data-gap-open="true"]')).toHaveCount(1);
+
+  const positions: number[] = [];
+  for (const wait of [0, 30, 60, 120]) {
+    if (wait) await page.waitForTimeout(wait);
+    positions.push((await following.boundingBox())!.y);
+  }
+  expect(Math.max(...positions) - Math.min(...positions))
+    .toBeLessThan(sourceBounds!.height * 0.35);
+
+  await page.mouse.up();
+});
+
 test('adds a custom Todo color and keeps it in the user palette', async ({ page }) => {
   await signUp(page);
   await createTodo(page, '색상 검증');
