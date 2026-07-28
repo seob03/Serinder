@@ -159,6 +159,88 @@ it('collapses only the dragged card and opens a responsive insertion gap', () =>
   expect(slot).toHaveAttribute('data-gap-open', 'false');
 });
 
+it('removes the dragged card from layout and opens a same-height insertion gap', () => {
+  const dataTransfer = {
+    setData: vi.fn(), getData: vi.fn().mockReturnValue('PERSONAL_TODO:three'),
+    effectAllowed: '', dropEffect: '',
+  };
+  render(<DayTodoList date="2026-07-14" items={[
+    item('one', '1번'),
+    item('two', '2번'),
+    item('three', '3번'),
+    item('four', '4번'),
+    item('five', '5번'),
+  ]} onToggle={vi.fn()} onSelect={vi.fn()} />);
+
+  const source = screen.getByRole('listitem', { name: '3번 일정' });
+  vi.spyOn(source, 'getBoundingClientRect').mockReturnValue({
+    top: 0, bottom: 76, left: 0, right: 300, width: 300, height: 76,
+    x: 0, y: 0, toJSON: () => ({}),
+  });
+
+  fireEvent.dragStart(source, { dataTransfer });
+  fireEvent.dragEnter(screen.getByLabelText('5번 일정 앞에 놓기'), { dataTransfer });
+
+  expect(source).toHaveAttribute('data-drag-source', 'true');
+  expect(source).toHaveClass('is-drag-source');
+  expect(screen.getByRole('list')).toHaveStyle('--drag-card-height: 76px');
+  expect(screen.getByLabelText('5번 일정 앞에 놓기')).toHaveAttribute('data-gap-open', 'true');
+  expect(screen.getByText('여기에 놓기')).toBeInTheDocument();
+});
+
+it('uses the latest insertion gap after rapid drag movement', () => {
+  const onReorder = vi.fn();
+  const dataTransfer = {
+    setData: vi.fn(), getData: vi.fn().mockReturnValue('PERSONAL_TODO:three'),
+    effectAllowed: '', dropEffect: '',
+  };
+  render(<DayTodoList date="2026-07-14" items={[
+    item('one', '1번'),
+    item('two', '2번'),
+    item('three', '3번'),
+    item('four', '4번'),
+    item('five', '5번'),
+  ]} onToggle={vi.fn()} onSelect={vi.fn()} onReorder={onReorder} />);
+
+  const source = screen.getByRole('listitem', { name: '3번 일정' });
+  fireEvent.dragStart(source, { dataTransfer });
+  act(() => {
+    fireEvent.dragEnter(screen.getByLabelText('2번 일정 앞에 놓기'), { dataTransfer });
+    fireEvent.dragEnter(screen.getByLabelText('4번 일정 앞에 놓기'), { dataTransfer });
+    const finalSlot = screen.getByLabelText('5번 일정 앞에 놓기');
+    fireEvent.dragEnter(finalSlot, { dataTransfer });
+    fireEvent.drop(finalSlot, { dataTransfer });
+  });
+
+  expect(onReorder).toHaveBeenCalledTimes(1);
+  expect(onReorder).toHaveBeenCalledWith('PERSONAL_TODO:three', 4);
+});
+
+it('uses the latest insertion gap when a fast drop lands on the list surface', () => {
+  const onDropItem = vi.fn();
+  const onReorder = vi.fn();
+  const dataTransfer = {
+    setData: vi.fn(), getData: vi.fn().mockReturnValue('PERSONAL_TODO:three'),
+    effectAllowed: '', dropEffect: '',
+  };
+  render(<DayTodoList date="2026-07-14" items={[
+    item('one', '1번'),
+    item('two', '2번'),
+    item('three', '3번'),
+    item('four', '4번'),
+    item('five', '5번'),
+  ]} onToggle={vi.fn()} onSelect={vi.fn()} onDropItem={onDropItem} onReorder={onReorder} />);
+
+  const source = screen.getByRole('listitem', { name: '3번 일정' });
+  fireEvent.dragStart(source, { dataTransfer });
+  fireEvent.dragEnter(screen.getByLabelText('5번 일정 앞에 놓기'), { dataTransfer });
+  fireEvent.drop(screen.getByLabelText('2026-07-14 Todo 놓기'), { dataTransfer });
+
+  expect(onReorder).toHaveBeenCalledTimes(1);
+  expect(onReorder).toHaveBeenCalledWith('PERSONAL_TODO:three', 4);
+  expect(onDropItem).not.toHaveBeenCalled();
+});
+
 it('clears the local drag source when a drop target stops event propagation', () => {
   const dataTransfer = {
     setData: vi.fn(), getData: vi.fn().mockReturnValue('PERSONAL_TODO:first'),

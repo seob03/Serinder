@@ -34,14 +34,17 @@ it('reserves sidebar footer space and separates today cards', () => {
 
 it('opens Todo insertion gaps to roughly one full card height', () => {
   document.body.innerHTML = `
-    <ul class="today-list">
+    <ul class="today-list" style="--drag-card-height: 76px">
+      <li class="today-item"></li>
       <li class="today-drop-slot" data-visible="true" data-gap-open="true"></li>
+      <li class="today-item"></li>
     </ul>
     <ul class="sidebar-todo-list">
       <li class="library-drop-slot" data-visible="true" data-gap-open="true"></li>
     </ul>`;
 
-  expect(getComputedStyle(document.querySelector('.today-drop-slot')!).minHeight).toBe('4.25rem');
+  expect(getComputedStyle(document.querySelector('.today-drop-slot')!).minHeight)
+    .toContain('--drag-card-height');
   expect(getComputedStyle(document.querySelector('.library-drop-slot')!).minHeight).toBe('4.25rem');
 });
 
@@ -125,9 +128,13 @@ it('indents temporary todos nested inside a folder', () => {
   expect(parseFloat(nested.paddingLeft)).toBeGreaterThan(0);
 });
 
-it('keeps native drag sources rendered for the whole drag gesture', () => {
+it('keeps native drag sources rendered while visually closing their list position', () => {
   document.body.innerHTML = `
-    <ul class="today-list"><li class="today-item is-drag-source" data-drag-source="true"></li></ul>
+    <ul class="today-list" data-dragging="true" style="--drag-card-height: 76px">
+      <li class="today-item is-drag-source" data-drag-source="true"></li>
+      <li class="today-drop-slot"></li>
+      <li class="today-item" data-testid="following-card"></li>
+    </ul>
     <ul class="sidebar-todo-list"><li class="is-drag-source" data-drag-source="true"></li></ul>
     <section class="todo-folder is-drag-source" data-drag-source="true"></section>`;
 
@@ -137,6 +144,10 @@ it('keeps native drag sources rendered for the whole drag gesture', () => {
     expect(style.pointerEvents).not.toBe('none');
     expect(Number(style.opacity || '1')).toBeGreaterThan(0);
   }
+  expect(getComputedStyle(document.querySelector('[data-testid="following-card"]')!).transform)
+    .toContain('--drag-card-height');
+  expect(getComputedStyle(document.querySelector('.today-list')!).marginBottom)
+    .toContain('--drag-card-height');
 });
 
 it('keeps the important badge inside the card and outlines editable colors', () => {
