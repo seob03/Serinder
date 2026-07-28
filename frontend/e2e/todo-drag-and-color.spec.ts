@@ -17,58 +17,74 @@ async function createTodo(page: import('@playwright/test').Page, title: string) 
   await expect(page.getByRole('listitem', { name: `${title} 일정`, exact: true })).toBeVisible();
 }
 
-async function moveLastTodoBetweenFirstTwo(
+async function moveThirdTodoBetweenFourthAndFifth(
   page: import('@playwright/test').Page,
   cards: import('@playwright/test').Locator,
 ) {
   await expect(cards).toHaveCount(5);
   const before = await cards.evaluateAll((elements) =>
     elements.map((element) => element.getAttribute('aria-label')));
-  const sourceLabel = before[4]!;
+  const sourceLabel = before[2]!;
   const source = page.getByRole('listitem', { name: sourceLabel, exact: true });
-  const secondTitle = before[1]!.replace(/ 일정$/, '');
-  const slot = page.getByLabel(`${secondTitle} 일정 앞에 놓기`, { exact: true });
+  const fifthTitle = before[4]!.replace(/ 일정$/, '');
+  const slot = page.getByLabel(`${fifthTitle} 일정 앞에 놓기`, { exact: true });
 
-  const [response] = await Promise.all([
-    page.waitForResponse((candidate) =>
-      candidate.url().includes('/api/calendar-items/reorder')
-      && candidate.request().method() === 'POST'),
-    source.dragTo(slot),
-  ]);
+  await source.scrollIntoViewIfNeeded();
+  const sourceBounds = await source.boundingBox();
+  expect(sourceBounds).not.toBeNull();
+  await page.mouse.move(
+    sourceBounds!.x + sourceBounds!.width / 2,
+    sourceBounds!.y + sourceBounds!.height / 2,
+  );
+  await page.mouse.down();
+  await page.mouse.move(
+    sourceBounds!.x + sourceBounds!.width / 2 + 12,
+    sourceBounds!.y + sourceBounds!.height / 2 + 12,
+    { steps: 4 },
+  );
+  await expect(source).toHaveAttribute('data-drag-source', 'true');
+  const slotBounds = await slot.boundingBox();
+  expect(slotBounds).not.toBeNull();
+  await page.mouse.move(
+    slotBounds!.x + slotBounds!.width / 2,
+    slotBounds!.y + slotBounds!.height / 2,
+    { steps: 4 },
+  );
+  await expect(slot).toHaveAttribute('data-gap-open', 'true');
+  const openSlotBounds = await slot.boundingBox();
+  expect(openSlotBounds).not.toBeNull();
+  await page.mouse.move(
+    openSlotBounds!.x + openSlotBounds!.width / 2,
+    openSlotBounds!.y + openSlotBounds!.height / 2,
+  );
+
+  const responsePromise = page.waitForResponse((candidate) =>
+    candidate.url().includes('/api/calendar-items/reorder')
+    && candidate.request().method() === 'POST');
+  await page.mouse.up();
+  const response = await responsePromise;
   expect(response.status()).toBe(204);
   await expect(cards).toHaveCount(5);
   await expect.poll(async () => cards.evaluateAll((elements) =>
     elements.map((element) => element.getAttribute('aria-label'))))
-    .toEqual([before[0], sourceLabel, before[1], before[2], before[3]]);
+    .toEqual([before[0], before[1], before[3], sourceLabel, before[4]]);
 }
 
-test('drops the fifth Todo on the guidance text in month and week views', async ({ page }) => {
+test('opens a live gap and moves the third Todo between fourth and fifth in month view', async ({ page }) => {
   await signUp(page);
   for (let index = 1; index <= 5; index += 1) await createTodo(page, `다섯 항목 ${index}`);
   await page.waitForTimeout(500);
 
-  await moveLastTodoBetweenFirstTwo(page, page.locator('.today-panel .today-item'));
-  await page.getByRole('button', { name: '주간 확대' }).click();
-  await moveLastTodoBetweenFirstTwo(page, page.locator('.week-todo-column .today-item'));
+  await moveThirdTodoBetweenFourthAndFifth(page, page.locator('.today-panel .today-item'));
 });
 
-test('reorders Todo cards with a native browser drag gesture', async ({ page }) => {
+test('opens a live gap and moves the third Todo between fourth and fifth in week view', async ({ page }) => {
   await signUp(page);
-  await createTodo(page, '드래그 첫 번째');
-  await createTodo(page, '드래그 두 번째');
+  for (let index = 1; index <= 5; index += 1) await createTodo(page, `주간 항목 ${index}`);
+  await page.waitForTimeout(500);
 
-  const first = page.getByRole('listitem', { name: '드래그 첫 번째 일정', exact: true });
-  const second = page.getByRole('listitem', { name: '드래그 두 번째 일정', exact: true });
-  const secondBounds = await second.boundingBox();
-  expect(secondBounds).not.toBeNull();
-  await first.dragTo(second, {
-    targetPosition: { x: secondBounds!.width / 2, y: secondBounds!.height - 4 },
-  });
-
-  await expect.poll(async () => page.locator('.today-item').allTextContents())
-    .toEqual(expect.arrayContaining(['드래그 두 번째미분류•기타오늘 마감⠿', '드래그 첫 번째미분류•기타오늘 마감⠿']));
-  await expect(page.locator('.today-item').nth(0)).toContainText('드래그 두 번째');
-  await expect(page.locator('.today-item').nth(1)).toContainText('드래그 첫 번째');
+  await page.getByRole('button', { name: '주간 확대' }).click();
+  await moveThirdTodoBetweenFourthAndFifth(page, page.locator('.week-todo-column .today-item'));
 });
 
 test('adds a custom Todo color and keeps it in the user palette', async ({ page }) => {

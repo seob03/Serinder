@@ -26,6 +26,7 @@ export interface DayTodoListProps {
 export function DayTodoList(props: DayTodoListProps) {
   const [localDraggedKey, setLocalDraggedKey] = useState<string | null>(null);
   const draggedKey = props.draggedItemKey === undefined ? localDraggedKey : props.draggedItemKey;
+  const [draggedCardHeight, setDraggedCardHeight] = useState<number | null>(null);
   const [activeSlot, setActiveSlot] = useState<number | null>(null);
   const activeSlotRef = useRef<number | null>(null);
   const onDraggedItemChangeRef = useRef(props.onDraggedItemChange);
@@ -47,6 +48,7 @@ export function DayTodoList(props: DayTodoListProps) {
   useEffect(() => {
     const clearDragState = () => {
       setLocalDraggedKey(null);
+      setDraggedCardHeight(null);
       onDraggedItemChangeRef.current?.(null);
       setActiveSlot(null);
       queueMicrotask(() => {
@@ -63,6 +65,7 @@ export function DayTodoList(props: DayTodoListProps) {
 
   function finishDrag() {
     setLocalDraggedKey(null);
+    setDraggedCardHeight(null);
     props.onDraggedItemChange?.(null);
     setActiveInsertion(null);
   }
@@ -96,10 +99,21 @@ export function DayTodoList(props: DayTodoListProps) {
     onDrop={(event) => {
       event.preventDefault();
       const source = event.dataTransfer.getData(CALENDAR_DRAG_TYPE) || draggedKey;
-      if (source) props.onDropItem?.(source);
+      const sourceIsInThisList = source && ordered.some(
+        (candidate) => calendarItemKey(candidate) === source,
+      );
+      if (sourceIsInThisList && activeSlotRef.current !== null) {
+        props.onReorder?.(source, activeSlotRef.current);
+      } else if (source) {
+        props.onDropItem?.(source);
+      }
       finishDrag();
     }}>
-    {ordered.length === 0 ? <p className="empty-day">일정이 없습니다.</p> : <ul className="today-list">
+    {ordered.length === 0 ? <p className="empty-day">일정이 없습니다.</p> : <ul className="today-list"
+      data-dragging={Boolean(draggedKey)}
+      style={draggedCardHeight === null ? undefined : {
+        '--drag-card-height': `${draggedCardHeight}px`,
+      } as React.CSSProperties}>
       {ordered.map((item, index) => {
         const itemKey = calendarItemKey(item);
         const deadline = deadlineLabel(item.endsAt, seoulDateKey(new Date().toISOString()), item.allDay);
@@ -108,7 +122,8 @@ export function DayTodoList(props: DayTodoListProps) {
           <DropSlot insertionIndex={index} label={`${item.title} 일정 앞에 놓기`}
             draggedKey={draggedKey} activeSlot={activeSlot} onActivate={setActiveInsertion} onDrop={dropSlot} />
           <li className={`today-item${draggedKey === itemKey ? ' is-drag-source' : ''}`}
-            data-drag-source={draggedKey === itemKey} draggable aria-label={`${item.title} 일정`}
+            data-drag-source={draggedKey === itemKey}
+            draggable aria-label={`${item.title} 일정`}
             style={{ '--item-color': item.color } as React.CSSProperties}
             onContextMenu={(event) => {
               event.preventDefault();
@@ -116,6 +131,8 @@ export function DayTodoList(props: DayTodoListProps) {
             }}
             onDragStart={(event) => {
               useCardAsDragPreview(event, 'today-list');
+              const cardHeight = event.currentTarget.getBoundingClientRect().height;
+              setDraggedCardHeight(cardHeight);
               event.dataTransfer.effectAllowed = 'move';
               event.dataTransfer.setData(CALENDAR_DRAG_TYPE, itemKey);
               setLocalDraggedKey(itemKey);
