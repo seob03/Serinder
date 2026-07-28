@@ -1,4 +1,4 @@
-import { createEvent, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, createEvent, fireEvent, render, screen, within } from '@testing-library/react';
 import { expect, it, vi } from 'vitest';
 import type { CalendarItem } from '../api/calendar';
 import { DayTodoList } from './DayTodoList';
@@ -66,6 +66,31 @@ it('uses either half of a target card as a precise drop target', () => {
   Object.defineProperty(lowerHalf, 'clientY', { value: 160 });
   fireEvent(target, lowerHalf);
   fireEvent.drop(target, { dataTransfer });
+  expect(onReorder).toHaveBeenCalledWith('PERSONAL_TODO:first', 2);
+});
+
+it('uses the latest card half when drag-over and drop happen in one render frame', () => {
+  const onReorder = vi.fn();
+  const dataTransfer = {
+    setData: vi.fn(), getData: vi.fn().mockReturnValue('PERSONAL_TODO:first'),
+    effectAllowed: '', dropEffect: '',
+  };
+  render(<DayTodoList date="2026-07-14" items={[item('first', '첫 번째'), item('second', '두 번째')]}
+    onToggle={vi.fn()} onSelect={vi.fn()} onReorder={onReorder} />);
+  const source = screen.getByRole('listitem', { name: '첫 번째 일정' });
+  const target = screen.getByRole('listitem', { name: '두 번째 일정' });
+  vi.spyOn(target, 'getBoundingClientRect').mockReturnValue({
+    top: 100, bottom: 180, left: 0, right: 300, width: 300, height: 80, x: 0, y: 100, toJSON: () => ({}),
+  });
+
+  fireEvent.dragStart(source, { dataTransfer });
+  act(() => {
+    const lowerHalf = createEvent.dragOver(target, { dataTransfer });
+    Object.defineProperty(lowerHalf, 'clientY', { value: 160 });
+    fireEvent(target, lowerHalf);
+    fireEvent.drop(target, { dataTransfer });
+  });
+
   expect(onReorder).toHaveBeenCalledWith('PERSONAL_TODO:first', 2);
 });
 

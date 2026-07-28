@@ -32,6 +32,19 @@ it('reserves sidebar footer space and separates today cards', () => {
   expect(getComputedStyle(document.querySelector('.today-drop-slot')!).minHeight).not.toBe('0px');
 });
 
+it('opens Todo insertion gaps to roughly one full card height', () => {
+  document.body.innerHTML = `
+    <ul class="today-list">
+      <li class="today-drop-slot" data-visible="true" data-gap-open="true"></li>
+    </ul>
+    <ul class="sidebar-todo-list">
+      <li class="library-drop-slot" data-visible="true" data-gap-open="true"></li>
+    </ul>`;
+
+  expect(getComputedStyle(document.querySelector('.today-drop-slot')!).minHeight).toBe('4.25rem');
+  expect(getComputedStyle(document.querySelector('.library-drop-slot')!).minHeight).toBe('4.25rem');
+});
+
 it('keeps the temporary Todo title and actions on separate compact rows', () => {
   document.body.innerHTML = `
     <section class="todo-library">

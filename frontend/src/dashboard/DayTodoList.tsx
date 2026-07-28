@@ -27,15 +27,21 @@ export function DayTodoList(props: DayTodoListProps) {
   const [localDraggedKey, setLocalDraggedKey] = useState<string | null>(null);
   const draggedKey = props.draggedItemKey === undefined ? localDraggedKey : props.draggedItemKey;
   const [activeSlot, setActiveSlot] = useState<number | null>(null);
+  const activeSlotRef = useRef<number | null>(null);
   const onDraggedItemChangeRef = useRef(props.onDraggedItemChange);
   const ordered = sortItemsForDate(props.items, props.date);
+
+  function setActiveInsertion(insertionIndex: number | null) {
+    activeSlotRef.current = insertionIndex;
+    setActiveSlot(insertionIndex);
+  }
 
   useEffect(() => {
     onDraggedItemChangeRef.current = props.onDraggedItemChange;
   }, [props.onDraggedItemChange]);
 
   useEffect(() => {
-    if (props.draggedItemKey === null) setActiveSlot(null);
+    if (props.draggedItemKey === null) setActiveInsertion(null);
   }, [props.draggedItemKey]);
 
   useEffect(() => {
@@ -43,6 +49,9 @@ export function DayTodoList(props: DayTodoListProps) {
       setLocalDraggedKey(null);
       onDraggedItemChangeRef.current?.(null);
       setActiveSlot(null);
+      queueMicrotask(() => {
+        activeSlotRef.current = null;
+      });
     };
     document.addEventListener('dragend', clearDragState, true);
     document.addEventListener('drop', clearDragState, true);
@@ -55,7 +64,7 @@ export function DayTodoList(props: DayTodoListProps) {
   function finishDrag() {
     setLocalDraggedKey(null);
     props.onDraggedItemChange?.(null);
-    setActiveSlot(null);
+    setActiveInsertion(null);
   }
 
   function dropSlot(event: DragEvent, insertionIndex: number) {
@@ -78,7 +87,7 @@ export function DayTodoList(props: DayTodoListProps) {
     event.stopPropagation();
     event.dataTransfer.dropEffect = 'move';
     const placement = cardDropPlacement(event);
-    setActiveSlot(targetIndex + (placement === 'after' ? 1 : 0));
+    setActiveInsertion(targetIndex + (placement === 'after' ? 1 : 0));
   }
 
   return <div className={`today-drop-surface${props.className ? ` ${props.className}` : ''}`}
@@ -97,7 +106,7 @@ export function DayTodoList(props: DayTodoListProps) {
         const subject = item.courseName ?? (item.type === 'PERSONAL_TODO' ? DEFAULT_TODO_SUBJECT : null);
         return <Fragment key={itemKey}>
           <DropSlot insertionIndex={index} label={`${item.title} 일정 앞에 놓기`}
-            draggedKey={draggedKey} activeSlot={activeSlot} onActivate={setActiveSlot} onDrop={dropSlot} />
+            draggedKey={draggedKey} activeSlot={activeSlot} onActivate={setActiveInsertion} onDrop={dropSlot} />
           <li className={`today-item${draggedKey === itemKey ? ' is-drag-source' : ''}`}
             data-drag-source={draggedKey === itemKey} draggable aria-label={`${item.title} 일정`}
             style={{ '--item-color': item.color } as React.CSSProperties}
@@ -118,7 +127,7 @@ export function DayTodoList(props: DayTodoListProps) {
               const source = event.dataTransfer.getData(CALENDAR_DRAG_TYPE) || draggedKey;
               if (!source) return;
               if (draggedKey) {
-                dropSlot(event, activeSlot ?? index);
+                dropSlot(event, activeSlotRef.current ?? index);
               } else {
                 event.preventDefault();
                 event.stopPropagation();
@@ -143,7 +152,7 @@ export function DayTodoList(props: DayTodoListProps) {
       })}
       <DropSlot insertionIndex={ordered.length}
         label={`${ordered[ordered.length - 1].title} 일정 뒤에 놓기`}
-        draggedKey={draggedKey} activeSlot={activeSlot} onActivate={setActiveSlot} onDrop={dropSlot} />
+        draggedKey={draggedKey} activeSlot={activeSlot} onActivate={setActiveInsertion} onDrop={dropSlot} />
     </ul>}
   </div>;
 }
