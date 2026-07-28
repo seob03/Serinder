@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { createEvent, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { expect, it, vi } from 'vitest';
 import type { CalendarItem, TodoFolder } from '../api/calendar';
 import { TodoLibrary } from './TodoLibrary';
@@ -249,6 +249,36 @@ it('uses the folder header midpoint when choosing before or after', () => {
   expect(target).toHaveAttribute('data-gap-placement', 'after');
   fireEvent.drop(target, { dataTransfer });
   expect(onReorderFolders).toHaveBeenCalledWith(['physics', 'economics']);
+});
+
+it('does not reverse a folder reorder when the animated target midpoint moves under the pointer', () => {
+  render(<TodoLibrary folders={folders} items={[]} onCreateTodo={vi.fn()}
+    onCreateFolder={vi.fn()} onUpdateFolder={vi.fn()} onDeleteFolder={vi.fn()}
+    onSelectItem={vi.fn()} onMove={vi.fn()} onReorderFolders={vi.fn()} />);
+  const dataTransfer = {
+    setData: vi.fn(), getData: vi.fn(), effectAllowed: '', dropEffect: '',
+  };
+  const source = screen.getByRole('button', { name: '경제학 폴더 펼치기' }).parentElement!;
+  const targetBounds = {
+    top: 0, bottom: 40, left: 0, right: 200, width: 200, height: 40, x: 0, y: 0, toJSON: () => ({}),
+  };
+  const target = screen.getByLabelText('물리학 폴더에 놓기');
+  vi.spyOn(target.querySelector<HTMLElement>('.todo-folder-header')!, 'getBoundingClientRect').mockReturnValue(targetBounds);
+
+  fireEvent.dragStart(source, { dataTransfer });
+  const firstDragOver = createEvent.dragOver(target, { dataTransfer });
+  Object.defineProperty(firstDragOver, 'clientY', { value: 10 });
+  fireEvent(target, firstDragOver);
+  expect(screen.getAllByLabelText(/폴더에 놓기$/).map((entry) => entry.getAttribute('aria-label')))
+    .toEqual(['경제학 폴더에 놓기', '물리학 폴더에 놓기']);
+
+  const movedTarget = screen.getByLabelText('물리학 폴더에 놓기');
+  vi.spyOn(movedTarget.querySelector<HTMLElement>('.todo-folder-header')!, 'getBoundingClientRect').mockReturnValue(targetBounds);
+  const secondDragOver = createEvent.dragOver(movedTarget, { dataTransfer });
+  Object.defineProperty(secondDragOver, 'clientY', { value: 30 });
+  fireEvent(movedTarget, secondDragOver);
+  expect(screen.getAllByLabelText(/폴더에 놓기$/).map((entry) => entry.getAttribute('aria-label')))
+    .toEqual(['경제학 폴더에 놓기', '물리학 폴더에 놓기']);
 });
 
 it('exposes the library as an eligible destination for a calendar card dragged from outside', () => {
