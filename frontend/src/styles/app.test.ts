@@ -125,3 +125,14 @@ it('keeps native drag sources rendered for the whole drag gesture', () => {
     expect(Number(style.opacity || '1')).toBeGreaterThan(0);
   }
 });
+
+it('keeps the important badge inside the card and outlines editable colors', () => {
+  document.body.innerHTML = `
+    <li class="today-item"><span class="important-badge"></span></li>
+    <span class="todo-palette-entry"><span class="palette-edit-swatch"></span></span>`;
+
+  const badge = getComputedStyle(document.querySelector('.important-badge')!);
+  expect(parseFloat(badge.top)).toBeGreaterThanOrEqual(0);
+  expect(parseFloat(badge.right)).toBeGreaterThanOrEqual(0);
+  expect(getComputedStyle(document.querySelector('.palette-edit-swatch')!).borderStyle).toBe('dashed');
+});

@@ -91,6 +91,48 @@ it('marks week columns eligible during drag and clears every indicator after dro
   expect(screen.queryByText('여기에 놓기')).not.toBeInTheDocument();
 });
 
+it('clears month and week destination styling even when the drop target stops propagation', () => {
+  const dataTransfer = {
+    setData: vi.fn(), getData: vi.fn().mockReturnValue('PERSONAL_TODO:external'),
+    types: ['application/x-serinder-item'], effectAllowed: '', dropEffect: '',
+  };
+  const blocker = <div aria-label="보관함 드롭 구역"
+    onDragOver={(event) => event.preventDefault()}
+    onDrop={(event) => {
+      event.preventDefault();
+      event.stopPropagation();
+    }} />;
+  const monthProps = {
+    month: new Date(2026, 6, 1), items: [], selectedDate: '2026-07-14',
+    onPrevious: vi.fn(), onNext: vi.fn(), onToday: vi.fn(), onExpandWeek: vi.fn(),
+    onSelectDate: vi.fn(), onSelectItem: vi.fn(),
+  };
+  const { unmount } = render(<><button draggable>외부 Todo</button>
+    <CalendarBoard {...monthProps} />{blocker}</>);
+
+  fireEvent.dragStart(screen.getByRole('button', { name: '외부 Todo' }), { dataTransfer });
+  const monthDay = screen.getByLabelText('2026-07-14 Todo 놓기');
+  fireEvent.dragEnter(monthDay, { dataTransfer });
+  expect(monthDay).toHaveAttribute('data-drop-hovered', 'true');
+  fireEvent.drop(screen.getByLabelText('보관함 드롭 구역'), { dataTransfer });
+  expect(monthDay).toHaveAttribute('data-drop-eligible', 'false');
+  expect(monthDay).toHaveAttribute('data-drop-hovered', 'false');
+  unmount();
+
+  render(<><button draggable>외부 Todo</button>
+    <WeekBoard weekStart="2026-07-12" items={[]} selectedDate="2026-07-14"
+      onPrevious={vi.fn()} onNext={vi.fn()} onThisWeek={vi.fn()} onShowMonth={vi.fn()}
+      onSelectDate={vi.fn()} onSelectItem={vi.fn()} onToggle={vi.fn()} onCreate={vi.fn()} />
+    {blocker}</>);
+  fireEvent.dragStart(screen.getByRole('button', { name: '외부 Todo' }), { dataTransfer });
+  const weekDay = screen.getByRole('region', { name: '2026년 7월 14일 할 일' });
+  fireEvent.dragEnter(weekDay, { dataTransfer });
+  expect(weekDay).toHaveAttribute('data-drop-hovered', 'true');
+  fireEvent.drop(screen.getByLabelText('보관함 드롭 구역'), { dataTransfer });
+  expect(weekDay).toHaveAttribute('data-drop-eligible', 'false');
+  expect(weekDay).toHaveAttribute('data-drop-hovered', 'false');
+});
+
 it('marks week columns eligible before hover when a Todo starts dragging outside the board', () => {
   const dataTransfer = {
     setData: vi.fn(), getData: vi.fn().mockReturnValue('PERSONAL_TODO:external'),

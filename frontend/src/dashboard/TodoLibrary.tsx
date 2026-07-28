@@ -9,6 +9,7 @@ import { deadlineLabel } from './deadline';
 import { seoulDateKey } from './CalendarBoard';
 import { DEFAULT_TODO_SUBJECT } from '../todos/TodoEditor';
 import { ImportantBadge } from './DayTodoList';
+import { useFlipReorder } from './useFlipReorder';
 
 interface TodoLibraryProps {
   folders: TodoFolder[];
@@ -46,6 +47,8 @@ export function TodoLibrary({
     hasImportedItems: boolean;
   } | null>(null);
   const rootItems = sorted(items.filter((item) => item.folderId === null));
+  const folderOrderKey = previewFolders.map((folder) => folder.id).join('|');
+  const folderListRef = useFlipReorder<HTMLDivElement>(folderOrderKey);
 
   useEffect(() => {
     if (!draggedFolderId) setPreviewFolders(folders);
@@ -84,12 +87,12 @@ export function TodoLibrary({
       setActiveFolderGap(null);
     };
     document.addEventListener('dragstart', beginItemDrag);
-    document.addEventListener('dragend', clearDrag);
-    document.addEventListener('drop', clearDrag);
+    document.addEventListener('dragend', clearDrag, true);
+    document.addEventListener('drop', clearDrag, true);
     return () => {
       document.removeEventListener('dragstart', beginItemDrag);
-      document.removeEventListener('dragend', clearDrag);
-      document.removeEventListener('drop', clearDrag);
+      document.removeEventListener('dragend', clearDrag, true);
+      document.removeEventListener('drop', clearDrag, true);
     };
   }, []);
 
@@ -160,13 +163,14 @@ export function TodoLibrary({
       <button type="submit">만들기</button>
     </form>}
 
-    <div className="todo-library-folders">
+    <div ref={folderListRef} className="todo-library-folders">
       {previewFolders.map((folder) => {
         const folderItems = sorted(items.filter((item) => item.folderId === folder.id));
         const remaining = folderItems.filter((item) => !item.completed).length;
         const folderGap = activeFolderGap?.endsWith(`:${folder.id}`) ?? false;
         const folderIsSource = draggedFolderId === folder.id;
         return <section className={`todo-folder${folderGap ? ' is-drop-gap' : ''}${folderIsSource ? ' is-drag-source' : ''}`} key={folder.id}
+          data-flip-key={folder.id}
           aria-label={`${folder.name} 폴더에 놓기`}
           data-drop-active={activeDrop === folder.id}
           data-drop-eligible={Boolean(draggedItemKey || draggedFolderId)}
@@ -251,8 +255,12 @@ export function TodoLibrary({
         onContextMenu={onContextMenu} onMove={onMove}
         draggedItemKey={draggedItemKey} onDraggedItemChange={setDraggedItemKey}
         activeGap={activeItemGap} onActiveGapChange={setActiveItemGap} />
+      {items.length === 0
+        && <p className="todo-library-empty">
+          <span>나중에 정할 Todo를</span>
+          <span>여기에 보관해 보세요.</span>
+        </p>}
     </div>
-    {items.length === 0 && <p className="todo-library-empty">나중에 정할 Todo를 여기에 보관해 보세요.</p>}
     {folderDeleteRequest && createPortal(<FolderDeleteDialog
       folder={folderDeleteRequest.folder}
       hasImportedItems={folderDeleteRequest.hasImportedItems}
@@ -360,8 +368,8 @@ function TodoCards({
                 {deadline && <small className="deadline-status">{deadline}</small>}
               </span>}
             </span>
-            {item.important && <ImportantBadge />}
           </button>
+          {item.important && <ImportantBadge />}
         </li>
         {index === items.length - 1 && <LibraryDropGap folderId={folderId} index={items.length}
           label={`${item.title} Todo 뒤에 놓기`} draggedItemKey={draggedItemKey}
