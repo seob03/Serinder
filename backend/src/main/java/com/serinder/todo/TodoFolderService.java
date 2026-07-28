@@ -60,7 +60,16 @@ public class TodoFolderService {
     @Transactional
     public void delete(UUID userId, UUID folderId) {
         require(userId, folderId);
-        var placementByTodo = placements.findByUserId(userId).stream()
+        var userPlacements = placements.findByUserId(userId);
+        boolean containsImportedEvent = userPlacements.stream()
+                .anyMatch(placement -> folderId.equals(placement.getFolderId())
+                        && placement.getItemType() == CalendarItemOrderOverride.ItemType.IMPORTED_EVENT);
+        if (containsImportedEvent) {
+            throw new ResponseStatusException(
+                    HttpStatus.CONFLICT,
+                    "Imported campus events must be removed from the folder before deleting it");
+        }
+        var placementByTodo = userPlacements.stream()
                 .filter(placement -> placement.getItemType()
                         == CalendarItemOrderOverride.ItemType.PERSONAL_TODO)
                 .collect(Collectors.toMap(placement -> placement.getItemId(), Function.identity()));

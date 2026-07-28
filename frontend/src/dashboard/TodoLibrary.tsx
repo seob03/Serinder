@@ -40,11 +40,16 @@ export function TodoLibrary({
   const [activeItemGap, setActiveItemGap] = useState<string | null>(null);
   const [draggedFolderId, setDraggedFolderId] = useState<string | null>(null);
   const [activeFolderGap, setActiveFolderGap] = useState<string | null>(null);
+  const [previewFolders, setPreviewFolders] = useState(folders);
   const [folderDeleteRequest, setFolderDeleteRequest] = useState<{
     folder: TodoFolder;
-    todoCount: number;
+    hasImportedItems: boolean;
   } | null>(null);
   const rootItems = sorted(items.filter((item) => item.folderId === null));
+
+  useEffect(() => {
+    if (!draggedFolderId) setPreviewFolders(folders);
+  }, [folders, draggedFolderId]);
 
   function closeForms() {
     setCreatingFolder(false);
@@ -114,20 +119,24 @@ export function TodoLibrary({
     if (itemKey) void onMove(itemKey, folderId, displayOrder);
   }
 
-  function dropFolder(event: DragEvent, targetId: string) {
+  function previewFolderAt(targetId: string, placement: 'before' | 'after') {
+    if (!draggedFolderId || draggedFolderId === targetId) return;
+    setPreviewFolders((current) => {
+      const source = current.find((folder) => folder.id === draggedFolderId);
+      if (!source) return current;
+      const next = current.filter((folder) => folder.id !== draggedFolderId);
+      const targetIndex = next.findIndex((folder) => folder.id === targetId);
+      next.splice(Math.max(0, targetIndex + (placement === 'after' ? 1 : 0)), 0, source);
+      return next;
+    });
+  }
+
+  function dropFolder(event: DragEvent) {
     const draggedId = event.dataTransfer.getData(FOLDER_DRAG_TYPE);
     if (!folders.some((folder) => folder.id === draggedId)) return;
     event.preventDefault();
     event.stopPropagation();
-    const ordered = folders.map((folder) => folder.id).filter((id) => id !== draggedId);
-    const indicatedPlacement = activeFolderGap?.endsWith(`:${targetId}`)
-      ? activeFolderGap.split(':')[0] : null;
-    const bounds = event.currentTarget.querySelector<HTMLElement>('.todo-folder-header')
-      ?.getBoundingClientRect() ?? event.currentTarget.getBoundingClientRect();
-    const afterTarget = indicatedPlacement
-      ? indicatedPlacement === 'after'
-      : bounds.height > 0 && event.clientY >= bounds.top + bounds.height / 2;
-    ordered.splice(Math.max(0, ordered.indexOf(targetId) + (afterTarget ? 1 : 0)), 0, draggedId);
+    const ordered = previewFolders.map((folder) => folder.id);
     setActiveDrop(null);
     setActiveFolderGap(null);
     setDraggedFolderId(null);
@@ -151,22 +160,8 @@ export function TodoLibrary({
       <button type="submit">만들기</button>
     </form>}
 
-    <div className="todo-library-root" aria-label="최상위 보관함에 놓기"
-      data-drop-active={activeDrop === 'root'} data-drop-eligible={Boolean(draggedItemKey)}
-      onDragEnter={(event) => { event.preventDefault(); setActiveDrop('root'); }}
-      onDragOver={(event) => { event.preventDefault(); event.dataTransfer.dropEffect = 'move'; }}
-      onDragLeave={(event) => {
-        if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setActiveDrop(null);
-      }}
-      onDrop={(event) => dropInto(event, null, rootItems.length)}>
-      <TodoCards items={rootItems} folderId={null} onSelect={onSelectItem}
-        onContextMenu={onContextMenu} onMove={onMove}
-        draggedItemKey={draggedItemKey} onDraggedItemChange={setDraggedItemKey}
-        activeGap={activeItemGap} onActiveGapChange={setActiveItemGap} />
-    </div>
-
     <div className="todo-library-folders">
-      {folders.map((folder) => {
+      {previewFolders.map((folder) => {
         const folderItems = sorted(items.filter((item) => item.folderId === folder.id));
         const remaining = folderItems.filter((item) => !item.completed).length;
         const folderGap = activeFolderGap?.endsWith(`:${folder.id}`) ?? false;
@@ -187,6 +182,7 @@ export function TodoLibrary({
                 ?.getBoundingClientRect() ?? event.currentTarget.getBoundingClientRect();
               const placement = event.clientY >= bounds.top + bounds.height / 2 ? 'after' : 'before';
               setActiveFolderGap(`${placement}:${folder.id}`);
+              previewFolderAt(folder.id, placement);
             }
           }}
           onDragLeave={(event) => {
@@ -194,7 +190,7 @@ export function TodoLibrary({
           }}
           onDrop={(event) => {
             if (folders.some((candidate) => candidate.id === event.dataTransfer.getData(FOLDER_DRAG_TYPE))) {
-              dropFolder(event, folder.id);
+              dropFolder(event);
             }
             else dropInto(event, folder.id, folderItems.length);
           }}>
@@ -209,6 +205,7 @@ export function TodoLibrary({
               setActiveDrop(null);
               setDraggedFolderId(null);
               setActiveFolderGap(null);
+              setPreviewFolders(folders);
             }}>
             <button type="button" aria-label={`${folder.name} 폴더 ${folder.collapsed ? '펼치기' : '접기'}`}
               aria-expanded={!folder.collapsed}
@@ -224,7 +221,7 @@ export function TodoLibrary({
             <button type="button" aria-label={`${folder.name} 폴더 삭제`}
               title="폴더 삭제" onClick={() => setFolderDeleteRequest({
                 folder,
-                todoCount: folderItems.filter((item) => item.type === 'PERSONAL_TODO').length,
+                hasImportedItems: folderItems.some((item) => item.type === 'IMPORTED_EVENT'),
               })}><TrashIcon /></button>
           </div>
           {renamingId === folder.id && <form className="library-create-form"
@@ -242,9 +239,23 @@ export function TodoLibrary({
         </section>;
       })}
     </div>
+    <div className="todo-library-root" aria-label="최상위 보관함에 놓기"
+      data-drop-active={activeDrop === 'root'} data-drop-eligible={Boolean(draggedItemKey)}
+      onDragEnter={(event) => { event.preventDefault(); setActiveDrop('root'); }}
+      onDragOver={(event) => { event.preventDefault(); event.dataTransfer.dropEffect = 'move'; }}
+      onDragLeave={(event) => {
+        if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setActiveDrop(null);
+      }}
+      onDrop={(event) => dropInto(event, null, rootItems.length)}>
+      <TodoCards items={rootItems} folderId={null} onSelect={onSelectItem}
+        onContextMenu={onContextMenu} onMove={onMove}
+        draggedItemKey={draggedItemKey} onDraggedItemChange={setDraggedItemKey}
+        activeGap={activeItemGap} onActiveGapChange={setActiveItemGap} />
+    </div>
+    {items.length === 0 && <p className="todo-library-empty">나중에 정할 Todo를 여기에 보관해 보세요.</p>}
     {folderDeleteRequest && createPortal(<FolderDeleteDialog
       folder={folderDeleteRequest.folder}
-      todoCount={folderDeleteRequest.todoCount}
+      hasImportedItems={folderDeleteRequest.hasImportedItems}
       onCancel={() => setFolderDeleteRequest(null)}
       onConfirm={async () => {
         await onDeleteFolder(folderDeleteRequest.folder.id);
@@ -254,10 +265,10 @@ export function TodoLibrary({
 }
 
 function FolderDeleteDialog({
-  folder, todoCount, onCancel, onConfirm,
+  folder, hasImportedItems, onCancel, onConfirm,
 }: {
   folder: TodoFolder;
-  todoCount: number;
+  hasImportedItems: boolean;
   onCancel(): void;
   onConfirm(): Promise<void>;
 }) {
@@ -266,11 +277,15 @@ function FolderDeleteDialog({
   }}>
     <section className="delete-confirm" role="dialog" aria-modal="true"
       aria-label={`${folder.name} 폴더 삭제 확인`}>
-      <h2>폴더를 삭제할까요?</h2>
-      <p><strong>{folder.name}</strong> 폴더와 저장된 Todo {todoCount}개도 함께 삭제됩니다.</p>
+      <h2>{hasImportedItems ? '폴더를 삭제할 수 없어요' : '폴더를 삭제할까요?'}</h2>
+      {hasImportedItems
+        ? <><p>집현캠퍼스에 등록되어 있는 일정은 삭제할 수 없어요!</p>
+          <p className="delete-confirm-help">폴더에 포함된 Todo를 확인해 주세요</p></>
+        : <p><strong>{folder.name}</strong> 폴더 안에 있는 모든 Todo가 삭제됩니다.</p>}
       <div>
-        <button className="quiet-button" type="button" onClick={onCancel}>취소</button>
-        <button className="danger-button" type="button" onClick={() => void onConfirm()}>폴더 삭제</button>
+        <button className="quiet-button" type="button" onClick={onCancel}>{hasImportedItems ? '확인' : '취소'}</button>
+        {!hasImportedItems && <button className="danger-button" type="button"
+          onClick={() => void onConfirm()}>폴더 삭제</button>}
       </div>
     </section>
   </div>;
@@ -341,11 +356,11 @@ function TodoCards({
             <span className="library-todo-content">
               <OverflowTitle text={item.title} />
               {subject && <OverflowTitle text={subject} className="course-name" />}
-              {(deadline || item.important) && <span className="todo-card-meta">
+              {deadline && <span className="todo-card-meta">
                 {deadline && <small className="deadline-status">{deadline}</small>}
-                {item.important && <ImportantBadge />}
               </span>}
             </span>
+            {item.important && <ImportantBadge />}
           </button>
         </li>
         {index === items.length - 1 && <LibraryDropGap folderId={folderId} index={items.length}

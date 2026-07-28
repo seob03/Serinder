@@ -543,6 +543,36 @@ class CalendarApiIntegrationTest {
     }
 
     @Test
+    void folderContainingImportedEventMustBeEmptiedBeforeDeletion() throws Exception {
+        String folderResponse = mvc.perform(post("/api/todo-folders")
+                        .with(user("a@example.com")).with(csrf())
+                        .contentType(APPLICATION_JSON).content("{\"name\":\"Imported lectures\"}"))
+                .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString();
+        String folderId = new com.fasterxml.jackson.databind.ObjectMapper()
+                .readTree(folderResponse).get("id").asText();
+
+        mvc.perform(patch("/api/calendar-items/IMPORTED_EVENT/" + eventA.getId() + "/placement")
+                        .with(user("a@example.com")).with(csrf())
+                        .contentType(APPLICATION_JSON)
+                        .content("""
+                                {"scheduledDate":null,"folderId":"%s","displayOrder":0}
+                                """.formatted(folderId)))
+                .andExpect(status().isOk());
+
+        mvc.perform(delete("/api/todo-folders/" + folderId)
+                        .with(user("a@example.com")).with(csrf()))
+                .andExpect(status().isConflict());
+
+        mvc.perform(get("/api/todo-folders").with(user("a@example.com")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[*].id").value(hasItem(folderId)));
+        mvc.perform(get("/api/calendar-items/library").with(user("a@example.com")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[?(@.id == '" + eventA.getId() + "')].folderId")
+                        .value(hasItem(folderId)));
+    }
+
+    @Test
     void createsAnIndependentTodoDirectlyInTheLibrary() throws Exception {
         String folderResponse = mvc.perform(post("/api/todo-folders")
                         .with(user("a@example.com")).with(csrf())

@@ -120,7 +120,7 @@ it('shows importance beside deadline metadata without prefixing the title', () =
   expect(screen.getByTitle('시험 준비')).not.toHaveTextContent('★');
   const metadata = screen.getByTestId('todo-card-meta');
   expect(within(metadata).getByText('마감까지 4일')).toBeInTheDocument();
-  expect(within(metadata).getByText('중요')).toBeInTheDocument();
+  expect(screen.getByLabelText('중요 일정')).toHaveClass('important-badge');
   expect(metadata).toHaveClass('todo-card-meta');
   vi.useRealTimers();
 });
@@ -129,7 +129,8 @@ it('shows an importance badge even when the todo has no deadline', () => {
   render(<DayTodoList date="2026-07-14" items={[{ ...item('important', '중요 메모'), important: true }]}
     onToggle={vi.fn()} onSelect={vi.fn()} />);
 
-  expect(screen.getByTestId('todo-card-meta')).toHaveTextContent('중요');
+  expect(screen.queryByTestId('todo-card-meta')).not.toBeInTheDocument();
+  expect(screen.getByLabelText('중요 일정')).toHaveClass('important-badge');
 });
 
 it('keeps the deadline and a single-line hover-reveal course name on compact cards', () => {

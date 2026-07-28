@@ -50,6 +50,25 @@ it('marks all month dates eligible during drag and emphasizes the hovered date',
   expect(target).toHaveAttribute('data-drop-hovered', 'false');
 });
 
+it('updates the month drop target on every adjacent drag-over event', () => {
+  const dataTransfer = {
+    setData: vi.fn(), getData: vi.fn().mockReturnValue('PERSONAL_TODO:todo-1'),
+    types: ['application/x-serinder-item'], effectAllowed: '', dropEffect: '',
+  };
+  render(<CalendarBoard month={new Date(2026, 6, 1)} items={[]}
+    selectedDate="2026-07-14" onPrevious={vi.fn()} onNext={vi.fn()} onToday={vi.fn()}
+    onExpandWeek={vi.fn()} onSelectDate={vi.fn()} onSelectItem={vi.fn()} />);
+
+  const first = screen.getByLabelText('2026-07-10 Todo 놓기');
+  const adjacent = screen.getByLabelText('2026-07-09 Todo 놓기');
+  fireEvent.dragEnter(first, { dataTransfer });
+  expect(first).toHaveAttribute('data-drop-hovered', 'true');
+
+  fireEvent.dragOver(adjacent, { dataTransfer });
+  expect(first).toHaveAttribute('data-drop-hovered', 'false');
+  expect(adjacent).toHaveAttribute('data-drop-hovered', 'true');
+});
+
 it('marks week columns eligible during drag and clears every indicator after drop', () => {
   const dataTransfer = {
     setData: vi.fn(), getData: vi.fn().mockReturnValue('PERSONAL_TODO:source'),

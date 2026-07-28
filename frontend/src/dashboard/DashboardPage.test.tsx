@@ -417,7 +417,7 @@ it('keeps imported source fields read-only and saves a note', async () => {
   expect(screen.getByText('시작')).toBeInTheDocument();
   const important = screen.getByLabelText('중요 일정');
   expect(important.closest('label')).toHaveClass('important-toggle');
-  expect(important.closest('label')).toHaveTextContent('중요한 일정으로 표시');
+  expect(important.closest('label')).toHaveTextContent('중요 일정');
   fireEvent.click(important);
   await waitFor(() => expect(items.find((item) => item.id === 'event-ds')?.important).toBe(true));
   fireEvent.change(screen.getByLabelText('메모'), { target: { value: '복습하기' } });

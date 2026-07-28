@@ -77,6 +77,8 @@ export function CalendarBoard(props: CalendarBoardProps) {
             if (!todoDragging && !hasCalendarDrag(event.dataTransfer)) return;
             event.preventDefault();
             event.dataTransfer.dropEffect = 'move';
+            setTodoDragging(true);
+            setHoveredDate(key);
           }}
           onDrop={(event) => {
             event.preventDefault();

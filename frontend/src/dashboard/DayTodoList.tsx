@@ -127,11 +127,11 @@ export function DayTodoList(props: DayTodoListProps) {
               onClick={() => props.onSelect(item)}>
               <OverflowTitle text={item.title} />
               {subject && <OverflowTitle text={subject} className="course-name" />}
-              {(deadline || item.important) && <span className="todo-card-meta" data-testid="todo-card-meta">
+              {deadline && <span className="todo-card-meta" data-testid="todo-card-meta">
                 {deadline && <small className="deadline-status">{deadline}</small>}
-                {item.important && <ImportantBadge />}
               </span>}
             </button>
+            {item.important && <ImportantBadge />}
             <span className="drag-grip" aria-hidden="true">⠿</span>
           </li>
         </Fragment>;
@@ -171,12 +171,9 @@ function DropSlot({ targetKey, placement, label, draggedKey, activeSlot, onActiv
 }
 
 export function ImportantBadge() {
-  return <span className="important-badge">
-    <svg className="important-pin-icon" viewBox="0 0 16 16" width="12" height="12"
-      fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round"
-      strokeLinejoin="round" aria-hidden="true">
-      <path d="m5.3 2.2 5.1 1.4-.9 3.2 1.7 1.7-6.4-1.7 2.4 2.4-1 3.7" />
+  return <span className="important-badge" aria-label="중요 일정">
+    <svg viewBox="0 0 24 24" aria-hidden="true">
+      <path d="m12 3 2.7 5.5 6.1.9-4.4 4.3 1 6.1-5.4-2.9-5.4 2.9 1-6.1-4.4-4.3 6.1-.9z" />
     </svg>
-    <span>중요</span>
   </span>;
 }

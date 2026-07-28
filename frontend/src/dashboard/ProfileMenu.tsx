@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { UserIcon } from './Icons';
+import { LogoutIcon, UserIcon } from './Icons';
 
 interface ProfileMenuProps {
   email: string;
@@ -42,7 +42,11 @@ export function ProfileMenu({ email, onLogout }: ProfileMenuProps) {
       <span className="profile-email" title={email}>{email}</span>
     </button>
     {open && <div ref={menuRef} className="profile-popover" role="menu" aria-label="내정보">
-      <button role="menuitem" type="button" onClick={() => void onLogout()}>로그아웃</button>
+      <span className="profile-popover-label">로그인 계정</span>
+      <div className="profile-popover-divider" />
+      <button className="profile-logout" role="menuitem" type="button" onClick={() => void onLogout()}>
+        <LogoutIcon /><span>로그아웃</span>
+      </button>
     </div>}
   </div>;
 }

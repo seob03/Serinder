@@ -2,7 +2,7 @@ import { useState, type FormEvent } from 'react';
 import type { CalendarItem, Course, TodoColor, TodoInput } from '../api/calendar';
 import { addDaysToDateKey, seoulDateKey } from '../dashboard/CalendarBoard';
 import { ConfirmDialog } from '../dashboard/ConfirmDialog';
-import { PinIcon } from '../dashboard/Icons';
+import { StarIcon } from '../dashboard/Icons';
 import { TodoColorPalette } from './TodoColorPalette';
 
 interface TodoEditorProps {
@@ -96,7 +96,7 @@ export function TodoEditor({
     </header>
     <form onSubmit={(event) => void submit(event)}>
       <label>할 일 제목<input aria-label="할 일 제목" required value={title} onChange={(event) => setTitle(event.target.value)} /></label>
-      <label>부가 설명 또는 과목명 <span className="optional-label">(선택)</span>
+      <label><span className="field-label-line">부가 설명 또는 과목명 <span className="optional-label">(선택)</span></span>
         <input aria-label="부가 설명 또는 과목명" maxLength={200} list="todo-subject-options"
           placeholder={DEFAULT_TODO_SUBJECT} value={subject}
           onChange={(event) => setSubject(event.target.value)} />
@@ -110,7 +110,9 @@ export function TodoEditor({
         <label>종료 날짜<input aria-label="종료 날짜" type="date" required min={startDate} value={endDate}
           onChange={(event) => setEndDate(event.target.value)} /></label>
       </div>
-      <label className="check-label"><input type="checkbox" checked={allDay} onChange={(event) => setAllDay(event.target.checked)} />하루 종일</label>
+      <label className="all-day-toggle"><input aria-label="하루 종일" type="checkbox" checked={allDay}
+        onChange={(event) => setAllDay(event.target.checked)} />
+        <span className="toggle-track" aria-hidden="true"><span /></span><span>하루 종일</span></label>
       {!allDay && <div className="todo-date-grid">
         <label>시작 시간<input aria-label="시작 시간" type="time" required value={startTime} onChange={(event) => setStartTime(event.target.value)} /></label>
         <label>종료 시간<input aria-label="종료 시간" type="time" required value={endTime} onChange={(event) => setEndTime(event.target.value)} /></label>
@@ -121,8 +123,8 @@ export function TodoEditor({
       </fieldset>
       <label className="important-toggle"><input aria-label="중요한 할 일" type="checkbox" checked={important}
         onChange={(event) => setImportant(event.target.checked)} />
-        <span className="important-toggle-icon" aria-hidden="true"><PinIcon /></span>
-        <span><strong>중요한 일정으로 표시</strong><small>마감 정보를 더 눈에 띄게 표시해요.</small></span>
+        <span className="important-toggle-icon" aria-hidden="true"><StarIcon filled={important} /></span>
+        <span><strong>중요 일정</strong><small>카드 모서리에 별로 표시해요.</small></span>
       </label>
       <label>메모<textarea aria-label="메모" maxLength={2000} value={note} onChange={(event) => setNote(event.target.value)} /></label>
       {error && <p className="form-error" role="alert">{error}</p>}

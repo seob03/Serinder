@@ -72,7 +72,7 @@ it('gives weekly focus one full-width track and keeps the add control compact', 
   expect(parseFloat(getComputedStyle(document.querySelector('.week-add-todo')!).width)).toBeLessThanOrEqual(28.8);
 });
 
-it('collapses the sidebar to a zero-width rail and stacks date fields in narrow editors', () => {
+it('collapses the sidebar to a zero-width rail and keeps date fields together in desktop editors', () => {
   document.body.innerHTML = `
     <div class="dashboard-layout left-panel-closed">
       <aside class="dashboard-left"><button class="panel-toggle panel-bookmark"></button></aside>
@@ -84,7 +84,8 @@ it('collapses the sidebar to a zero-width rail and stacks date fields in narrow 
 
   expect(getComputedStyle(document.querySelector('.dashboard-layout')!).getPropertyValue('--left-panel-width').trim()).toBe('0rem');
   expect(getComputedStyle(document.querySelector('.panel-bookmark')!).position).toBe('fixed');
-  expect(getComputedStyle(document.querySelector('.dashboard-right .todo-date-grid')!).gridTemplateColumns).toBe('1fr');
+  expect(getComputedStyle(document.querySelector('.dashboard-right .todo-date-grid')!).gridTemplateColumns)
+    .toBe('repeat(2, minmax(0, 1fr))');
   expect(parseFloat(getComputedStyle(document.querySelector('.todo-date-grid input')!).minWidth)).toBe(0);
 });
 
