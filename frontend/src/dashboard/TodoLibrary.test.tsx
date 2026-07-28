@@ -18,6 +18,16 @@ function todo(id: string, title: string, folderId: string | null): CalendarItem 
   };
 }
 
+function imported(id: string, title: string, folderId: string): CalendarItem {
+  return {
+    ...todo(id, title, folderId),
+    type: 'IMPORTED_EVENT',
+    courseId: 'course-1',
+    courseName: '자료구조',
+    userModified: false,
+  };
+}
+
 it('shows root todos beside folders without an unclassified section', () => {
   render(<TodoLibrary folders={folders}
     items={[todo('root', '루트 Todo', null), todo('wave', '파동 복습', 'physics')]}
@@ -31,6 +41,9 @@ it('shows root todos beside folders without an unclassified section', () => {
   expect(screen.getByRole('button', { name: '물리학 폴더 접기' })).toHaveAttribute('title', '물리학');
   expect(screen.getByRole('listitem', { name: '루트 Todo' })).toHaveAttribute('draggable', 'true');
   expect(screen.queryByRole('button', { name: '루트 Todo 일정 이동' })).not.toBeInTheDocument();
+  const folder = screen.getByLabelText('물리학 폴더에 놓기');
+  const root = screen.getByLabelText('최상위 보관함에 놓기');
+  expect(folder.compareDocumentPosition(root) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 });
 
 it('uses only the Todo card as the drag preview when dragging its title', () => {
@@ -93,7 +106,7 @@ it('warns before deleting a folder and confirms that its todos are deleted too',
 
   fireEvent.click(screen.getByRole('button', { name: '물리학 폴더 삭제' }));
   const dialog = screen.getByRole('dialog', { name: '물리학 폴더 삭제 확인' });
-  expect(within(dialog).getByText(/저장된 Todo 1개도 함께 삭제/)).toBeInTheDocument();
+  expect(within(dialog).getByText(/폴더 안에 있는 모든 Todo가 삭제됩니다/)).toBeInTheDocument();
   expect(onDeleteFolder).not.toHaveBeenCalled();
 
   rerender(<TodoLibrary folders={[]} items={[]}
@@ -103,6 +116,21 @@ it('warns before deleting a folder and confirms that its todos are deleted too',
 
   fireEvent.click(within(dialog).getByRole('button', { name: '폴더 삭제' }));
   await waitFor(() => expect(onDeleteFolder).toHaveBeenCalledWith('physics'));
+});
+
+it('blocks folder deletion while it contains an imported campus event', () => {
+  const onDeleteFolder = vi.fn();
+  render(<TodoLibrary folders={folders} items={[imported('event-1', '가져온 강의', 'physics')]}
+    onCreateTodo={vi.fn()} onCreateFolder={vi.fn()} onUpdateFolder={vi.fn()}
+    onDeleteFolder={onDeleteFolder} onSelectItem={vi.fn()} onMove={vi.fn()} />);
+
+  fireEvent.click(screen.getByRole('button', { name: '물리학 폴더 삭제' }));
+  const dialog = screen.getByRole('dialog', { name: '물리학 폴더 삭제 확인' });
+  expect(within(dialog).getByText('집현캠퍼스에 등록되어 있는 일정은 삭제할 수 없어요!')).toBeInTheDocument();
+  expect(within(dialog).getByText('폴더에 포함된 Todo를 확인해 주세요')).toHaveClass('delete-confirm-help');
+  expect(within(dialog).queryByRole('button', { name: '폴더 삭제' })).not.toBeInTheDocument();
+  fireEvent.click(within(dialog).getByRole('button', { name: '확인' }));
+  expect(onDeleteFolder).not.toHaveBeenCalled();
 });
 
 it('reorders folders by dragging a folder header onto another folder', () => {
@@ -123,6 +151,8 @@ it('reorders folders by dragging a folder header onto another folder', () => {
   fireEvent.dragOver(target, { dataTransfer, clientY: 0 });
   expect(target).toHaveAttribute('data-gap-open', 'true');
   expect(target).toHaveAttribute('data-gap-placement', 'before');
+  expect(screen.getAllByLabelText(/폴더에 놓기$/).map((entry) => entry.getAttribute('aria-label')))
+    .toEqual(['경제학 폴더에 놓기', '물리학 폴더에 놓기']);
   fireEvent.drop(target, { dataTransfer });
   expect(onReorderFolders).toHaveBeenCalledWith(['economics', 'physics']);
   expect(target).toHaveAttribute('data-gap-open', 'false');
@@ -246,8 +276,15 @@ it('shows importance in the library metadata without prefixing the title', () =>
   const card = screen.getByRole('button', { name: '시험 준비 할 일 열기' });
   expect(card.querySelector('.overflow-title')).toHaveTextContent('시험 준비');
   expect(card.querySelector('.overflow-title')).not.toHaveTextContent('★');
-  expect(within(card).getByText('중요')).toBeInTheDocument();
+  expect(within(card).getByLabelText('중요 일정')).toHaveClass('important-badge');
   vi.useRealTimers();
+});
+
+it('shows one-line guidance when the library has no todos', () => {
+  render(<TodoLibrary folders={folders} items={[]} onCreateTodo={vi.fn()}
+    onCreateFolder={vi.fn()} onUpdateFolder={vi.fn()} onDeleteFolder={vi.fn()}
+    onSelectItem={vi.fn()} onMove={vi.fn()} />);
+  expect(screen.getByText('나중에 정할 Todo를 여기에 보관해 보세요.')).toHaveClass('todo-library-empty');
 });
 
 it('opens a context menu request from a whole library card', () => {

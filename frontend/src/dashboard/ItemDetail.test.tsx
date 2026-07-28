@@ -24,6 +24,10 @@ it('shows the original start, deadline, and deadline status without a placement-
   expect(screen.getByText('07/19')).toBeInTheDocument();
   expect(screen.getByText('07/26')).toBeInTheDocument();
   expect(screen.getByRole('button', { name: '닫기' })).toHaveClass('todo-editor-close');
+  expect(screen.getByLabelText('일정 제목')).toBeDisabled();
+  expect(screen.getByLabelText('일정 제목').closest('label')).toHaveClass('readonly-field');
+  expect(screen.getByLabelText('강좌')).toBeDisabled();
+  expect(screen.getAllByText('수정 불가')).toHaveLength(2);
 });
 
 it('explains a failed importance update without creating an unhandled rejection', async () => {

@@ -12,7 +12,10 @@ it('opens user information from a silhouette and logs out from the menu', () => 
 
   fireEvent.click(opener);
   expect(opener).toHaveTextContent('student@sejong.ac.kr');
-  fireEvent.click(screen.getByRole('menuitem', { name: '로그아웃' }));
+  const logout = screen.getByRole('menuitem', { name: '로그아웃' });
+  expect(logout).toHaveClass('profile-logout');
+  expect(logout.querySelector('svg')).toBeInTheDocument();
+  fireEvent.click(logout);
   expect(onLogout).toHaveBeenCalledOnce();
 });
 

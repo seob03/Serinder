@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom';
 import type { RecurringSchedule, RecurringScheduleInput, TodoColor } from '../api/calendar';
 import { DEFAULT_TODO_PALETTE, TODO_COLORS } from '../todos/TodoEditor';
 import { TodoColorPalette } from '../todos/TodoColorPalette';
-import { ChevronIcon, CloseIcon, PinIcon, TrashIcon } from './Icons';
+import { ChevronIcon, CloseIcon, StarIcon, TrashIcon } from './Icons';
 
 interface RecurringSchedulesProps {
   schedules: RecurringSchedule[];
@@ -204,8 +204,8 @@ function RecurringScheduleForm({
       </fieldset>
       <label className="important-toggle"><input type="checkbox" checked={important}
         onChange={(event) => setImportant(event.target.checked)} />
-        <span className="important-toggle-icon" aria-hidden="true"><PinIcon /></span>
-        <span><strong>중요한 일정으로 표시</strong><small>마감 정보를 더 눈에 띄게 표시해요.</small></span>
+        <span className="important-toggle-icon" aria-hidden="true"><StarIcon filled={important} /></span>
+        <span><strong>중요 일정</strong><small>카드 모서리에 별로 표시해요.</small></span>
       </label>
       <label>메모<textarea aria-label="반복 일정 메모" maxLength={2000} value={note}
         onChange={(event) => setNote(event.target.value)} /></label>

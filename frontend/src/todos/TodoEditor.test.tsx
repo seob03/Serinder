@@ -98,9 +98,11 @@ it('styles the optional suffix separately and uses an accessible important toggl
   render(<TodoEditor selectedDate="2026-07-14" onSave={vi.fn()} onClose={vi.fn()} />);
 
   expect(screen.getByText('(선택)')).toHaveClass('optional-label');
+  expect(screen.getByText('(선택)').parentElement).toHaveClass('field-label-line');
   const important = screen.getByLabelText('중요한 할 일');
   expect(important.closest('label')).toHaveClass('important-toggle');
-  expect(important.closest('label')).toHaveTextContent('중요한 일정으로 표시');
+  expect(important.closest('label')).toHaveTextContent('중요 일정');
+  expect(important.closest('label')?.querySelector('svg')).toBeInTheDocument();
 });
 
 it('adds, reorders, and deletes only custom colors from the shared palette', async () => {
@@ -139,8 +141,18 @@ it('adds, reorders, and deletes only custom colors from the shared palette', asy
   };
   fireEvent.dragStart(customSwatch, { dataTransfer });
   fireEvent.dragOver(pinkSwatch, { dataTransfer });
+  expect(screen.getAllByRole('radio', { name: /색상/ }).map((radio) => radio.getAttribute('value')))
+    .toEqual(['#123456', '#DB2777', '#CA8A04']);
   fireEvent.drop(pinkSwatch, { dataTransfer });
   expect(onReorderColors).toHaveBeenCalledWith(['custom', 'pink', 'yellow']);
+});
+
+it('keeps start and end dates in one grid and exposes the styled all-day switch', () => {
+  render(<TodoEditor selectedDate="2026-07-14" onSave={vi.fn()} onClose={vi.fn()} />);
+
+  const dates = screen.getByLabelText('할 일 날짜').closest('.todo-date-grid');
+  expect(dates).toContainElement(screen.getByLabelText('종료 날짜'));
+  expect(screen.getByLabelText('하루 종일').closest('label')).toHaveClass('all-day-toggle');
 });
 
 it('submits an inclusive all-day range without mixing in library folder assignment', async () => {
