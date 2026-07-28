@@ -51,9 +51,10 @@ public class TodoService {
             parsedEndsAt = range.endsAt();
         }
         validateRange(parsedDueAt, parsedEndsAt);
+        int displayOrder = todos.findNextDisplayOrderByUserId(userId);
         PersonalTodo todo = todos.saveAndFlush(new PersonalTodo(
                 UUID.randomUUID(), userId, title, normalizeSubject(subject), note, parsedDueAt, parsedEndsAt, allDay,
-                false, null, TodoColorPalette.require(color), important, folderId, 0, now));
+                false, null, TodoColorPalette.require(color), important, folderId, displayOrder, now));
         return CalendarItemService.todo(todo, folder);
     }
 

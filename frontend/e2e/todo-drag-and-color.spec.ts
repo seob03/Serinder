@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 
 async function signUp(page: import('@playwright/test').Page) {
-  await page.goto('/');
+  await page.goto(process.env.E2E_BASE_URL ?? '/');
   await page.getByRole('button', { name: '회원가입으로 전환' }).click();
   await page.getByLabel('이메일').fill(`drag-color-${Date.now()}@example.com`);
   await page.getByLabel('비밀번호', { exact: true }).fill('strong-pass-123');
@@ -16,6 +16,41 @@ async function createTodo(page: import('@playwright/test').Page, title: string) 
   await page.getByRole('button', { name: '할 일 저장' }).click();
   await expect(page.getByRole('listitem', { name: `${title} 일정`, exact: true })).toBeVisible();
 }
+
+async function moveLastTodoBetweenFirstTwo(
+  page: import('@playwright/test').Page,
+  cards: import('@playwright/test').Locator,
+) {
+  await expect(cards).toHaveCount(5);
+  const before = await cards.evaluateAll((elements) =>
+    elements.map((element) => element.getAttribute('aria-label')));
+  const sourceLabel = before[4]!;
+  const source = page.getByRole('listitem', { name: sourceLabel, exact: true });
+  const secondTitle = before[1]!.replace(/ 일정$/, '');
+  const slot = page.getByLabel(`${secondTitle} 일정 앞에 놓기`, { exact: true });
+
+  const [response] = await Promise.all([
+    page.waitForResponse((candidate) =>
+      candidate.url().includes('/api/calendar-items/reorder')
+      && candidate.request().method() === 'POST'),
+    source.dragTo(slot),
+  ]);
+  expect(response.status()).toBe(204);
+  await expect(cards).toHaveCount(5);
+  await expect.poll(async () => cards.evaluateAll((elements) =>
+    elements.map((element) => element.getAttribute('aria-label'))))
+    .toEqual([before[0], sourceLabel, before[1], before[2], before[3]]);
+}
+
+test('drops the fifth Todo on the guidance text in month and week views', async ({ page }) => {
+  await signUp(page);
+  for (let index = 1; index <= 5; index += 1) await createTodo(page, `다섯 항목 ${index}`);
+  await page.waitForTimeout(500);
+
+  await moveLastTodoBetweenFirstTwo(page, page.locator('.today-panel .today-item'));
+  await page.getByRole('button', { name: '주간 확대' }).click();
+  await moveLastTodoBetweenFirstTwo(page, page.locator('.week-todo-column .today-item'));
+});
 
 test('reorders Todo cards with a native browser drag gesture', async ({ page }) => {
   await signUp(page);
