@@ -241,6 +241,37 @@ it('uses the latest insertion gap when a fast drop lands on the list surface', (
   expect(onDropItem).not.toHaveBeenCalled();
 });
 
+it('activates the nearest insertion gap when fast movement misses the narrow slot', () => {
+  const dataTransfer = {
+    setData: vi.fn(), getData: vi.fn().mockReturnValue('PERSONAL_TODO:three'),
+    effectAllowed: '', dropEffect: '',
+  };
+  render(<DayTodoList date="2026-07-14" items={[
+    item('one', '1번'),
+    item('two', '2번'),
+    item('three', '3번'),
+    item('four', '4번'),
+    item('five', '5번'),
+  ]} onToggle={vi.fn()} onSelect={vi.fn()} />);
+
+  const source = screen.getByRole('listitem', { name: '3번 일정' });
+  const cards = screen.getAllByRole('listitem', { name: /\d번 일정$/ });
+  cards.forEach((card, index) => {
+    vi.spyOn(card, 'getBoundingClientRect').mockReturnValue({
+      top: index * 80, bottom: index * 80 + 72, left: 0, right: 300,
+      width: 300, height: 72, x: 0, y: index * 80, toJSON: () => ({}),
+    });
+  });
+
+  fireEvent.dragStart(source, { dataTransfer });
+  const surface = screen.getByLabelText('2026-07-14 Todo 놓기');
+  const dragOver = createEvent.dragOver(surface, { dataTransfer });
+  Object.defineProperty(dragOver, 'clientY', { value: 325 });
+  fireEvent(surface, dragOver);
+
+  expect(screen.getByLabelText('5번 일정 앞에 놓기')).toHaveAttribute('data-gap-open', 'true');
+});
+
 it('clears the local drag source when a drop target stops event propagation', () => {
   const dataTransfer = {
     setData: vi.fn(), getData: vi.fn().mockReturnValue('PERSONAL_TODO:first'),

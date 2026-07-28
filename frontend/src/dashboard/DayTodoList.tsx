@@ -93,8 +93,25 @@ export function DayTodoList(props: DayTodoListProps) {
     setActiveInsertion(targetIndex + (placement === 'after' ? 1 : 0));
   }
 
+  function activateNearestSlot(event: DragEvent<HTMLDivElement>) {
+    const source = draggedKey || event.dataTransfer.getData(CALENDAR_DRAG_TYPE);
+    if (!source) return;
+    event.preventDefault();
+    event.dataTransfer.dropEffect = 'move';
+
+    const cards = Array.from(
+      event.currentTarget.querySelectorAll<HTMLElement>('.today-item:not([data-drag-source="true"])'),
+    );
+    const nextCard = cards.find((card) => {
+      const bounds = card.getBoundingClientRect();
+      return event.clientY < bounds.top + bounds.height / 2;
+    });
+    setActiveInsertion(nextCard ? Number(nextCard.dataset.itemIndex) : ordered.length);
+  }
+
   return <div className={`today-drop-surface${props.className ? ` ${props.className}` : ''}`}
     aria-label={`${props.date} Todo 놓기`}
+    onDragOverCapture={activateNearestSlot}
     onDragOver={(event) => event.preventDefault()}
     onDrop={(event) => {
       event.preventDefault();
@@ -123,6 +140,7 @@ export function DayTodoList(props: DayTodoListProps) {
             draggedKey={draggedKey} activeSlot={activeSlot} onActivate={setActiveInsertion} onDrop={dropSlot} />
           <li className={`today-item${draggedKey === itemKey ? ' is-drag-source' : ''}`}
             data-drag-source={draggedKey === itemKey}
+            data-item-index={index}
             draggable aria-label={`${item.title} 일정`}
             style={{ '--item-color': item.color } as React.CSSProperties}
             onContextMenu={(event) => {
