@@ -126,8 +126,13 @@ export function DayTodoList(props: DayTodoListProps) {
             onDrop={(event) => {
               const source = event.dataTransfer.getData(CALENDAR_DRAG_TYPE) || draggedKey;
               if (!source) return;
-              if (draggedKey) {
-                dropSlot(event, activeSlotRef.current ?? index);
+              const sourceIsInThisList = ordered.some(
+                (candidate) => calendarItemKey(candidate) === source,
+              );
+              if (sourceIsInThisList) {
+                const fallbackInsertion = index
+                  + (cardDropPlacement(event) === 'after' ? 1 : 0);
+                dropSlot(event, activeSlotRef.current ?? fallbackInsertion);
               } else {
                 event.preventDefault();
                 event.stopPropagation();

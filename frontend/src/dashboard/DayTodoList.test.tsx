@@ -94,6 +94,34 @@ it('uses the latest card half when drag-over and drop happen in one render frame
   expect(onReorder).toHaveBeenCalledWith('PERSONAL_TODO:first', 2);
 });
 
+it('reorders from the card body even when shared drag state clears before drop', () => {
+  const onDropItem = vi.fn();
+  const onReorder = vi.fn();
+  const dataTransfer = {
+    setData: vi.fn(), getData: vi.fn().mockReturnValue('PERSONAL_TODO:first'),
+    effectAllowed: '', dropEffect: '',
+  };
+  const todos = [item('first', '첫 번째'), item('second', '두 번째')];
+  const common = {
+    date: '2026-07-14', items: todos, onToggle: vi.fn(), onSelect: vi.fn(),
+    onDropItem, onReorder,
+  };
+  const { rerender } = render(<DayTodoList {...common} draggedItemKey="PERSONAL_TODO:first" />);
+  const target = screen.getByRole('listitem', { name: '두 번째 일정' });
+  vi.spyOn(target, 'getBoundingClientRect').mockReturnValue({
+    top: 100, bottom: 180, left: 0, right: 300, width: 300, height: 80, x: 0, y: 100, toJSON: () => ({}),
+  });
+
+  const lowerHalf = createEvent.dragOver(target, { dataTransfer });
+  Object.defineProperty(lowerHalf, 'clientY', { value: 160 });
+  fireEvent(target, lowerHalf);
+  rerender(<DayTodoList {...common} draggedItemKey={null} />);
+  fireEvent.drop(target, { dataTransfer, clientY: 160 });
+
+  expect(onReorder).toHaveBeenCalledWith('PERSONAL_TODO:first', 2);
+  expect(onDropItem).not.toHaveBeenCalled();
+});
+
 it('clears an active insertion marker when the shared drag ends elsewhere', () => {
   const todos = [item('first', '첫 번째'), item('second', '두 번째')];
   const { rerender } = render(<DayTodoList date="2026-07-14" items={todos}
