@@ -28,19 +28,28 @@ export function DayTodoList(props: DayTodoListProps) {
   const draggedKey = props.draggedItemKey === undefined ? localDraggedKey : props.draggedItemKey;
   const [activeSlot, setActiveSlot] = useState<string | null>(null);
   const activeCardPlacement = useRef<DropPlacement>('before');
+  const onDraggedItemChangeRef = useRef(props.onDraggedItemChange);
   const ordered = sortItemsForDate(props.items, props.date);
+
+  useEffect(() => {
+    onDraggedItemChangeRef.current = props.onDraggedItemChange;
+  }, [props.onDraggedItemChange]);
 
   useEffect(() => {
     if (props.draggedItemKey === null) setActiveSlot(null);
   }, [props.draggedItemKey]);
 
   useEffect(() => {
-    const clearSlot = () => setActiveSlot(null);
-    document.addEventListener('dragend', clearSlot);
-    document.addEventListener('drop', clearSlot);
+    const clearDragState = () => {
+      setLocalDraggedKey(null);
+      onDraggedItemChangeRef.current?.(null);
+      setActiveSlot(null);
+    };
+    document.addEventListener('dragend', clearDragState, true);
+    document.addEventListener('drop', clearDragState, true);
     return () => {
-      document.removeEventListener('dragend', clearSlot);
-      document.removeEventListener('drop', clearSlot);
+      document.removeEventListener('dragend', clearDragState, true);
+      document.removeEventListener('drop', clearDragState, true);
     };
   }, []);
 

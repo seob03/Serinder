@@ -54,7 +54,7 @@ it('uses only the Todo card as the drag preview when dragging its title', () => 
   const setDragImage = vi.fn((preview: HTMLElement) => {
     previewContext = preview.parentElement?.className ?? '';
   });
-  render(<TodoLibrary folders={[]} items={[todo('root', '루트 Todo', null)]}
+  render(<TodoLibrary folders={[]} items={[{ ...todo('root', '루트 Todo', null), important: true }]}
     onCreateTodo={vi.fn()} onCreateFolder={vi.fn()} onUpdateFolder={vi.fn()}
     onDeleteFolder={vi.fn()} onSelectItem={vi.fn()} onMove={vi.fn()} />);
 
@@ -71,6 +71,7 @@ it('uses only the Todo card as the drag preview when dragging its title', () => 
   const preview = setDragImage.mock.calls[0][0] as HTMLElement;
   expect(preview).not.toBe(card);
   expect(preview).toHaveClass('todo-drag-preview-card');
+  expect(preview.querySelector('.important-badge')).not.toBeNull();
   expect(preview).toHaveStyle({ width: '200px', height: '48px', overflow: 'hidden' });
   expect(previewContext).toContain('todo-drag-preview-host sidebar-todo-list');
   expect(setDragImage).toHaveBeenCalledWith(preview, 20, 20);
@@ -274,9 +275,10 @@ it('shows importance in the library metadata without prefixing the title', () =>
     onDeleteFolder={vi.fn()} onSelectItem={vi.fn()} onMove={vi.fn()} />);
 
   const card = screen.getByRole('button', { name: '시험 준비 할 일 열기' });
+  const cardItem = screen.getByRole('listitem', { name: '시험 준비' });
   expect(card.querySelector('.overflow-title')).toHaveTextContent('시험 준비');
   expect(card.querySelector('.overflow-title')).not.toHaveTextContent('★');
-  expect(within(card).getByLabelText('중요 일정')).toHaveClass('important-badge');
+  expect(within(cardItem).getByLabelText('중요 일정')).toHaveClass('important-badge');
   vi.useRealTimers();
 });
 
@@ -284,7 +286,9 @@ it('shows one-line guidance when the library has no todos', () => {
   render(<TodoLibrary folders={folders} items={[]} onCreateTodo={vi.fn()}
     onCreateFolder={vi.fn()} onUpdateFolder={vi.fn()} onDeleteFolder={vi.fn()}
     onSelectItem={vi.fn()} onMove={vi.fn()} />);
-  expect(screen.getByText('나중에 정할 Todo를 여기에 보관해 보세요.')).toHaveClass('todo-library-empty');
+  const dropZone = screen.getByLabelText('최상위 보관함에 놓기');
+  expect(dropZone).toContainElement(screen.getByText('나중에 정할 Todo를').closest('p'));
+  expect(dropZone).toHaveTextContent('나중에 정할 Todo를여기에 보관해 보세요.');
 });
 
 it('opens a context menu request from a whole library card', () => {

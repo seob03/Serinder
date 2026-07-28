@@ -43,7 +43,7 @@ export function ItemDetail({
   return <section className="item-detail" aria-labelledby="item-detail-title">
     <header><h2 id="item-detail-title">가져온 일정 상세</h2>
       <button className="quiet-button todo-editor-close" type="button" onClick={onClose}>닫기</button></header>
-    <label className="readonly-field">일정 제목 <span className="readonly-hint">수정 불가</span>
+    <label className="readonly-field">일정 제목
       <input aria-label="일정 제목" value={item.title} disabled /></label>
     <dl className="item-date-summary">
       <div><dt>시작</dt><dd>{formatDateTime(originalStart, item.allDay)}</dd></div>
@@ -51,7 +51,7 @@ export function ItemDetail({
       {deadline && <div><dt>상태</dt><dd className="deadline-status">{deadline}
         {deadline.startsWith('마감까지') && <span> (오늘 기준)</span>}</dd></div>}
     </dl>
-    <label className="readonly-field">강좌 <span className="readonly-hint">수정 불가</span>
+    <label className="readonly-field">강좌
       <input aria-label="강좌" value={item.courseName ?? ''} disabled /></label>
     {item.courseId && <fieldset className="todo-palette course-detail-palette">
       <legend>강좌 색상</legend>

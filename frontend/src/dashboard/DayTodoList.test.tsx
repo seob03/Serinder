@@ -106,6 +106,28 @@ it('collapses only the dragged card and opens a responsive insertion gap', () =>
   expect(slot).toHaveAttribute('data-gap-open', 'false');
 });
 
+it('clears the local drag source when a drop target stops event propagation', () => {
+  const dataTransfer = {
+    setData: vi.fn(), getData: vi.fn().mockReturnValue('PERSONAL_TODO:first'),
+    effectAllowed: '', dropEffect: '',
+  };
+  render(<div>
+    <DayTodoList date="2026-07-14" items={[item('first', '첫 번째')]}
+      onToggle={vi.fn()} onSelect={vi.fn()} />
+    <div aria-label="외부 드롭 구역" onDragOver={(event) => event.preventDefault()}
+      onDrop={(event) => {
+        event.preventDefault();
+        event.stopPropagation();
+      }} />
+  </div>);
+
+  const source = screen.getByRole('listitem', { name: '첫 번째 일정' });
+  fireEvent.dragStart(source, { dataTransfer });
+  expect(source).toHaveAttribute('data-drag-source', 'true');
+  fireEvent.drop(screen.getByLabelText('외부 드롭 구역'), { dataTransfer });
+  expect(source).toHaveAttribute('data-drag-source', 'false');
+});
+
 it('shows importance beside deadline metadata without prefixing the title', () => {
   vi.useFakeTimers();
   vi.setSystemTime(new Date('2030-07-14T03:00:00Z'));

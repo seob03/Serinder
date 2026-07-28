@@ -175,7 +175,7 @@ button:disabled { cursor: wait; opacity: 0.65; }
 .library-drop-slot span { font-size: 0.62rem; font-weight: 750; }
 .library-drag-hint { color: #ffffff80; font-size: 0.75rem; }
 .empty-folder { margin: 0.25rem 0 0.4rem; padding-left: 0.55rem; font-size: 0.72rem; opacity: 0.65; }
-.todo-library-empty { margin: 0.45rem 0 0; padding: 0.4rem 0.25rem; color: #ffffffa3; font-size: 0.7rem; line-height: 1.45; }
+.todo-library-empty { display: grid; place-items: center; gap: 0.08rem; min-height: 3rem; margin: 0; padding: 0.45rem 0.2rem; color: #ffffffa3; text-align: center; font-size: 0.68rem; line-height: 1.35; }
 .recurring-schedules { margin-top: 1.4rem; padding-top: 1rem; border-top: 1px solid #ffffff24; }
 .recurring-section-toggle { display: flex; align-items: center; gap: 0.35rem; min-width: 0; padding-left: 0 !important; }
 .recurring-section-toggle h2 { margin: 0; }
@@ -316,7 +316,7 @@ button:disabled { cursor: wait; opacity: 0.65; }
 .today-item-content .course-name { color: var(--color-muted); font-size: 0.8rem; font-weight: 600; }
 .todo-card-meta { display: flex !important; align-items: center; justify-content: space-between; gap: 0.4rem; min-width: 0; overflow: visible !important; }
 .todo-card-meta .deadline-status { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.important-badge { position: absolute; top: -0.36rem; right: -0.3rem; z-index: 2; display: grid !important; place-items: center; width: 1.18rem !important; height: 1.18rem !important; overflow: visible !important; color: #b3233c; background: #fff4f6 !important; border: 1px solid #cf6073 !important; border-radius: 50% !important; box-shadow: 0 2px 6px #7b233629 !important; pointer-events: none; }
+.important-badge { position: absolute; top: 0.22rem; right: 0.22rem; z-index: 2; display: grid !important; place-items: center; width: 1.18rem !important; height: 1.18rem !important; overflow: visible !important; color: #b3233c; background: #fff4f6 !important; border: 1px solid #cf6073 !important; border-radius: 50% !important; box-shadow: 0 2px 6px #7b233629 !important; pointer-events: none; }
 .important-badge svg { width: 0.72rem; height: 0.72rem; fill: currentColor; stroke: currentColor; stroke-width: 1.4; }
 .sidebar-todo-list li { position: relative; }
 .overflow-title { position: relative; display: block; min-width: 0; overflow: hidden; white-space: nowrap; }
@@ -338,7 +338,6 @@ button:disabled { cursor: wait; opacity: 0.65; }
 .item-detail label, .todo-editor label { display: grid; gap: 0.35rem; margin-top: 0.9rem; font-weight: 700; }
 .item-detail input, .item-detail textarea, .todo-editor input, .todo-editor textarea, .todo-editor select { width: 100%; padding: 0.65rem; color: var(--color-navy); background: white; border: 1px solid var(--color-border); border-radius: 0.45rem; }
 .item-detail .readonly-field { position: relative; }
-.readonly-hint { position: absolute; top: 0; right: 0; color: var(--color-muted); font-size: 0.65rem; font-weight: 650; }
 .item-detail .readonly-field input:disabled { color: #706b65; background: #f1eeea; border-color: #d8d2ca; cursor: not-allowed; opacity: 1; }
 .item-detail textarea, .todo-editor textarea { min-height: 7rem; resize: vertical; }
 .item-detail .primary-button, .todo-editor .primary-button { width: 100%; }
@@ -407,7 +406,7 @@ button:disabled { cursor: wait; opacity: 0.65; }
 .palette-add-button:hover { color: var(--color-burgundy); background: #f6f2ee; border-color: var(--color-burgundy); }
 .palette-edit-button { min-height: 1.8rem; padding: 0.32rem 0.55rem; white-space: nowrap; font-size: 0.68rem; }
 .palette-edit-button.active { color: var(--color-burgundy); background: #7b23360d; border-color: #7b23364d; }
-.palette-edit-swatch { position: absolute; inset: 0; display: grid; place-items: center; border: 0; border-radius: 50%; cursor: grab; }
+.palette-edit-swatch { position: absolute; inset: -0.16rem; display: grid; place-items: center; border: 1px dashed #777169; border-radius: 50%; cursor: grab; }
 .palette-edit-swatch:active { cursor: grabbing; }
 .palette-drag-preview { position: fixed; top: -10rem; left: -10rem; width: 1.75rem; height: 1.75rem; border: 2px solid white; border-radius: 50%; box-shadow: 0 2px 8px #17233c38; }
 .palette-edit-swatch button { position: absolute; top: -0.35rem; right: -0.35rem; display: grid; place-items: center; width: 1rem; height: 1rem; padding: 0; color: white; background: #9d2940; border: 2px solid white; border-radius: 50%; font-size: 0.68rem; line-height: 1; }

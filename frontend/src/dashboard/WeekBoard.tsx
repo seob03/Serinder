@@ -46,12 +46,12 @@ export function WeekBoard(props: WeekBoardProps) {
       setHoveredDate(null);
     };
     document.addEventListener('dragstart', begin);
-    document.addEventListener('dragend', clear);
-    document.addEventListener('drop', clear);
+    document.addEventListener('dragend', clear, true);
+    document.addEventListener('drop', clear, true);
     return () => {
       document.removeEventListener('dragstart', begin);
-      document.removeEventListener('dragend', clear);
-      document.removeEventListener('drop', clear);
+      document.removeEventListener('dragend', clear, true);
+      document.removeEventListener('drop', clear, true);
     };
   }, []);
 
@@ -87,6 +87,8 @@ export function WeekBoard(props: WeekBoardProps) {
             if (!todoDragging && !calendarDragKey(event)) return;
             event.preventDefault();
             event.dataTransfer.dropEffect = 'move';
+            setTodoDragging(true);
+            setHoveredDate(key);
           }}>
           <header className="week-day-header">
             <span className="week-day-name">{weekdays[index]}</span>

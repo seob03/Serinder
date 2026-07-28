@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState, type DragEvent } from 'react';
 import { createPortal } from 'react-dom';
 import type { TodoColor } from '../api/calendar';
+import { useFlipReorder } from '../dashboard/useFlipReorder';
 
 interface TodoColorPaletteProps {
   palette: TodoColor[];
@@ -30,6 +31,8 @@ export function TodoColorPalette({
   const [error, setError] = useState('');
   const [pending, setPending] = useState(false);
   const [draggedId, setDraggedId] = useState<string | null>(null);
+  const colorOrderKey = colors.map((color) => color.id).join('|');
+  const swatchesRef = useFlipReorder<HTMLDivElement>(colorOrderKey);
 
   useEffect(() => {
     if (!draggedId) setPreviewPalette(palette);
@@ -89,8 +92,9 @@ export function TodoColorPalette({
 
   return <>
     <div className="todo-palette-toolbar">
-      <div className="todo-palette-swatches">
-        {colors.map((option) => <span className="todo-palette-entry" key={option.id}>
+      <div ref={swatchesRef} className="todo-palette-swatches">
+        {colors.map((option) => <span className="todo-palette-entry" key={option.id}
+          data-flip-key={option.id}>
           <label title={option.color}>
             <input type="radio" name={name} aria-label={`${option.color} 색상`} value={option.color}
               checked={value.toUpperCase() === option.color.toUpperCase()}

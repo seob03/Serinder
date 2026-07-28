@@ -32,12 +32,12 @@ export function CalendarBoard(props: CalendarBoardProps) {
       setHoveredDate(null);
     };
     document.addEventListener('dragstart', start);
-    document.addEventListener('dragend', clear);
-    document.addEventListener('drop', clear);
+    document.addEventListener('dragend', clear, true);
+    document.addEventListener('drop', clear, true);
     return () => {
       document.removeEventListener('dragstart', start);
-      document.removeEventListener('dragend', clear);
-      document.removeEventListener('drop', clear);
+      document.removeEventListener('dragend', clear, true);
+      document.removeEventListener('drop', clear, true);
     };
   }, []);
 
