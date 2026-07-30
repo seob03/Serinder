@@ -84,9 +84,9 @@ class RagRetrievalServiceTest {
         assertThat(results)
                 .extracting(RagSearchResult::similarity)
                 .isSortedAccordingTo((left, right) -> Double.compare(right, left));
-        assertThat(results.getFirst().courseName()).isEqualTo("운영체제");
-        assertThat(results.getFirst().title()).isEqualTo("과제 안내");
-        assertThat(results.getFirst().url().toString())
+        assertThat(results.get(0).courseName()).isEqualTo("운영체제");
+        assertThat(results.get(0).title()).isEqualTo("과제 안내");
+        assertThat(results.get(0).url().toString())
                 .startsWith("https://ecampus.sejong.ac.kr/");
         assertThat(embeddings.calls()).isEqualTo(1);
     }

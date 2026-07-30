@@ -19,7 +19,7 @@ class IcsParserTest {
     void parsesSanitizedMoodleUtcEventIntoInstant() {
         ParsedCalendar result = parser.parse(resource("/icalexport.ics"));
 
-        ParsedEvent event = result.events().getFirst();
+        ParsedEvent event = result.events().get(0);
         assertThat(event.uid()).isEqualTo("224726@ecampus.sejong.ac.kr");
         assertThat(event.category()).isEqualTo("[2026-1] 온라인학습법특강");
         assertThat(event.startsAt()).isEqualTo(Instant.parse("2026-07-31T14:59:00Z"));
@@ -36,7 +36,7 @@ class IcsParserTest {
                 DESCRIPTION:first line\\nsecond line
                 CATEGORIES:Course\\, Section,Ignored
                 DTSTART:20260731T145900Z
-                """)))).events().getFirst();
+                """)))).events().get(0);
 
         assertThat(event.summary()).isEqualTo("A long summary that iscontinued");
         assertThat(event.description()).isEqualTo("first line\nsecond line");
@@ -50,7 +50,7 @@ class IcsParserTest {
                 SUMMARY:Seoul event
                 DTSTART;TZID=Asia/Seoul:20260801T090000
                 DTEND;TZID=Asia/Seoul:20260801T103000
-                """)))).events().getFirst();
+                """)))).events().get(0);
 
         assertThat(event.startsAt()).isEqualTo(Instant.parse("2026-08-01T00:00:00Z"));
         assertThat(event.endsAt()).isEqualTo(Instant.parse("2026-08-01T01:30:00Z"));
@@ -64,7 +64,7 @@ class IcsParserTest {
                 SUMMARY:All day event
                 DTSTART;VALUE=DATE:20260801
                 DTEND;VALUE=DATE:20260802
-                """)))).events().getFirst();
+                """)))).events().get(0);
 
         assertThat(event.startsAt()).isEqualTo(Instant.parse("2026-07-31T15:00:00Z"));
         assertThat(event.endsAt()).isEqualTo(Instant.parse("2026-08-01T15:00:00Z"));
@@ -77,7 +77,7 @@ class IcsParserTest {
                 UID:minimal
                 SUMMARY:\s\s\s
                 DTSTART:20260731T145900Z
-                """)))).events().getFirst();
+                """)))).events().get(0);
 
         assertThat(event.summary()).isEqualTo("제목 없는 일정");
         assertThat(event.description()).isEmpty();

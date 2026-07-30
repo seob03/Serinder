@@ -102,6 +102,41 @@ it('shows a local credential error without expiring the Serinder session', async
   window.removeEventListener('auth-expired', expired);
 });
 
+it.each([
+  [
+    'ECAMPUS_PORTAL_LOGIN_FAILED',
+    '세종 포털 로그인에 실패했습니다. 잠시 후 다시 시도해 주세요.',
+  ],
+  [
+    'ECAMPUS_SSO_FAILED',
+    '집현캠퍼스 연결에 실패했습니다. 잠시 후 다시 시도해 주세요.',
+  ],
+])('shows the failing eCampus authentication stage for %s', async (code, message) => {
+  fetchMock.mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) => {
+    const request = new Request(input, init);
+    if (new URL(request.url).pathname === '/api/auth/csrf') {
+      return json({ token: 'csrf-token' });
+    }
+    return json({
+      code,
+      message: 'eCampus authentication failed',
+      fieldErrors: {},
+      traceId: 'trace-id',
+    }, 502);
+  });
+  renderDialog();
+
+  fireEvent.change(screen.getByLabelText('세종대학교 학번'), {
+    target: { value: '22010000' },
+  });
+  fireEvent.change(screen.getByLabelText('세종대학교 비밀번호'), {
+    target: { value: 'secret-password' },
+  });
+  fireEvent.click(screen.getByRole('button', { name: 'eCampus 일정 가져오기' }));
+
+  expect(await screen.findByRole('alert')).toHaveTextContent(message);
+});
+
 it('clears credentials whenever the dialog closes', async () => {
   const { rerender } = render(<EcampusSyncDialog open onClose={vi.fn()} onSynced={vi.fn()} />);
   fireEvent.change(screen.getByLabelText('세종대학교 학번'), {

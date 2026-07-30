@@ -2,6 +2,9 @@ package com.serinder.ecampus.rag;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
 import com.serinder.ecampus.EcampusHttpSession;
 import com.serinder.ecampus.EcampusProperties;
 import com.sun.net.httpserver.HttpExchange;
@@ -17,6 +20,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.slf4j.LoggerFactory;
 
 class EcampusContentCollectorTest {
     private HttpServer ecampus;
@@ -62,10 +66,20 @@ class EcampusContentCollectorTest {
                 Duration.ofSeconds(2),
                 64 * 1024);
         EcampusContentCollector collector = new EcampusContentCollector(properties);
+        Logger logger = (Logger) LoggerFactory.getLogger(EcampusContentCollector.class);
+        ListAppender<ILoggingEvent> appender = new ListAppender<>();
+        appender.start();
+        logger.addAppender(appender);
 
         ContentCollectionResult result;
-        try (EcampusHttpSession session = EcampusHttpSession.create(Duration.ofSeconds(2))) {
-            result = collector.collect(session);
+        try {
+            try (EcampusHttpSession session =
+                    EcampusHttpSession.create(Duration.ofSeconds(2))) {
+                result = collector.collect(session);
+            }
+        } finally {
+            logger.detachAppender(appender);
+            appender.stop();
         }
 
         assertThat(result.documents())
@@ -82,6 +96,22 @@ class EcampusContentCollectorTest {
         assertThat(requestedPaths)
                 .doesNotContain("/mod/resource/view.php", "/pluginfile.php/10/material.pdf");
         assertThat(outsideRequested).isFalse();
+        String diagnostics = appender.list.stream()
+                .map(ILoggingEvent::getFormattedMessage)
+                .reduce((left, right) -> left + "\n" + right)
+                .orElse("");
+        assertThat(diagnostics)
+                .contains("stage=course-discovery result=success courses=2")
+                .contains("stage=activity-discovery result=success activities=5")
+                .contains(
+                        "stage=document-fetch result=failed sourceType=NOTICE "
+                                + "externalId=ubboard:article:501:9002 reason=FETCH_FAILED")
+                .contains(
+                        "stage=document-collection result=partial documents=4 failures=1 "
+                                + "notices=1 assignments=1 quizzes=1 onlineLectures=1")
+                .doesNotContain("private upstream body")
+                .doesNotContain("공지 본문")
+                .doesNotContain("과제 본문");
     }
 
     private void route(HttpExchange exchange) throws IOException {

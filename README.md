@@ -4,7 +4,7 @@
 
 ## 준비물
 
-- Java 21
+- Java 17
 - Node.js 20 이상과 npm
 - Docker 및 Docker Compose
 - E2E 테스트용 Playwright Chromium (`cd frontend && npx playwright install chromium`)
@@ -17,17 +17,27 @@
 docker compose up -d db
 ```
 
-첫 번째 터미널에서 백엔드를 실행합니다. eCampus 학습 자료 저장과 Serinder AI를 사용하려면 OpenAI 모델을 함께 활성화합니다.
+저장소 루트에서 로컬 환경 파일을 준비합니다. `.env`는 Git에서 제외됩니다.
+파일을 연 뒤 `OPENAI_API_KEY=` 뒤에 자신의 키를 직접 입력하고,
+`SPRING_AI_MODEL_EMBEDDING`과 `SPRING_AI_MODEL_CHAT`을 모두 `openai`로
+변경합니다.
+
+```bash
+cp .env.example .env
+```
+
+첫 번째 터미널에서 Java 17로 백엔드를 실행합니다. Spring Boot가 저장소 루트의
+`.env`를 자동으로 읽습니다.
 
 ```bash
 cd backend
-OPENAI_API_KEY=... \
-SPRING_AI_MODEL_EMBEDDING=openai \
-SPRING_AI_MODEL_CHAT=openai \
-./mvnw spring-boot:run
+./run-java17.sh
 ```
 
-OpenAI 설정 없이도 캘린더와 Todo, eCampus 일정 동기화는 실행할 수 있습니다. 이 경우 학습 자료 벡터 저장은 부분 실패로 표시되고 Serinder AI 답변은 사용할 수 없습니다.
+OpenAI 키 없이 실행하려면 `.env`에서 `SPRING_AI_MODEL_EMBEDDING`과
+`SPRING_AI_MODEL_CHAT`을 `none`으로 설정합니다. 이 경우 캘린더와 Todo,
+eCampus 일정 동기화는 실행할 수 있지만, 새 학습 자료의 벡터 저장은 부분
+실패로 표시되고 Serinder AI 답변은 사용할 수 없습니다.
 
 두 번째 터미널에서 프론트엔드를 실행합니다. Vite가 `/api` 요청을 `http://localhost:8080`으로 전달합니다.
 
@@ -50,7 +60,7 @@ npm run dev -- --host 127.0.0.1
 | `DB_PASSWORD` | `serinder` | 데이터베이스 비밀번호 |
 | `CALENDAR_SUBSCRIPTION_ENCRYPTION_KEY` | 로컬 개발 전용 키 | ICS URL AES-256-GCM 암호화 키(Base64 인코딩한 32바이트). 운영에서는 반드시 고유 키로 교체 |
 | `CALENDAR_SUBSCRIPTION_REFRESH_INTERVAL_MS` | `3600000` | 활성 ICS 구독 자동 갱신 간격(밀리초) |
-| `OPENAI_API_KEY` | 없음 | eCampus 자료 임베딩과 Serinder AI 답변에 사용하는 API 키 |
+| `OPENAI_API_KEY` | 없음 | eCampus 자료 임베딩과 Serinder AI 답변에 사용하는 API 키. 로컬 `.env`에만 저장 |
 | `SPRING_AI_MODEL_EMBEDDING` | `none` | `openai`로 설정하면 임베딩 모델 활성화 |
 | `SPRING_AI_MODEL_CHAT` | `none` | `openai`로 설정하면 답변 모델 활성화 |
 | `OPENAI_EMBEDDING_MODEL` | `text-embedding-3-small` | 1,536차원 임베딩 모델 |

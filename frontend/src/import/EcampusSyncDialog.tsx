@@ -153,6 +153,12 @@ function syncErrorMessage(cause: unknown) {
     if (cause.error.code === 'ECAMPUS_INVALID_CREDENTIALS') {
       return '학번과 비밀번호를 확인해 주세요.';
     }
+    if (cause.error.code === 'ECAMPUS_PORTAL_LOGIN_FAILED') {
+      return '세종 포털 로그인에 실패했습니다. 잠시 후 다시 시도해 주세요.';
+    }
+    if (cause.error.code === 'ECAMPUS_SSO_FAILED') {
+      return '집현캠퍼스 연결에 실패했습니다. 잠시 후 다시 시도해 주세요.';
+    }
     if (cause.status === 502) {
       return '세종대학교 연결이 원활하지 않습니다. 잠시 후 다시 시도해 주세요.';
     }

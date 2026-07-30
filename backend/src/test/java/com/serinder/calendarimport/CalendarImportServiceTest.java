@@ -186,9 +186,9 @@ class CalendarImportServiceTest {
 
         assertThat(events.findByUserIdAndSourceUid(userId, "event-1").orElseThrow().getSourceStatus())
                 .isEqualTo(ImportedEvent.SourceStatus.ACTIVE);
-        assertThat(histories.findAllByUserIdOrderByImportedAtDesc(userId).getFirst().getStatus())
+        assertThat(histories.findAllByUserIdOrderByImportedAtDesc(userId).get(0).getStatus())
                 .isEqualTo(ImportHistory.Status.FAILED);
-        assertThat(histories.findAllByUserIdOrderByImportedAtDesc(userId).getFirst().getErrorSummary())
+        assertThat(histories.findAllByUserIdOrderByImportedAtDesc(userId).get(0).getErrorSummary())
                 .isEqualTo("EMPTY_CALENDAR");
     }
 
@@ -224,7 +224,7 @@ class CalendarImportServiceTest {
         assertThat(events.findByUserIdAndSourceUid(userId, "event-1").orElseThrow().getSummary())
                 .isEqualTo("Original title");
         assertThat(events.findByUserIdAndSourceUid(userId, "event-2")).isEmpty();
-        ImportHistory latest = histories.findAllByUserIdOrderByImportedAtDesc(userId).getFirst();
+        ImportHistory latest = histories.findAllByUserIdOrderByImportedAtDesc(userId).get(0);
         assertThat(latest.getStatus()).isEqualTo(ImportHistory.Status.FAILED);
         assertThat(latest.getErrorSummary()).isEqualTo("IMPORT_FAILED");
     }
@@ -269,7 +269,7 @@ class CalendarImportServiceTest {
                 .isInstanceOf(CalendarImportFailedException.class)
                 .hasMessage("IMPORT_FAILED");
 
-        ImportHistory latest = histories.findAllByUserIdOrderByImportedAtDesc(userId).getFirst();
+        ImportHistory latest = histories.findAllByUserIdOrderByImportedAtDesc(userId).get(0);
         assertThat(latest.getStatus()).isEqualTo(ImportHistory.Status.FAILED);
         assertThat(latest.getErrorSummary()).isEqualTo("READ_FAILED");
     }
