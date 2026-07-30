@@ -57,3 +57,30 @@ it('opens calendar integration from the sidebar footer', () => {
   fireEvent.click(button);
   expect(onOpenIntegration).toHaveBeenCalledTimes(1);
 });
+
+it('opens eCampus sync above the ICS integration launcher', () => {
+  const onOpenEcampusSync = vi.fn();
+  render(<Sidebar view="all" onView={vi.fn()}
+    onOpenEcampusSync={onOpenEcampusSync} onOpenIntegration={vi.fn()} />);
+
+  const ecampus = screen.getByRole('button', { name: 'eCampus 동기화' });
+  const ics = screen.getByRole('button', { name: 'ICS 연동하기' });
+  expect(ecampus.compareDocumentPosition(ics) & Node.DOCUMENT_POSITION_FOLLOWING)
+    .toBeTruthy();
+  expect(screen.getByText('일정과 검색 자료 가져오기')).toBeInTheDocument();
+
+  fireEvent.click(ecampus);
+  expect(onOpenEcampusSync).toHaveBeenCalledTimes(1);
+});
+
+it('opens Serinder AI from the sidebar footer', () => {
+  const onOpenAi = vi.fn();
+  render(<Sidebar view="all" onView={vi.fn()} onOpenAi={onOpenAi} />);
+
+  const button = screen.getByRole('button', { name: 'Serinder AI' });
+  expect(button.closest('footer')).toHaveClass('sidebar-footer');
+  expect(screen.getByText('동기화한 학습 자료에 질문하기')).toBeInTheDocument();
+
+  fireEvent.click(button);
+  expect(onOpenAi).toHaveBeenCalledTimes(1);
+});

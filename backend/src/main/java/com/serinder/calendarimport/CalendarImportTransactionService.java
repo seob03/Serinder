@@ -12,6 +12,7 @@ import java.time.Instant;
 import java.util.LinkedHashMap;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -39,7 +40,12 @@ public class CalendarImportTransactionService {
     }
 
     @Transactional
-    public ImportResult importSnapshot(UUID userId, UUID historyId, InputStream input) {
+    public ImportResult importSnapshot(
+            UUID userId,
+            UUID historyId,
+            InputStream input,
+            MissingEventPolicy missingEventPolicy) {
+        Objects.requireNonNull(missingEventPolicy, "missingEventPolicy");
         acquireLock(userId);
         ParsedCalendar calendar = parser.parse(input);
         if (calendar.events().isEmpty()) {
@@ -79,15 +85,20 @@ public class CalendarImportTransactionService {
 
         Set<String> presentUids = snapshot.keySet();
         int archived = 0;
-        for (ImportedEvent existing : events.findByUserIdAndSourceStatus(userId, ImportedEvent.SourceStatus.ACTIVE)) {
-            if (!presentUids.contains(existing.getSourceUid())) {
-                existing.archive(now);
-                events.save(existing);
-                archived++;
+        if (missingEventPolicy == MissingEventPolicy.ARCHIVE_MISSING) {
+            for (ImportedEvent existing :
+                    events.findByUserIdAndSourceStatus(
+                            userId, ImportedEvent.SourceStatus.ACTIVE)) {
+                if (!presentUids.contains(existing.getSourceUid())) {
+                    existing.archive(now);
+                    events.save(existing);
+                    archived++;
+                }
             }
         }
 
         return new ImportResult(
+                snapshot.size(),
                 created, updated, archived, restored,
                 calendar.skipped().size(), calendar.skipped());
     }

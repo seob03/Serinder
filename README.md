@@ -1,6 +1,6 @@
 # 세린더 (Serinder)
 
-세린더는 eCampus에서 내려받은 ICS 수업 일정과 개인 할 일을 한 달력에서 관리하는 로컬 실행형 MVP입니다. 일정 재가져오기 시 원본 변경을 병합하면서 사용자가 기록한 완료 상태와 메모를 유지합니다.
+세린더는 eCampus 일정과 학습 자료, 개인 할 일을 함께 관리하는 로컬 실행형 서비스입니다. 세종대학교 계정으로 일회성 동기화를 실행하면 일정은 캘린더에 반영하고 공지·과제·퀴즈·온라인 강의 본문은 pgvector에 저장합니다. Serinder AI는 동기화된 본문만 검색해 출처와 함께 답하며 일정이나 Todo를 변경하지 않습니다.
 
 ## 준비물
 
@@ -17,12 +17,17 @@
 docker compose up -d db
 ```
 
-첫 번째 터미널에서 백엔드를 실행합니다.
+첫 번째 터미널에서 백엔드를 실행합니다. eCampus 학습 자료 저장과 Serinder AI를 사용하려면 OpenAI 모델을 함께 활성화합니다.
 
 ```bash
 cd backend
+OPENAI_API_KEY=... \
+SPRING_AI_MODEL_EMBEDDING=openai \
+SPRING_AI_MODEL_CHAT=openai \
 ./mvnw spring-boot:run
 ```
+
+OpenAI 설정 없이도 캘린더와 Todo, eCampus 일정 동기화는 실행할 수 있습니다. 이 경우 학습 자료 벡터 저장은 부분 실패로 표시되고 Serinder AI 답변은 사용할 수 없습니다.
 
 두 번째 터미널에서 프론트엔드를 실행합니다. Vite가 `/api` 요청을 `http://localhost:8080`으로 전달합니다.
 
@@ -45,6 +50,17 @@ npm run dev -- --host 127.0.0.1
 | `DB_PASSWORD` | `serinder` | 데이터베이스 비밀번호 |
 | `CALENDAR_SUBSCRIPTION_ENCRYPTION_KEY` | 로컬 개발 전용 키 | ICS URL AES-256-GCM 암호화 키(Base64 인코딩한 32바이트). 운영에서는 반드시 고유 키로 교체 |
 | `CALENDAR_SUBSCRIPTION_REFRESH_INTERVAL_MS` | `3600000` | 활성 ICS 구독 자동 갱신 간격(밀리초) |
+| `OPENAI_API_KEY` | 없음 | eCampus 자료 임베딩과 Serinder AI 답변에 사용하는 API 키 |
+| `SPRING_AI_MODEL_EMBEDDING` | `none` | `openai`로 설정하면 임베딩 모델 활성화 |
+| `SPRING_AI_MODEL_CHAT` | `none` | `openai`로 설정하면 답변 모델 활성화 |
+| `OPENAI_EMBEDDING_MODEL` | `text-embedding-3-small` | 1,536차원 임베딩 모델 |
+| `OPENAI_CHAT_MODEL` | `gpt-4.1-mini` | 읽기 전용 답변 생성 모델 |
+| `ECAMPUS_PORTAL_LOGIN_PAGE_URL` | 세종 포털 로그인 페이지 | 포털 로그인 준비 URL |
+| `ECAMPUS_PORTAL_LOGIN_ACTION_URL` | 세종 포털 로그인 처리 페이지 | 포털 로그인 Form 전송 URL |
+| `ECAMPUS_PORTAL_REDIRECT_URL` | 빈 값 | 포털의 `rtUrl` 값. 필요할 때 환경별로 설정 |
+| `ECAMPUS_SSO_URL` | 집현캠퍼스 `/sso/sso.php` | Moodle 세션 발급 SSO URL |
+| `ECAMPUS_EXPORT_URL` | 집현캠퍼스 캘린더 내보내기 페이지 | 자동 ICS export 진입점 |
+| `ECAMPUS_DASHBOARD_URL` | 집현캠퍼스 대시보드 | 강좌와 학습 자료 수집 시작점 |
 
 운영 환경에서는 기본 자격 증명을 사용하지 마세요.
 
@@ -81,10 +97,14 @@ npm run e2e
 - ICS 구독 URL은 HTTPS 공개 호스트만 허용하고 AES-256-GCM으로 암호화해 저장합니다. 리다이렉트는 따르지 않으며 응답 본문도 5MB로 제한합니다.
 - 가져온 일정의 제목·시간·강좌 등 원본 필드는 읽기 전용입니다. 완료 상태와 개인 메모만 사용자가 변경할 수 있습니다.
 - 빈 캘린더를 다시 가져와 기존 일정을 한꺼번에 보관 처리하는 동작은 거부됩니다.
+- 세종대학교 학번과 비밀번호는 일회성 동기화 요청 동안에만 사용하며 DB에 저장하지 않습니다. 포털·SSO·Moodle 쿠키도 동기화가 끝나면 메모리에서 폐기합니다.
+- eCampus 쿠키, 비밀번호와 토큰 값은 로그에 기록하지 않습니다. 일정과 학습 자료 수집 중 한쪽만 실패하면 성공한 결과를 보존하고 응답을 부분 성공으로 표시합니다.
+- RAG 검색 SQL은 현재 로그인한 사용자 ID를 문서와 청크 양쪽에 적용합니다. 질문과 답변은 영구 저장하지 않으며 출처 링크는 검색 결과에서 서버가 구성합니다.
 
 ## MVP 범위 밖
 
-- 학교 포털 직접 로그인, 자동 동기화, 주기적 백그라운드 가져오기
+- 세종 포털 자격 증명을 장기 저장하는 주기적 eCampus 백그라운드 동기화
+- AI가 일정이나 Todo를 생성·수정·삭제하는 Agent 기능
 - 이메일 인증·비밀번호 재설정·소셜 로그인
 - 일정 공유, 팀 협업, 알림, 반복 개인 할 일
 - 모바일 전용 내비게이션과 네이티브 앱

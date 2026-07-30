@@ -1,0 +1,219 @@
+package com.serinder.ecampus.rag;
+
+import com.serinder.ecampus.EcampusHttpSession;
+import com.serinder.ecampus.EcampusProperties;
+import com.serinder.ecampus.rag.parser.AssignmentDocumentParser;
+import com.serinder.ecampus.rag.parser.EcampusActivityLink;
+import com.serinder.ecampus.rag.parser.EcampusCourseLink;
+import com.serinder.ecampus.rag.parser.EcampusCourseParser;
+import com.serinder.ecampus.rag.parser.EcampusDocumentParsingException;
+import com.serinder.ecampus.rag.parser.OnlineLectureDocumentParser;
+import com.serinder.ecampus.rag.parser.QuizDocumentParser;
+import com.serinder.ecampus.rag.parser.UbboardDocumentParser;
+import java.io.IOException;
+import java.io.InputStream;
+import java.net.URI;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import org.springframework.stereotype.Component;
+
+@Component
+public final class EcampusContentCollector {
+    private static final int MAX_COURSES = 100;
+    private static final int MAX_ACTIVITIES = 1_000;
+
+    private final EcampusProperties properties;
+    private final EcampusCourseParser courseParser = new EcampusCourseParser();
+    private final UbboardDocumentParser ubboardParser = new UbboardDocumentParser();
+    private final AssignmentDocumentParser assignmentParser = new AssignmentDocumentParser();
+    private final QuizDocumentParser quizParser = new QuizDocumentParser();
+    private final OnlineLectureDocumentParser onlineLectureParser =
+            new OnlineLectureDocumentParser();
+
+    public EcampusContentCollector(EcampusProperties properties) {
+        this.properties = properties;
+        if (properties.maxHtmlResponseBytes() < 1) {
+            throw new IllegalArgumentException(
+                    "maxHtmlResponseBytes must be greater than zero");
+        }
+    }
+
+    public ContentCollectionResult collect(EcampusHttpSession session) {
+        String dashboard = fetchHtml(
+                session, requireSameOrigin(properties.dashboardUrl()), "DASHBOARD_FETCH_FAILED");
+        List<EcampusCourseLink> courses = courseParser.parseCourseLinks(
+                dashboard, properties.dashboardUrl()).stream().limit(MAX_COURSES).toList();
+        List<CollectedDocument> documents = new ArrayList<>();
+        List<ContentCollectionFailure> failures = new ArrayList<>();
+        Map<String, EcampusActivityLink> activities = new LinkedHashMap<>();
+
+        for (EcampusCourseLink course : courses) {
+            collectCourseActivities(session, course, activities, failures);
+            if (activities.size() >= MAX_ACTIVITIES) {
+                break;
+            }
+        }
+
+        for (EcampusActivityLink activity : activities.values()) {
+            try {
+                String html = fetchHtml(
+                        session, requireSameOrigin(activity.sourceUrl()), "FETCH_FAILED");
+                documents.add(parseDocument(html, activity));
+            } catch (CollectionException exception) {
+                failures.add(failure(activity, exception.reasonCode()));
+            } catch (EcampusDocumentParsingException exception) {
+                failures.add(failure(activity, exception.getReasonCode()));
+            }
+        }
+        return new ContentCollectionResult(documents, failures);
+    }
+
+    private void collectCourseActivities(
+            EcampusHttpSession session,
+            EcampusCourseLink course,
+            Map<String, EcampusActivityLink> activities,
+            List<ContentCollectionFailure> failures) {
+        String courseHtml;
+        try {
+            courseHtml = fetchHtml(
+                    session, requireSameOrigin(course.sourceUrl()), "COURSE_FETCH_FAILED");
+        } catch (CollectionException exception) {
+            return;
+        }
+        addActivities(
+                activities,
+                courseParser.parseActivityLinks(
+                        courseHtml,
+                        course.sourceUrl(),
+                        course.externalCourseId(),
+                        course.courseName()));
+
+        for (URI boardUrl : courseParser.parseNoticeBoardLinks(
+                courseHtml, course.sourceUrl())) {
+            if (activities.size() >= MAX_ACTIVITIES) {
+                return;
+            }
+            try {
+                URI safeBoardUrl = requireSameOrigin(boardUrl);
+                String boardHtml = fetchHtml(session, safeBoardUrl, "FETCH_FAILED");
+                addActivities(
+                        activities,
+                        courseParser.parseActivityLinks(
+                                boardHtml,
+                                safeBoardUrl,
+                                course.externalCourseId(),
+                                course.courseName()));
+            } catch (CollectionException exception) {
+                failures.add(new ContentCollectionFailure(
+                        EcampusSourceType.NOTICE,
+                        "ubboard:list",
+                        exception.reasonCode()));
+            }
+        }
+    }
+
+    private void addActivities(
+            Map<String, EcampusActivityLink> target,
+            List<EcampusActivityLink> discovered) {
+        for (EcampusActivityLink activity : discovered) {
+            if (target.size() >= MAX_ACTIVITIES) {
+                return;
+            }
+            if (sameOrigin(activity.sourceUrl())) {
+                target.putIfAbsent(activity.externalId(), activity);
+            }
+        }
+    }
+
+    private CollectedDocument parseDocument(
+            String html, EcampusActivityLink activity) {
+        return switch (activity.sourceType()) {
+            case NOTICE -> ubboardParser.parse(html, activity);
+            case ASSIGNMENT -> assignmentParser.parse(html, activity);
+            case QUIZ -> quizParser.parse(html, activity);
+            case ONLINE_LECTURE -> onlineLectureParser.parse(html, activity);
+        };
+    }
+
+    private ContentCollectionFailure failure(
+            EcampusActivityLink activity, String reasonCode) {
+        return new ContentCollectionFailure(
+                activity.sourceType(),
+                activity.externalId(),
+                reasonCode);
+    }
+
+    private String fetchHtml(
+            EcampusHttpSession session, URI uri, String failureCode) {
+        HttpRequest request = HttpRequest.newBuilder(uri)
+                .timeout(properties.requestTimeout())
+                .header("Accept", "text/html,application/xhtml+xml")
+                .header("User-Agent", "Serinder-eCampus-Connector/1.0")
+                .GET()
+                .build();
+        HttpResponse<InputStream> response =
+                session.send(request, HttpResponse.BodyHandlers.ofInputStream());
+        try (InputStream body = response.body()) {
+            if (response.statusCode() < 200 || response.statusCode() >= 300) {
+                throw new CollectionException(failureCode);
+            }
+            if (!sameOrigin(response.uri())) {
+                throw new CollectionException("CROSS_ORIGIN_REDIRECT");
+            }
+            long contentLength = response.headers()
+                    .firstValueAsLong("Content-Length")
+                    .orElse(-1);
+            if (contentLength > properties.maxHtmlResponseBytes()) {
+                throw new CollectionException("RESPONSE_TOO_LARGE");
+            }
+            byte[] bytes = body.readNBytes(properties.maxHtmlResponseBytes() + 1);
+            if (bytes.length > properties.maxHtmlResponseBytes()) {
+                throw new CollectionException("RESPONSE_TOO_LARGE");
+            }
+            return new String(bytes, StandardCharsets.UTF_8);
+        } catch (IOException exception) {
+            throw new CollectionException("RESPONSE_READ_FAILED");
+        }
+    }
+
+    private URI requireSameOrigin(URI uri) {
+        if (!sameOrigin(uri)) {
+            throw new CollectionException("CROSS_ORIGIN_URL");
+        }
+        return uri;
+    }
+
+    private boolean sameOrigin(URI uri) {
+        URI origin = properties.dashboardUrl();
+        return uri != null
+                && origin.getScheme().equalsIgnoreCase(uri.getScheme())
+                && origin.getHost().equalsIgnoreCase(uri.getHost())
+                && effectivePort(origin) == effectivePort(uri)
+                && uri.getUserInfo() == null;
+    }
+
+    private int effectivePort(URI uri) {
+        if (uri.getPort() >= 0) {
+            return uri.getPort();
+        }
+        return "https".equalsIgnoreCase(uri.getScheme()) ? 443 : 80;
+    }
+
+    private static final class CollectionException extends RuntimeException {
+        private final String reasonCode;
+
+        private CollectionException(String reasonCode) {
+            super(reasonCode);
+            this.reasonCode = reasonCode;
+        }
+
+        private String reasonCode() {
+            return reasonCode;
+        }
+    }
+}

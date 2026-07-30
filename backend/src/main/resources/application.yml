@@ -7,6 +7,25 @@ server:
         same-site: lax
 
 spring:
+  ai:
+    model:
+      audio:
+        speech: none
+        transcription: none
+      chat: ${SPRING_AI_MODEL_CHAT:none}
+      embedding: ${SPRING_AI_MODEL_EMBEDDING:none}
+      image: none
+      moderation: none
+    openai:
+      api-key: ${OPENAI_API_KEY:}
+      embedding:
+        options:
+          model: ${OPENAI_EMBEDDING_MODEL:text-embedding-3-small}
+          dimensions: 1536
+      chat:
+        options:
+          model: ${OPENAI_CHAT_MODEL:gpt-4.1-mini}
+          temperature: 0.1
   servlet:
     multipart:
       max-file-size: 5MB
@@ -27,3 +46,18 @@ serinder:
     # Local-development fallback only. Set a unique 32-byte Base64 key in production.
     encryption-key-base64: ${CALENDAR_SUBSCRIPTION_ENCRYPTION_KEY:ZGV2LW9ubHktY2hhbmdlLW1lLTMyLWJ5dGUta2V5ISE=}
     refresh-interval-ms: ${CALENDAR_SUBSCRIPTION_REFRESH_INTERVAL_MS:3600000}
+  ecampus:
+    portal-login-page-url: ${ECAMPUS_PORTAL_LOGIN_PAGE_URL:https://portal.sejong.ac.kr/jsp/login/loginSSL.jsp}
+    portal-login-action-url: ${ECAMPUS_PORTAL_LOGIN_ACTION_URL:https://portal.sejong.ac.kr/jsp/login/login_action.jsp}
+    portal-redirect-url: '${ECAMPUS_PORTAL_REDIRECT_URL:}'
+    portal-referer: ${ECAMPUS_PORTAL_REFERER:https://portal.sejong.ac.kr/jsp/login/loginSSL.jsp}
+    sso-url: ${ECAMPUS_SSO_URL:https://ecampus.sejong.ac.kr/sso/sso.php}
+    export-url: ${ECAMPUS_EXPORT_URL:https://ecampus.sejong.ac.kr/calendar/export.php}
+    dashboard-url: ${ECAMPUS_DASHBOARD_URL:https://ecampus.sejong.ac.kr/dashboard.php}
+    connect-timeout: ${ECAMPUS_CONNECT_TIMEOUT:10s}
+    request-timeout: ${ECAMPUS_REQUEST_TIMEOUT:30s}
+    max-html-response-bytes: ${ECAMPUS_MAX_HTML_RESPONSE_BYTES:2097152}
+  rag:
+    embedding-dimensions: 1536
+    chunk-size: 1000
+    chunk-overlap: 150

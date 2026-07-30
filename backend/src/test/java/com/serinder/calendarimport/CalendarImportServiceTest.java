@@ -12,6 +12,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.UUID;
@@ -31,11 +32,13 @@ import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.testcontainers.containers.PostgreSQLContainer;
+import org.testcontainers.utility.DockerImageName;
 
 @SpringBootTest
 class CalendarImportServiceTest {
     private static final PostgreSQLContainer<?> POSTGRES =
-            new PostgreSQLContainer<>("postgres:17-alpine");
+            new PostgreSQLContainer<>(DockerImageName.parse("pgvector/pgvector:pg17")
+                    .asCompatibleSubstituteFor("postgres"));
 
     static {
         POSTGRES.start();
@@ -74,6 +77,18 @@ class CalendarImportServiceTest {
         ImportedEvent first = events.findByUserIdAndSourceUid(userId, "event-1").orElseThrow();
         states.saveAndFlush(new EventState(
                 UUID.randomUUID(), userId, first.getId(), true, Instant.now(), "시험 전에 복습", Instant.now()));
+        OffsetDateTime now = OffsetDateTime.now(ZoneOffset.UTC);
+        jdbc.update("""
+                insert into calendar_item_placements
+                    (id, user_id, item_type, item_id, scheduled_date, folder_id,
+                     display_order, user_modified, created_at, updated_at)
+                values (?, ?, 'IMPORTED_EVENT', ?, ?, null, 4, true, ?, ?)
+                """, UUID.randomUUID(), userId, first.getId(), LocalDate.of(2026, 7, 25), now, now);
+        jdbc.update("""
+                insert into calendar_item_order_overrides
+                    (id, user_id, calendar_date, item_type, item_id, display_order, created_at, updated_at)
+                values (?, ?, ?, 'IMPORTED_EVENT', ?, 7, ?, ?)
+                """, UUID.randomUUID(), userId, LocalDate.of(2026, 7, 25), first.getId(), now, now);
 
         ImportResult result = service.importCalendar(
                 userId, file("changed.ics", calendar("변경된 학교 제목", "20260721T020000Z")));
@@ -84,6 +99,17 @@ class CalendarImportServiceTest {
         assertThat(event.getSummary()).isEqualTo("변경된 학교 제목");
         assertThat(state.isCompleted()).isTrue();
         assertThat(state.getNote()).isEqualTo("시험 전에 복습");
+        assertThat(jdbc.queryForObject("""
+                select scheduled_date from calendar_item_placements
+                where user_id = ? and item_type = 'IMPORTED_EVENT' and item_id = ?
+                """, LocalDate.class, userId, event.getId()))
+                .isEqualTo(LocalDate.of(2026, 7, 25));
+        assertThat(jdbc.queryForObject("""
+                select display_order from calendar_item_order_overrides
+                where user_id = ? and calendar_date = ?
+                  and item_type = 'IMPORTED_EVENT' and item_id = ?
+                """, Integer.class, userId, LocalDate.of(2026, 7, 25), event.getId()))
+                .isEqualTo(7);
     }
 
     @Test
@@ -126,6 +152,31 @@ class CalendarImportServiceTest {
     }
 
     @Test
+    void rollingEcampusSnapshotKeepsEventsOutsideCurrentWindow() {
+        service.importCalendar(
+                userId,
+                "old.ics",
+                stream(calendarWithEvents(
+                        event("event-1", "First", "20260720T010000Z"),
+                        event("event-2", "Second", "20260722T010000Z"))),
+                MissingEventPolicy.KEEP_MISSING);
+
+        ImportResult result = service.importCalendar(
+                userId,
+                "new.ics",
+                stream(calendarWithEvents(
+                        event("event-1", "First", "20260720T010000Z"))),
+                MissingEventPolicy.KEEP_MISSING);
+
+        assertThat(result.processed()).isEqualTo(1);
+        assertThat(result.archived()).isZero();
+        assertThat(events.findByUserIdAndSourceUid(userId, "event-2")
+                        .orElseThrow()
+                        .getSourceStatus())
+                .isEqualTo(ImportedEvent.SourceStatus.ACTIVE);
+    }
+
+    @Test
     void emptyCalendarIsRejectedWithoutArchivingExistingEvents() {
         service.importCalendar(userId, file("initial.ics", calendar("Original title", "20260720T010000Z")));
 
@@ -154,6 +205,7 @@ class CalendarImportServiceTest {
                 event("event-1", "First", "20260720T010000Z"), missingUid)));
 
         assertThat(result.created()).isEqualTo(1);
+        assertThat(result.processed()).isEqualTo(1);
         assertThat(result.skipped()).isEqualTo(1);
         assertThat(result.skippedEvents()).singleElement()
                 .satisfies(skipped -> assertThat(skipped.reason()).isEqualTo("UID_MISSING"));
@@ -237,6 +289,10 @@ class CalendarImportServiceTest {
     private MockMultipartFile file(String filename, String content) {
         return new MockMultipartFile(
                 "file", filename, "text/calendar", content.getBytes(StandardCharsets.UTF_8));
+    }
+
+    private InputStream stream(String content) {
+        return new java.io.ByteArrayInputStream(content.getBytes(StandardCharsets.UTF_8));
     }
 
     private String calendar(String summary, String start) {

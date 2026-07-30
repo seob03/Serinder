@@ -26,6 +26,8 @@ interface SidebarProps {
   onDeleteColor?(id: string): Promise<void> | void;
   onReorderColors?(ids: string[]): Promise<void> | void;
   onOpenIntegration?(): void;
+  onOpenEcampusSync?(): void;
+  onOpenAi?(): void;
   userEmail?: string;
   onLogout?(): Promise<void> | void;
   onTodoContextMenu?(item: CalendarItem, x: number, y: number): void;
@@ -61,6 +63,16 @@ export function Sidebar(props: SidebarProps) {
       onDeleteColor={props.onDeleteColor} onReorderColors={props.onReorderColors} />
     </div>
     <footer className="sidebar-footer">
+      <button className="integration-launch ai-launch" type="button"
+        aria-label="Serinder AI" onClick={props.onOpenAi}>
+        <span className="integration-launch-icon" aria-hidden="true">AI</span>
+        <span><strong>Serinder AI</strong><small>동기화한 학습 자료에 질문하기</small></span>
+      </button>
+      <button className="integration-launch ecampus-launch" type="button"
+        aria-label="eCampus 동기화" onClick={props.onOpenEcampusSync}>
+        <span className="integration-launch-icon"><LinkIcon /></span>
+        <span><strong>eCampus 동기화</strong><small>일정과 검색 자료 가져오기</small></span>
+      </button>
       <button className="integration-launch" type="button" aria-label="ICS 연동하기" onClick={props.onOpenIntegration}>
         <span className="integration-launch-icon"><LinkIcon /></span>
         <span><strong>ICS 연동하기</strong><small>파일 또는 URL로 일정 가져오기</small></span>

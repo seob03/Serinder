@@ -17,6 +17,8 @@ import com.serinder.calendarimport.ConcurrentImportException;
 import com.serinder.calendarimport.ImportTooLargeException;
 import com.serinder.calendarimport.InvalidCalendarException;
 import com.serinder.calendarsubscription.CalendarSubscriptionRefreshException;
+import com.serinder.ecampus.EcampusAuthenticationException;
+import com.serinder.ecampus.EcampusCalendarExportException;
 import com.serinder.todo.TodoColorAlreadyExistsException;
 import org.springframework.web.multipart.MaxUploadSizeExceededException;
 
@@ -77,6 +79,29 @@ public class GlobalExceptionHandler {
     ResponseEntity<ApiError> subscriptionRefreshFailed(HttpServletRequest request) {
         return ResponseEntity.status(HttpStatus.BAD_GATEWAY).body(error(
                 "CALENDAR_REFRESH_FAILED", "Calendar subscription refresh failed", Map.of(), request));
+    }
+
+    @ExceptionHandler(EcampusAuthenticationException.class)
+    ResponseEntity<ApiError> ecampusAuthentication(
+            EcampusAuthenticationException exception, HttpServletRequest request) {
+        HttpStatus status = exception.isInvalidCredentials()
+                ? HttpStatus.UNAUTHORIZED
+                : HttpStatus.BAD_GATEWAY;
+        return ResponseEntity.status(status).body(error(
+                exception.getCode(),
+                "eCampus authentication failed",
+                Map.of(),
+                request));
+    }
+
+    @ExceptionHandler(EcampusCalendarExportException.class)
+    ResponseEntity<ApiError> ecampusCalendarExport(
+            EcampusCalendarExportException exception, HttpServletRequest request) {
+        return ResponseEntity.status(HttpStatus.BAD_GATEWAY).body(error(
+                exception.getCode(),
+                "eCampus calendar export failed",
+                Map.of(),
+                request));
     }
 
     @ExceptionHandler(ResourceNotFoundException.class)

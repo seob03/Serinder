@@ -12,6 +12,7 @@ import {
 } from '../api/calendar';
 import { TodoEditor } from '../todos/TodoEditor';
 import { CalendarIntegrationDialog } from '../import/CalendarIntegrationDialog';
+import { EcampusSyncDialog } from '../import/EcampusSyncDialog';
 import { reorderForDateAt, sortItemsForDate } from '../todos/todoScheduling';
 import {
   addDaysToDateKey, CalendarBoard, itemsForDate, localDateKey, seoulDateKey,
@@ -25,6 +26,7 @@ import { WeeklyItemDialog } from './WeeklyItemDialog';
 import { ItemContextMenu } from './ItemContextMenu';
 import { ChevronIcon } from './Icons';
 import { ConfirmDialog } from './ConfirmDialog';
+import { SerinderAiPanel } from '../ai/SerinderAiPanel';
 
 interface DashboardPageProps {
   userEmail?: string;
@@ -47,6 +49,8 @@ export function DashboardPage({ userEmail, onLogout }: DashboardPageProps = {}) 
   const [subscription, setSubscription] = useState<CalendarSubscription>({ configured: false });
   const [dataRevision, setDataRevision] = useState(0);
   const [integrationOpen, setIntegrationOpen] = useState(false);
+  const [ecampusSyncOpen, setEcampusSyncOpen] = useState(false);
+  const [aiOpen, setAiOpen] = useState(false);
   const [view, setView] = useState<'all' | 'remaining'>('all');
   const [leftPanelOpen, setLeftPanelOpen] = useState(true);
   const [weekLeftPanelOpen, setWeekLeftPanelOpen] = useState(false);
@@ -515,6 +519,7 @@ export function DashboardPage({ userEmail, onLogout }: DashboardPageProps = {}) 
   function showMonth() {
     setMonth(dateFromKey(`${weekStart.slice(0, 7)}-01`));
     setCalendarView('month');
+    setAiOpen(false);
     clearTransientPanels();
   }
 
@@ -588,7 +593,22 @@ export function DashboardPage({ userEmail, onLogout }: DashboardPageProps = {}) 
         onUpdateRecurring={changeRecurring} onDeleteRecurring={removeRecurring}
         palette={palette} onAddColor={addPaletteColor}
         onDeleteColor={removePaletteColor} onReorderColors={reorderPalette}
-        onSelectTodo={selectItem} onOpenIntegration={() => setIntegrationOpen(true)}
+        onSelectTodo={selectItem}
+        onOpenAi={() => {
+          setAiOpen(true);
+          setEcampusSyncOpen(false);
+          setIntegrationOpen(false);
+        }}
+        onOpenEcampusSync={() => {
+          setAiOpen(false);
+          setEcampusSyncOpen(true);
+          setIntegrationOpen(false);
+        }}
+        onOpenIntegration={() => {
+          setAiOpen(false);
+          setEcampusSyncOpen(false);
+          setIntegrationOpen(true);
+        }}
         userEmail={userEmail} onLogout={onLogout} onTodoContextMenu={showContextMenu} /></div>
     </div>
     <main className="dashboard-main">
@@ -599,6 +619,7 @@ export function DashboardPage({ userEmail, onLogout }: DashboardPageProps = {}) 
         onExpandWeek={() => {
           setWeekStart(startOfWeekKey(selectedDate));
           setCalendarView('week');
+          setAiOpen(false);
           clearTransientPanels();
         }}
         onContextMenu={showContextMenu}
@@ -665,6 +686,10 @@ export function DashboardPage({ userEmail, onLogout }: DashboardPageProps = {}) 
     onClose={() => setIntegrationOpen(false)} onImported={reloadCalendarData}
     onSaveSubscription={saveSubscription} onRefreshSubscription={refreshSubscription}
     onDeleteSubscription={removeSubscription} />
+  <EcampusSyncDialog open={ecampusSyncOpen}
+    onClose={() => setEcampusSyncOpen(false)}
+    onSynced={reloadCalendarData} />
+  {aiOpen && <SerinderAiPanel onClose={() => setAiOpen(false)} />}
   {contextMenu && <ItemContextMenu {...contextMenu} onClose={() => setContextMenu(null)}
     onArchive={(item) => void archiveItem(item)}
     onRequestDelete={(item) => { setContextMenu(null); setDeleteCandidate(item); }} />}

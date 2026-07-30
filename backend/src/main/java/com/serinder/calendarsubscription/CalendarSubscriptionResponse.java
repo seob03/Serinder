@@ -12,6 +12,7 @@ public record CalendarSubscriptionResponse(
         Instant lastRefreshedAt,
         String lastError,
         Instant lastErrorAt,
+        Integer processed,
         Integer created,
         Integer updated,
         Integer archived,
@@ -21,7 +22,8 @@ public record CalendarSubscriptionResponse(
 
     static CalendarSubscriptionResponse unconfigured() {
         return new CalendarSubscriptionResponse(
-                false, null, null, null, null, null, null, null, null, null, null);
+                false, null, null, null, null, null,
+                null, null, null, null, null, null);
     }
 
     static CalendarSubscriptionResponse from(CalendarSubscription subscription, ImportResult result) {
@@ -32,6 +34,7 @@ public record CalendarSubscriptionResponse(
                 subscription.getLastRefreshedAt(),
                 subscription.getLastError(),
                 subscription.getLastErrorAt(),
+                result == null ? null : result.processed(),
                 result == null ? null : result.created(),
                 result == null ? null : result.updated(),
                 result == null ? null : result.archived(),

@@ -4,6 +4,7 @@ import com.serinder.calendarimport.CalendarImportService;
 import com.serinder.calendarimport.ConcurrentImportException;
 import com.serinder.calendarimport.ImportTooLargeException;
 import com.serinder.calendarimport.InvalidCalendarException;
+import com.serinder.calendarimport.MissingEventPolicy;
 import com.serinder.calendarimport.model.ImportResult;
 import com.serinder.common.ResourceNotFoundException;
 import java.io.ByteArrayInputStream;
@@ -73,7 +74,10 @@ public class CalendarSubscriptionService {
             URI uri = validator.validate(decryptedUrl);
             byte[] content = fetcher.fetch(uri);
             ImportResult result = imports.importCalendar(
-                    userId, "calendar-subscription.ics", new ByteArrayInputStream(content));
+                    userId,
+                    "calendar-subscription.ics",
+                    new ByteArrayInputStream(content),
+                    MissingEventPolicy.KEEP_MISSING);
             CalendarSubscription current = subscriptions.findById(subscription.getId())
                     .orElseThrow(ResourceNotFoundException::new);
             current.refreshed(Instant.now());
