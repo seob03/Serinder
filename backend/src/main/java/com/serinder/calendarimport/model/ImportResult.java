@@ -3,6 +3,7 @@ package com.serinder.calendarimport.model;
 import java.util.List;
 
 public record ImportResult(
+        int processed,
         int created,
         int updated,
         int archived,

@@ -7,6 +7,7 @@ export interface SkippedEvent {
 }
 
 export interface ImportResult {
+  processed: number;
   created: number;
   updated: number;
   archived: number;

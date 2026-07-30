@@ -24,14 +24,38 @@ public class CalendarImportService {
         if (file.getSize() > MAX_FILE_BYTES) {
             throw new ImportTooLargeException();
         }
-        return importCalendar(userId, safeFilename(file.getOriginalFilename()), () -> file.getInputStream());
+        return importCalendar(
+                userId,
+                safeFilename(file.getOriginalFilename()),
+                () -> file.getInputStream(),
+                MissingEventPolicy.ARCHIVE_MISSING);
     }
 
     public ImportResult importCalendar(UUID userId, String sourceName, InputStream input) {
-        return importCalendar(userId, safeFilename(sourceName), () -> input);
+        return importCalendar(
+                userId,
+                safeFilename(sourceName),
+                () -> input,
+                MissingEventPolicy.ARCHIVE_MISSING);
     }
 
-    private ImportResult importCalendar(UUID userId, String filename, InputSupplier inputSupplier) {
+    public ImportResult importCalendar(
+            UUID userId,
+            String sourceName,
+            InputStream input,
+            MissingEventPolicy missingEventPolicy) {
+        return importCalendar(
+                userId,
+                safeFilename(sourceName),
+                () -> input,
+                missingEventPolicy);
+    }
+
+    private ImportResult importCalendar(
+            UUID userId,
+            String filename,
+            InputSupplier inputSupplier,
+            MissingEventPolicy missingEventPolicy) {
         ImportHistory history;
         try {
             history = histories.start(userId, filename);
@@ -39,7 +63,8 @@ public class CalendarImportService {
             throw new CalendarImportFailedException();
         }
         try (InputStream input = inputSupplier.open()) {
-            ImportResult result = transactions.importSnapshot(userId, history.getId(), input);
+            ImportResult result = transactions.importSnapshot(
+                    userId, history.getId(), input, missingEventPolicy);
             histories.succeed(userId, history.getId(), result);
             return result;
         } catch (RuntimeException exception) {

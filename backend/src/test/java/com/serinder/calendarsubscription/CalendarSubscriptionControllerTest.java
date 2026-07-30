@@ -143,6 +143,33 @@ class CalendarSubscriptionControllerTest {
     }
 
     @Test
+    void refreshKeepsEventsMissingFromTheCurrentRollingWindow() throws Exception {
+        saveSubscription("student@example.com", URL);
+        when(fetcher.fetch(any(URI.class)))
+                .thenReturn(calendarWithEvents(
+                        event("event-1", "First", "20260720T010000Z"),
+                        event("event-2", "Second", "20260722T010000Z")))
+                .thenReturn(calendarWithEvents(
+                        event("event-1", "First", "20260720T010000Z")));
+
+        mvc.perform(post("/api/calendar-subscriptions/refresh")
+                        .with(user("student@example.com")).with(csrf()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.processed").value(2));
+
+        mvc.perform(post("/api/calendar-subscriptions/refresh")
+                        .with(user("student@example.com")).with(csrf()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.processed").value(1))
+                .andExpect(jsonPath("$.archived").value(0));
+
+        assertThat(events.findByUserIdAndSourceUid(userId, "event-2")
+                        .orElseThrow()
+                        .getSourceStatus())
+                .isEqualTo(ImportedEvent.SourceStatus.ACTIVE);
+    }
+
+    @Test
     void failedRefreshRecordsSanitizedErrorAndPreservesCalendar() throws Exception {
         saveSubscription("student@example.com", URL);
         when(fetcher.fetch(any(URI.class)))
@@ -239,10 +266,21 @@ class CalendarSubscriptionControllerTest {
     }
 
     private byte[] calendar(String uid, String summary, String startsAt) {
-        return ("""
-                BEGIN:VCALENDAR
-                VERSION:2.0
-                PRODID:-//Serinder//Subscription Test//EN
+        return calendarWithEvents(event(uid, summary, startsAt));
+    }
+
+    private byte[] calendarWithEvents(String... events) {
+        String content = "BEGIN:VCALENDAR\n"
+                + "VERSION:2.0\n"
+                + "PRODID:-//Serinder//Subscription Test//EN\n"
+                + String.join("", events)
+                + "END:VCALENDAR\n";
+        return content.replace("\n", "\r\n")
+                .getBytes(StandardCharsets.UTF_8);
+    }
+
+    private String event(String uid, String summary, String startsAt) {
+        return """
                 BEGIN:VEVENT
                 UID:%s
                 SUMMARY:%s
@@ -250,8 +288,6 @@ class CalendarSubscriptionControllerTest {
                 DTSTART:%s
                 DTEND:20260721T030000Z
                 END:VEVENT
-                END:VCALENDAR
-                """.formatted(uid, summary, startsAt)).replace("\n", "\r\n")
-                .getBytes(StandardCharsets.UTF_8);
+                """.formatted(uid, summary, startsAt);
     }
 }
