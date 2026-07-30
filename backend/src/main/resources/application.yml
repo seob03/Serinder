@@ -12,7 +12,7 @@ spring:
       audio:
         speech: none
         transcription: none
-      chat: none
+      chat: ${SPRING_AI_MODEL_CHAT:none}
       embedding: ${SPRING_AI_MODEL_EMBEDDING:none}
       image: none
       moderation: none
@@ -22,6 +22,10 @@ spring:
         options:
           model: ${OPENAI_EMBEDDING_MODEL:text-embedding-3-small}
           dimensions: 1536
+      chat:
+        options:
+          model: ${OPENAI_CHAT_MODEL:gpt-4.1-mini}
+          temperature: 0.1
   servlet:
     multipart:
       max-file-size: 5MB
