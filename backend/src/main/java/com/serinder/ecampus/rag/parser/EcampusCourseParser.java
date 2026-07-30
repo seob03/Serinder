@@ -60,7 +60,9 @@ public final class EcampusCourseParser {
             URI sourceUrl = resolve(pageUri, anchor.attr("href"));
             ActivityIdentity identity = identity(sourceUrl);
             String title = linkText(anchor);
-            if (identity == null || !hasText(title)) {
+            if (identity == null
+                    || !allowedOnPage(identity.sourceType(), pageUri)
+                    || !hasText(title)) {
                 continue;
             }
             activities.putIfAbsent(identity.externalId(), new EcampusActivityLink(
@@ -72,6 +74,14 @@ public final class EcampusCourseParser {
                     sourceUrl));
         }
         return List.copyOf(activities.values());
+    }
+
+    private boolean allowedOnPage(EcampusSourceType sourceType, URI pageUri) {
+        String pagePath = pageUri.getPath();
+        if (sourceType == NOTICE) {
+            return "/mod/ubboard/view.php".equals(pagePath);
+        }
+        return "/course/view.php".equals(pagePath);
     }
 
     private ActivityIdentity identity(URI sourceUrl) {
