@@ -117,12 +117,23 @@ class RagRetrievalServiceTest {
     }
 
     @Test
+    void returnsEmptyWithoutEmbeddingWhenOnlyAnotherUserHasDocuments() {
+        insertChunk(otherUser, "other-secret", "다른 강좌", "다른 사용자 글", 1.0);
+
+        List<RagSearchResult> results = retrieval.search(currentUser, "질문");
+
+        assertThat(results).isEmpty();
+        assertThat(embeddings.calls()).isZero();
+    }
+
+    @Test
     void rejectsInvalidQuestionsAndEmbeddingDimensions() {
         assertThatThrownBy(() -> retrieval.search(currentUser, " "))
                 .isInstanceOf(IllegalArgumentException.class);
         assertThatThrownBy(() -> retrieval.search(currentUser, "질문".repeat(501)))
                 .isInstanceOf(IllegalArgumentException.class);
 
+        insertChunk(currentUser, "본문", "강좌", "자료", 1.0);
         embeddings.use(new float[] {1.0f});
 
         assertThatThrownBy(() -> retrieval.search(currentUser, "정상 길이 질문"))

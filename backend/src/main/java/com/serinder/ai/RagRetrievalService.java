@@ -33,6 +33,9 @@ public class RagRetrievalService {
             throw new IllegalArgumentException("userId is required");
         }
         String normalizedQuestion = normalizeQuestion(question);
+        if (!hasStoredChunks(userId)) {
+            return List.of();
+        }
         EmbeddingModel embeddingModel = embeddingModels.getIfAvailable();
         if (embeddingModel == null) {
             throw new IllegalStateException("RAG_EMBEDDING_MODEL_UNAVAILABLE");
@@ -69,6 +72,19 @@ public class RagRetrievalService {
                 MINIMUM_SIMILARITY,
                 vector,
                 MAX_RESULTS);
+    }
+
+    private boolean hasStoredChunks(UUID userId) {
+        Boolean exists = jdbc.queryForObject("""
+                select exists (
+                    select 1
+                    from ecampus_document_chunks c
+                    join ecampus_documents d on d.id = c.document_id
+                    where c.user_id = ?
+                      and d.user_id = ?
+                )
+                """, Boolean.class, userId, userId);
+        return Boolean.TRUE.equals(exists);
     }
 
     private String normalizeQuestion(String question) {
