@@ -72,3 +72,15 @@ it('opens eCampus sync above the ICS integration launcher', () => {
   fireEvent.click(ecampus);
   expect(onOpenEcampusSync).toHaveBeenCalledTimes(1);
 });
+
+it('opens Serinder AI from the sidebar footer', () => {
+  const onOpenAi = vi.fn();
+  render(<Sidebar view="all" onView={vi.fn()} onOpenAi={onOpenAi} />);
+
+  const button = screen.getByRole('button', { name: 'Serinder AI' });
+  expect(button.closest('footer')).toHaveClass('sidebar-footer');
+  expect(screen.getByText('동기화한 학습 자료에 질문하기')).toBeInTheDocument();
+
+  fireEvent.click(button);
+  expect(onOpenAi).toHaveBeenCalledTimes(1);
+});

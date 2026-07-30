@@ -713,6 +713,38 @@ it('runs one-shot eCampus sync and refreshes calendar data', async () => {
   await waitFor(() => expect(calendarReads()).toBeGreaterThan(readsBeforeSync));
 });
 
+it('opens an ephemeral Serinder AI panel without changing calendar state', async () => {
+  render(<DashboardPage />);
+  await screen.findAllByText('3주차 퀴즈 제출');
+  const calendarReadsBefore = requests.filter((request) =>
+    new URL(request.url).pathname === '/api/calendar-items').length;
+
+  fireEvent.click(screen.getByRole('button', { name: 'Serinder AI' }));
+  expect(screen.getByRole('dialog', { name: 'Serinder AI' })).toBeInTheDocument();
+  fireEvent.change(screen.getByLabelText('Serinder AI 질문'), {
+    target: { value: '과제 제출 형식이 뭐야?' },
+  });
+  fireEvent.click(screen.getByRole('button', { name: '질문 보내기' }));
+
+  expect(await screen.findByText('PDF와 소스 코드를 제출해야 해요.')).toBeInTheDocument();
+  const aiRequest = requests.find((request) =>
+    new URL(request.url).pathname === '/api/ai/questions'
+    && request.method === 'POST');
+  expect(aiRequest).toBeDefined();
+  await expect(aiRequest!.clone().json()).resolves.toEqual({
+    question: '과제 제출 형식이 뭐야?',
+  });
+  expect(requests.filter((request) =>
+    new URL(request.url).pathname === '/api/calendar-items').length)
+    .toBe(calendarReadsBefore);
+
+  fireEvent.click(screen.getByRole('button', { name: 'Serinder AI 닫기' }));
+  expect(screen.queryByRole('dialog', { name: 'Serinder AI' })).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'Serinder AI' }));
+  expect(screen.getByLabelText('Serinder AI 질문')).toHaveValue('');
+  expect(screen.queryByText('PDF와 소스 코드를 제출해야 해요.')).not.toBeInTheDocument();
+});
+
 it('rolls an optimistic completion back when the API fails', async () => {
   failCompletion = true;
   render(<DashboardPage />);
@@ -751,6 +783,16 @@ async function handleFetch(input: RequestInfo | URL, init?: RequestInit) {
   }
   if (pathname === '/api/ecampus/sync' && request.method === 'POST') {
     return json({ scheduleCount: 9, documentCount: 0, partial: false });
+  }
+  if (pathname === '/api/ai/questions' && request.method === 'POST') {
+    return json({
+      answer: 'PDF와 소스 코드를 제출해야 해요.',
+      sources: [{
+        courseName: '운영체제',
+        title: '과제 2 안내',
+        url: 'https://ecampus.sejong.ac.kr/mod/assign/view.php?id=123',
+      }],
+    });
   }
   if (pathname === '/api/courses' && request.method === 'GET') return json(courses);
   if (pathname === '/api/todo-colors' && request.method === 'GET') return json(palette);

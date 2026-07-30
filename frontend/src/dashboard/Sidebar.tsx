@@ -27,6 +27,7 @@ interface SidebarProps {
   onReorderColors?(ids: string[]): Promise<void> | void;
   onOpenIntegration?(): void;
   onOpenEcampusSync?(): void;
+  onOpenAi?(): void;
   userEmail?: string;
   onLogout?(): Promise<void> | void;
   onTodoContextMenu?(item: CalendarItem, x: number, y: number): void;
@@ -62,6 +63,11 @@ export function Sidebar(props: SidebarProps) {
       onDeleteColor={props.onDeleteColor} onReorderColors={props.onReorderColors} />
     </div>
     <footer className="sidebar-footer">
+      <button className="integration-launch ai-launch" type="button"
+        aria-label="Serinder AI" onClick={props.onOpenAi}>
+        <span className="integration-launch-icon" aria-hidden="true">AI</span>
+        <span><strong>Serinder AI</strong><small>동기화한 학습 자료에 질문하기</small></span>
+      </button>
       <button className="integration-launch ecampus-launch" type="button"
         aria-label="eCampus 동기화" onClick={props.onOpenEcampusSync}>
         <span className="integration-launch-icon"><LinkIcon /></span>
