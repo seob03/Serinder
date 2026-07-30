@@ -82,6 +82,15 @@ button:disabled { cursor: wait; opacity: 0.65; }
 .subscription-input-row input:focus { outline: 3px solid #7b23362b; border-color: var(--color-burgundy); }
 .subscription-input-row .primary-button { margin: 0; white-space: nowrap; }
 .integration-error { margin: 0; padding: 0.75rem; color: #a11a2f; background: #a11a2f0b; border-left: 3px solid #a11a2f; border-radius: 0.35rem; font-weight: 700; }
+.ecampus-sync-dialog { width: min(34rem, 100%); }
+.ecampus-sync-form { display: grid; gap: 0.55rem; margin-top: 1.2rem; }
+.ecampus-sync-form label { margin-top: 0.45rem; color: var(--color-navy); font-weight: 800; }
+.ecampus-sync-form input { width: 100%; padding: 0.82rem 0.9rem; color: var(--color-navy); background: white; border: 1px solid var(--color-border); border-radius: 0.5rem; }
+.ecampus-sync-form input:focus { outline: 3px solid #7b23362b; border-color: var(--color-burgundy); }
+.credential-notice { margin: 0.35rem 0 0; color: var(--color-muted); font-size: 0.8rem; line-height: 1.5; }
+.ecampus-sync-result { margin-top: 1.4rem; }
+.ecampus-sync-result h3 { margin-bottom: 0.4rem; font-family: Georgia, serif; font-size: 1.65rem; }
+.ecampus-sync-result > p { color: var(--color-muted); line-height: 1.55; }
 .visually-hidden { position: absolute !important; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
 @media (max-width: 560px) { .import-dialog { padding: 1.25rem; } .import-counts { grid-template-columns: 1fr; } .account-actions { align-items: flex-start; flex-direction: column; } .subscription-input-row { grid-template-columns: 1fr; } .subscription-actions { align-items: stretch; flex-direction: column; } .integration-tabs button { padding-inline: 0.4rem; font-size: 0.85rem; } }
 .calendar-toolbar button, .today-panel header button { padding: 0.55rem 0.8rem; color: var(--color-burgundy); font-weight: 800; background: white; border: 1px solid var(--color-border); border-radius: 0.5rem; transition: background 140ms ease, border-color 140ms ease, transform 140ms ease; }
@@ -103,7 +112,8 @@ button:disabled { cursor: wait; opacity: 0.65; }
 .sidebar-shell[data-open='false'] { pointer-events: none; opacity: 0; transform: translateX(-1.25rem); visibility: hidden; transition-delay: 0s, 0s, 260ms; }
 .dashboard-sidebar { display: flex; flex-direction: column; height: 100%; min-height: 0; padding: 0; color: white; background: var(--color-burgundy); }
 .sidebar-scroll-content { min-height: 0; flex: 1 1 auto; overflow-y: auto; padding: 1.35rem 1rem 1rem 1.1rem; font-size: 0.88rem; }
-.sidebar-footer { flex: 0 0 auto; padding: 0.8rem 1rem 1rem 1.1rem; border-top: 1px solid #ffffff29; background: var(--color-burgundy); }
+.sidebar-footer { display: grid; gap: 0.55rem; flex: 0 0 auto; padding: 0.8rem 1rem 1rem 1.1rem; border-top: 1px solid #ffffff29; background: var(--color-burgundy); }
+.ecampus-launch { background: #ffffff22; }
 .integration-launch { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 0.65rem; width: 100%; padding: 0.75rem; color: white; text-align: left; background: #ffffff14; border: 1px solid #ffffff38; border-radius: 0.65rem; }
 .integration-launch:hover, .integration-launch:focus-visible { background: #ffffff20; border-color: #ffffff70; outline: none; }
 .integration-launch:focus-visible { box-shadow: 0 0 0 3px #ffffff33; }

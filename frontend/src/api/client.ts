@@ -29,7 +29,9 @@ export async function apiRequest<T>(path: string, init: RequestInit = {}): Promi
   const response = await fetch(url, { ...init, method, headers, credentials: 'include' });
   if (!response.ok) {
     const error = await parseError(response);
-    if (response.status === 401) window.dispatchEvent(new Event('auth-expired'));
+    if (response.status === 401 && error.code === 'UNAUTHORIZED') {
+      window.dispatchEvent(new Event('auth-expired'));
+    }
     throw new ApiRequestError(error, response.status);
   }
   if (response.status === 204) return undefined as T;

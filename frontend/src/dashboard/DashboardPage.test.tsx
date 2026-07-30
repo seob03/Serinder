@@ -684,6 +684,35 @@ it('reloads calendar data after importing a file from the integration dialog', a
     new URL(request.url).pathname === '/api/calendar-items' && request.method === 'GET').length).toBeGreaterThan(readsBeforeImport));
 });
 
+it('runs one-shot eCampus sync and refreshes calendar data', async () => {
+  render(<DashboardPage />);
+  await screen.findByRole('heading', { name: '세린더' });
+  const calendarReads = () => requests.filter((request) =>
+    new URL(request.url).pathname === '/api/calendar-items'
+    && request.method === 'GET').length;
+  const readsBeforeSync = calendarReads();
+
+  fireEvent.click(screen.getByRole('button', { name: 'eCampus 동기화' }));
+  fireEvent.change(screen.getByLabelText('세종대학교 학번'), {
+    target: { value: '22010000' },
+  });
+  fireEvent.change(screen.getByLabelText('세종대학교 비밀번호'), {
+    target: { value: 'secret-password' },
+  });
+  fireEvent.click(screen.getByRole('button', { name: 'eCampus 일정 가져오기' }));
+
+  expect(await screen.findByText('동기화가 완료됐어요')).toBeInTheDocument();
+  const syncRequest = requests.find((request) =>
+    new URL(request.url).pathname === '/api/ecampus/sync'
+    && request.method === 'POST');
+  expect(syncRequest).toBeDefined();
+  await expect(syncRequest!.clone().json()).resolves.toEqual({
+    studentId: '22010000',
+    password: 'secret-password',
+  });
+  await waitFor(() => expect(calendarReads()).toBeGreaterThan(readsBeforeSync));
+});
+
 it('rolls an optimistic completion back when the API fails', async () => {
   failCompletion = true;
   render(<DashboardPage />);
@@ -719,6 +748,9 @@ async function handleFetch(input: RequestInfo | URL, init?: RequestInit) {
   if (pathname === '/api/auth/csrf') return json({ token: 'csrf-token' });
   if (pathname === '/api/calendar-imports' && request.method === 'POST') {
     return json({ created: 1, updated: 0, archived: 0, restored: 0, skipped: 0, skippedEvents: [] });
+  }
+  if (pathname === '/api/ecampus/sync' && request.method === 'POST') {
+    return json({ scheduleCount: 9, documentCount: 0, partial: false });
   }
   if (pathname === '/api/courses' && request.method === 'GET') return json(courses);
   if (pathname === '/api/todo-colors' && request.method === 'GET') return json(palette);
