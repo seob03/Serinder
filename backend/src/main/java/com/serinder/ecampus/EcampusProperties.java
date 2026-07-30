@@ -12,5 +12,7 @@ public record EcampusProperties(
         URI portalReferer,
         URI ssoUrl,
         URI exportUrl,
+        URI dashboardUrl,
         Duration connectTimeout,
-        Duration requestTimeout) {}
+        Duration requestTimeout,
+        int maxHtmlResponseBytes) {}

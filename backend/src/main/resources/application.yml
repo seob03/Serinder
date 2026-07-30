@@ -49,8 +49,10 @@ serinder:
     portal-referer: ${ECAMPUS_PORTAL_REFERER:https://portal.sejong.ac.kr/jsp/login/loginSSL.jsp}
     sso-url: ${ECAMPUS_SSO_URL:https://ecampus.sejong.ac.kr/sso/sso.php}
     export-url: ${ECAMPUS_EXPORT_URL:https://ecampus.sejong.ac.kr/calendar/export.php}
+    dashboard-url: ${ECAMPUS_DASHBOARD_URL:https://ecampus.sejong.ac.kr/dashboard.php}
     connect-timeout: ${ECAMPUS_CONNECT_TIMEOUT:10s}
     request-timeout: ${ECAMPUS_REQUEST_TIMEOUT:30s}
+    max-html-response-bytes: ${ECAMPUS_MAX_HTML_RESPONSE_BYTES:2097152}
   rag:
     embedding-dimensions: 1536
     chunk-size: 1000

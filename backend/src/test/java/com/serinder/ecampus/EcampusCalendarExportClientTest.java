@@ -63,8 +63,10 @@ class EcampusCalendarExportClientTest {
                 baseUri.resolve("/portal-login-page"),
                 baseUri.resolve("/sso"),
                 baseUri.resolve("/calendar/export.php"),
+                baseUri.resolve("/dashboard"),
                 Duration.ofSeconds(2),
-                Duration.ofSeconds(2));
+                Duration.ofSeconds(2),
+                64 * 1024);
     }
 
     @AfterEach

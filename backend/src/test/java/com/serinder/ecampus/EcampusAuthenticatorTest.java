@@ -57,8 +57,10 @@ class EcampusAuthenticatorTest {
                 baseUri.resolve("/login-page"),
                 baseUri.resolve("/sso"),
                 baseUri.resolve("/export"),
+                baseUri.resolve("/dashboard"),
                 Duration.ofSeconds(2),
-                Duration.ofSeconds(2));
+                Duration.ofSeconds(2),
+                64 * 1024);
     }
 
     @AfterEach

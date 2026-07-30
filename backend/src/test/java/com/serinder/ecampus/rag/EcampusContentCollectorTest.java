@@ -1,0 +1,173 @@
+package com.serinder.ecampus.rag;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import com.serinder.ecampus.EcampusHttpSession;
+import com.serinder.ecampus.EcampusProperties;
+import com.sun.net.httpserver.HttpExchange;
+import com.sun.net.httpserver.HttpServer;
+import java.io.IOException;
+import java.net.InetSocketAddress;
+import java.net.URI;
+import java.nio.charset.StandardCharsets;
+import java.time.Duration;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicBoolean;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+
+class EcampusContentCollectorTest {
+    private HttpServer ecampus;
+    private HttpServer outside;
+    private URI baseUri;
+    private URI outsideUri;
+    private final Set<String> requestedPaths = ConcurrentHashMap.newKeySet();
+    private final AtomicBoolean outsideRequested = new AtomicBoolean();
+
+    @BeforeEach
+    void startServers() throws IOException {
+        outside = HttpServer.create(new InetSocketAddress(0), 0);
+        outside.createContext("/", exchange -> {
+            outsideRequested.set(true);
+            respond(exchange, 200, assignment("외부 자료", "수집되면 안 됩니다."));
+        });
+        outside.start();
+        outsideUri = URI.create("http://localhost:" + outside.getAddress().getPort());
+
+        ecampus = HttpServer.create(new InetSocketAddress(0), 0);
+        ecampus.createContext("/", this::route);
+        ecampus.start();
+        baseUri = URI.create("http://localhost:" + ecampus.getAddress().getPort());
+    }
+
+    @AfterEach
+    void stopServers() {
+        ecampus.stop(0);
+        outside.stop(0);
+    }
+
+    @Test
+    void traversesSupportedDocumentsWithBoundedPartialFailure() {
+        EcampusProperties properties = new EcampusProperties(
+                baseUri.resolve("/portal"),
+                baseUri.resolve("/login"),
+                "",
+                baseUri.resolve("/portal"),
+                baseUri.resolve("/sso"),
+                baseUri.resolve("/calendar/export.php"),
+                baseUri.resolve("/dashboard.php"),
+                Duration.ofSeconds(2),
+                Duration.ofSeconds(2),
+                64 * 1024);
+        EcampusContentCollector collector = new EcampusContentCollector(properties);
+
+        ContentCollectionResult result;
+        try (EcampusHttpSession session = EcampusHttpSession.create(Duration.ofSeconds(2))) {
+            result = collector.collect(session);
+        }
+
+        assertThat(result.documents())
+                .extracting(CollectedDocument::externalId)
+                .containsExactlyInAnyOrder(
+                        "ubboard:article:501:9001",
+                        "assign:601",
+                        "quiz:701",
+                        "vod:801");
+        assertThat(result.failures()).containsExactly(new ContentCollectionFailure(
+                EcampusSourceType.NOTICE,
+                "ubboard:article:501:9002",
+                "FETCH_FAILED"));
+        assertThat(requestedPaths)
+                .doesNotContain("/mod/resource/view.php", "/pluginfile.php/10/material.pdf");
+        assertThat(outsideRequested).isFalse();
+    }
+
+    private void route(HttpExchange exchange) throws IOException {
+        String path = exchange.getRequestURI().getPath();
+        requestedPaths.add(path);
+        switch (path) {
+            case "/dashboard.php" -> respond(exchange, 200, """
+                    <a class="course-link" href="/course/view.php?id=10">테스트 과목 A</a>
+                    <a class="course-link" href="/course/view.php?id=20">테스트 과목 B</a>
+                    """);
+            case "/course/view.php" -> {
+                String query = exchange.getRequestURI().getQuery();
+                if ("id=10".equals(query)) {
+                    respond(exchange, 200, """
+                            <a href="/mod/ubboard/view.php?id=501">공지사항</a>
+                            <a href="/mod/assign/view.php?id=601">1차 과제</a>
+                            <a href="/mod/resource/view.php?id=901">교안</a>
+                            <a href="/pluginfile.php/10/material.pdf">PDF</a>
+                            <a href="%s/mod/assign/view.php?id=999">외부 자료</a>
+                            """.formatted(outsideUri));
+                } else {
+                    respond(exchange, 200, """
+                            <a href="/mod/quiz/view.php?id=701">2주차 퀴즈</a>
+                            <a href="/mod/vod/view.php?id=801">3주차 온라인 강의</a>
+                            """);
+                }
+            }
+            case "/mod/ubboard/view.php" -> respond(exchange, 200, """
+                    <a href="/mod/ubboard/article.php?id=501&amp;bwid=9001">정상 공지</a>
+                    <a href="/mod/ubboard/article.php?id=501&amp;bwid=9002">실패 공지</a>
+                    """);
+            case "/mod/ubboard/article.php" -> {
+                if (exchange.getRequestURI().getQuery().contains("9002")) {
+                    respond(exchange, 500, "private upstream body");
+                } else {
+                    respond(exchange, 200, ubboard("정상 공지", "공지 본문"));
+                }
+            }
+            case "/mod/assign/view.php" ->
+                    respond(exchange, 200, assignment("1차 과제", "과제 본문"));
+            case "/mod/quiz/view.php" ->
+                    respond(exchange, 200, quiz("2주차 퀴즈", "퀴즈 본문"));
+            case "/mod/vod/view.php" ->
+                    respond(exchange, 200, vod("출석 인정 기간", "2026-09-10까지"));
+            default -> respond(exchange, 404, "not found");
+        }
+    }
+
+    private String ubboard(String title, String body) {
+        return """
+                <main role="main"><div class="ubboard_view">
+                  <div class="subject"><h3>%s</h3></div>
+                  <div class="content"><div class="text_to_html">%s</div></div>
+                </div></main>
+                """.formatted(title, body);
+    }
+
+    private String assignment(String title, String body) {
+        return """
+                <div class="page-header-headings"><h1>%s</h1></div>
+                <main role="main"><div class="activity-description">%s</div></main>
+                """.formatted(title, body);
+    }
+
+    private String quiz(String title, String body) {
+        return """
+                <div class="page-header-headings"><h1>%s</h1></div>
+                <main role="main"><div class="quizinfo">%s</div></main>
+                """.formatted(title, body);
+    }
+
+    private String vod(String label, String value) {
+        return """
+                <main role="main"><div class="box vod_info">
+                  <span class="vod_info">%s</span>
+                  <span class="vod_info_value">%s</span>
+                </div></main>
+                """.formatted(label, value);
+    }
+
+    private static void respond(
+            HttpExchange exchange, int status, String body) throws IOException {
+        byte[] bytes = body.getBytes(StandardCharsets.UTF_8);
+        exchange.getResponseHeaders().set("Content-Type", "text/html; charset=UTF-8");
+        exchange.sendResponseHeaders(status, bytes.length);
+        exchange.getResponseBody().write(bytes);
+        exchange.close();
+    }
+}
