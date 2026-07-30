@@ -18,6 +18,7 @@ import com.serinder.calendarimport.ImportTooLargeException;
 import com.serinder.calendarimport.InvalidCalendarException;
 import com.serinder.calendarsubscription.CalendarSubscriptionRefreshException;
 import com.serinder.ecampus.EcampusAuthenticationException;
+import com.serinder.ecampus.EcampusCalendarExportException;
 import com.serinder.todo.TodoColorAlreadyExistsException;
 import org.springframework.web.multipart.MaxUploadSizeExceededException;
 
@@ -89,6 +90,16 @@ public class GlobalExceptionHandler {
         return ResponseEntity.status(status).body(error(
                 exception.getCode(),
                 "eCampus authentication failed",
+                Map.of(),
+                request));
+    }
+
+    @ExceptionHandler(EcampusCalendarExportException.class)
+    ResponseEntity<ApiError> ecampusCalendarExport(
+            EcampusCalendarExportException exception, HttpServletRequest request) {
+        return ResponseEntity.status(HttpStatus.BAD_GATEWAY).body(error(
+                exception.getCode(),
+                "eCampus calendar export failed",
                 Map.of(),
                 request));
     }

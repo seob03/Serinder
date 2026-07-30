@@ -3,6 +3,7 @@ package com.serinder.common;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.serinder.ecampus.EcampusAuthenticationException;
+import com.serinder.ecampus.EcampusCalendarExportException;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -32,5 +33,19 @@ class GlobalExceptionHandlerTest {
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.BAD_GATEWAY);
         assertThat(response.getBody()).isNotNull();
         assertThat(response.getBody().code()).isEqualTo("ECAMPUS_SSO_FAILED");
+    }
+
+    @Test
+    void mapsEcampusCalendarExportFailuresToBadGateway() {
+        ResponseEntity<ApiError> response = handler.ecampusCalendarExport(
+                new EcampusCalendarExportException("ECAMPUS_EXPORT_RESPONSE_INVALID"),
+                new MockHttpServletRequest());
+
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.BAD_GATEWAY);
+        assertThat(response.getBody()).isNotNull();
+        assertThat(response.getBody().code())
+                .isEqualTo("ECAMPUS_EXPORT_RESPONSE_INVALID");
+        assertThat(response.getBody().message())
+                .isEqualTo("eCampus calendar export failed");
     }
 }
