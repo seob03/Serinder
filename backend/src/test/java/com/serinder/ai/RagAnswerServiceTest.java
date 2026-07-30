@@ -72,7 +72,7 @@ class RagAnswerServiceTest {
                 .contains("[질문]\n과제 제출 형식이 뭐야?");
         assertThat(answer.sources()).containsExactly(
                 new AiSource("운영체제", "과제 2", originalUrl));
-        assertThat(answer.sources().getFirst().url().toString())
+        assertThat(answer.sources().get(0).url().toString())
                 .doesNotContain("made-up.invalid");
     }
 

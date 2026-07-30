@@ -102,10 +102,10 @@ public class IcsParser {
 
     private String category(VEvent event) {
         List<Categories> categories = event.getCategories();
-        if (categories.isEmpty() || categories.getFirst().getCategories().getTexts().isEmpty()) {
+        if (categories.isEmpty() || categories.get(0).getCategories().getTexts().isEmpty()) {
             return UNCATEGORIZED;
         }
-        String first = categories.getFirst().getCategories().getTexts().iterator().next();
+        String first = categories.get(0).getCategories().getTexts().iterator().next();
         return first == null || first.isBlank() ? UNCATEGORIZED : first;
     }
 

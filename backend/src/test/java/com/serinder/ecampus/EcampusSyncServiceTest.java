@@ -7,6 +7,9 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
 import com.serinder.calendarimport.CalendarImportService;
 import com.serinder.calendarimport.model.ImportResult;
 import com.serinder.ecampus.rag.CollectedDocument;
@@ -26,6 +29,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.slf4j.LoggerFactory;
 
 @ExtendWith(MockitoExtension.class)
 class EcampusSyncServiceTest {
@@ -169,6 +173,60 @@ class EcampusSyncServiceTest {
         org.assertj.core.api.Assertions.assertThatThrownBy(
                         () -> service.sync(userId, "22010000", "pw"))
                 .isSameAs(failure);
+    }
+
+    @Test
+    void logsPartialBranchCountsAndFailureReasonsWithoutDocumentContent() {
+        when(authenticator.authenticate("22010000", "pw")).thenReturn(session);
+        when(calendarExport.download(session)).thenReturn(new byte[] {1});
+        when(imports.importCalendar(
+                        eq(userId),
+                        eq("ecampus.ics"),
+                        any(InputStream.class),
+                        eq(KEEP_MISSING)))
+                .thenReturn(new ImportResult(24, 0, 0, 0, 0, 0, List.of()));
+        CollectedDocument document = new CollectedDocument(
+                EcampusSourceType.NOTICE,
+                "article:safe-id",
+                "course:1",
+                "테스트 과목",
+                "테스트 공지",
+                "private-document-body",
+                URI.create(
+                        "https://ecampus.sejong.ac.kr/mod/ubboard/article.php?id=1"));
+        when(contentCollector.collect(session)).thenReturn(new ContentCollectionResult(
+                List.of(document),
+                List.of(new ContentCollectionFailure(
+                        EcampusSourceType.ASSIGNMENT,
+                        "assign:failed",
+                        "FETCH_FAILED"))));
+        when(ragIndexer.index(userId, List.of(document)))
+                .thenReturn(new IndexingResult(0, 0, 1));
+        Logger logger = (Logger) LoggerFactory.getLogger(EcampusSyncService.class);
+        ListAppender<ILoggingEvent> appender = new ListAppender<>();
+        appender.start();
+        logger.addAppender(appender);
+
+        try {
+            service.sync(userId, "22010000", "pw");
+        } finally {
+            logger.detachAppender(appender);
+            appender.stop();
+        }
+
+        String diagnostics = appender.list.stream()
+                .map(ILoggingEvent::getFormattedMessage)
+                .reduce((left, right) -> left + "\n" + right)
+                .orElse("");
+        assertThat(diagnostics)
+                .contains("stage=schedule-sync result=success processed=24")
+                .contains("stage=document-collection result=partial discovered=1 failed=1")
+                .contains("failureSummary={ASSIGNMENT:FETCH_FAILED=1}")
+                .contains("stage=document-index result=partial indexed=0 unchanged=0 failed=1")
+                .contains("stage=complete result=partial schedules=24 documents=0")
+                .doesNotContain("private-document-body")
+                .doesNotContain("22010000")
+                .doesNotContain("pw");
     }
 
     private CollectedDocument document(String externalId) {

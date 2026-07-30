@@ -20,10 +20,13 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
 
 @Component
 public final class EcampusContentCollector {
+    private static final Logger log = LoggerFactory.getLogger(EcampusContentCollector.class);
     private static final int MAX_COURSES = 100;
     private static final int MAX_ACTIVITIES = 1_000;
 
@@ -48,6 +51,9 @@ public final class EcampusContentCollector {
                 session, requireSameOrigin(properties.dashboardUrl()), "DASHBOARD_FETCH_FAILED");
         List<EcampusCourseLink> courses = courseParser.parseCourseLinks(
                 dashboard, properties.dashboardUrl()).stream().limit(MAX_COURSES).toList();
+        log.info(
+                "ecampus-content stage=course-discovery result=success courses={}",
+                courses.size());
         List<CollectedDocument> documents = new ArrayList<>();
         List<ContentCollectionFailure> failures = new ArrayList<>();
         Map<String, EcampusActivityLink> activities = new LinkedHashMap<>();
@@ -58,6 +64,9 @@ public final class EcampusContentCollector {
                 break;
             }
         }
+        log.info(
+                "ecampus-content stage=activity-discovery result=success activities={}",
+                activities.size());
 
         for (EcampusActivityLink activity : activities.values()) {
             try {
@@ -66,10 +75,23 @@ public final class EcampusContentCollector {
                 documents.add(parseDocument(html, activity));
             } catch (CollectionException exception) {
                 failures.add(failure(activity, exception.reasonCode()));
+                log.warn(
+                        "ecampus-content stage=document-fetch result=failed "
+                                + "sourceType={} externalId={} reason={}",
+                        activity.sourceType(),
+                        activity.externalId(),
+                        exception.reasonCode());
             } catch (EcampusDocumentParsingException exception) {
                 failures.add(failure(activity, exception.getReasonCode()));
+                log.warn(
+                        "ecampus-content stage=document-parse result=failed "
+                                + "sourceType={} externalId={} reason={}",
+                        activity.sourceType(),
+                        activity.externalId(),
+                        exception.getReasonCode());
             }
         }
+        logCollectionSummary(documents, failures);
         return new ContentCollectionResult(documents, failures);
     }
 
@@ -83,6 +105,10 @@ public final class EcampusContentCollector {
             courseHtml = fetchHtml(
                     session, requireSameOrigin(course.sourceUrl()), "COURSE_FETCH_FAILED");
         } catch (CollectionException exception) {
+            log.warn(
+                    "ecampus-content stage=course-fetch result=failed courseId={} reason={}",
+                    course.externalCourseId(),
+                    exception.reasonCode());
             return;
         }
         addActivities(
@@ -113,8 +139,43 @@ public final class EcampusContentCollector {
                         EcampusSourceType.NOTICE,
                         "ubboard:list",
                         exception.reasonCode()));
+                log.warn(
+                        "ecampus-content stage=notice-board-fetch result=failed "
+                                + "courseId={} reason={}",
+                        course.externalCourseId(),
+                        exception.reasonCode());
             }
         }
+    }
+
+    private void logCollectionSummary(
+            List<CollectedDocument> documents,
+            List<ContentCollectionFailure> failures) {
+        long notices = countDocuments(documents, EcampusSourceType.NOTICE);
+        long assignments = countDocuments(documents, EcampusSourceType.ASSIGNMENT);
+        long quizzes = countDocuments(documents, EcampusSourceType.QUIZ);
+        long onlineLectures =
+                countDocuments(documents, EcampusSourceType.ONLINE_LECTURE);
+        boolean partial = !failures.isEmpty();
+        log.atLevel(partial ? org.slf4j.event.Level.WARN : org.slf4j.event.Level.INFO)
+                .log(
+                        "ecampus-content stage=document-collection result={} "
+                                + "documents={} failures={} notices={} assignments={} "
+                                + "quizzes={} onlineLectures={}",
+                        partial ? "partial" : "success",
+                        documents.size(),
+                        failures.size(),
+                        notices,
+                        assignments,
+                        quizzes,
+                        onlineLectures);
+    }
+
+    private long countDocuments(
+            List<CollectedDocument> documents, EcampusSourceType sourceType) {
+        return documents.stream()
+                .filter(document -> document.sourceType() == sourceType)
+                .count();
     }
 
     private void addActivities(

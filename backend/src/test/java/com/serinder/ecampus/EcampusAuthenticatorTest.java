@@ -2,13 +2,21 @@ package com.serinder.ecampus;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
 import java.io.IOException;
 import java.net.InetSocketAddress;
 import java.net.URI;
 import java.net.URLDecoder;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.Arrays;
@@ -16,9 +24,11 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
+import javax.net.ssl.SSLHandshakeException;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.slf4j.LoggerFactory;
 
 class EcampusAuthenticatorTest {
     private enum Mode {
@@ -38,11 +48,13 @@ class EcampusAuthenticatorTest {
     private final AtomicReference<String> ssoCookie = new AtomicReference<>();
     private final AtomicReference<EcampusHttpSession> createdSession =
             new AtomicReference<>();
+    private final AtomicInteger loginPageRequests = new AtomicInteger();
     private final AtomicInteger ssoRequests = new AtomicInteger();
 
     @BeforeEach
     void startServer() throws IOException {
         server = HttpServer.create(new InetSocketAddress(0), 0);
+        server.createContext("/login-page", this::handlePortalLoginPage);
         server.createContext("/portal-login", this::handlePortalLogin);
         server.createContext("/portal-home", exchange -> respond(exchange, 200, "portal"));
         server.createContext("/sso", this::handleSso);
@@ -80,9 +92,11 @@ class EcampusAuthenticatorTest {
         }
 
         assertThat(portalForm.get())
+                .containsEntry("mainLogin", "Y")
                 .containsEntry("id", "22010000")
                 .containsEntry("password", "p&ss=word")
                 .containsEntry("rtUrl", properties.portalRedirectUrl());
+        assertThat(loginPageRequests.get()).isEqualTo(1);
         assertThat(portalReferer.get()).isEqualTo(properties.portalReferer().toString());
         assertThat(ssoCookie.get())
                 .contains("PO1_JSESSIONID=portal-session")
@@ -119,6 +133,76 @@ class EcampusAuthenticatorTest {
     }
 
     @Test
+    void logsPortalFailureStageWithoutCredentialsOrCookieValues() {
+        mode.set(Mode.MISSING_PORTAL_COOKIE);
+        EcampusAuthenticator authenticator = authenticator();
+        Logger logger = (Logger) LoggerFactory.getLogger(EcampusAuthenticator.class);
+        ListAppender<ILoggingEvent> appender = new ListAppender<>();
+        appender.start();
+        logger.addAppender(appender);
+
+        try {
+            assertThatThrownBy(() -> authenticator.authenticate(
+                            "22019999", "super-secret-password"))
+                    .isInstanceOf(EcampusAuthenticationException.class)
+                    .hasMessage("ECAMPUS_PORTAL_LOGIN_FAILED");
+        } finally {
+            logger.detachAppender(appender);
+            appender.stop();
+        }
+
+        String diagnostics = appender.list.stream()
+                .map(ILoggingEvent::getFormattedMessage)
+                .reduce((left, right) -> left + "\n" + right)
+                .orElse("");
+        assertThat(diagnostics)
+                .contains("stage=portal-login-page")
+                .contains("stage=portal-login-submit")
+                .contains("PO1_JSESSIONID=true")
+                .contains("ssotoken=false")
+                .contains("reason=required-cookie-missing")
+                .doesNotContain("22019999")
+                .doesNotContain("super-secret-password")
+                .doesNotContain("portal-session")
+                .doesNotContain("sso-token");
+    }
+
+    @Test
+    void logsNetworkFailureTypeWithoutCauseMessage() {
+        EcampusHttpSession session = mock(EcampusHttpSession.class);
+        when(session.send(any(HttpRequest.class), any(HttpResponse.BodyHandler.class)))
+                .thenThrow(new EcampusHttpException(
+                        "ECAMPUS_HTTP_FAILED",
+                        new SSLHandshakeException("secret-certificate-detail")));
+        EcampusAuthenticator authenticator =
+                new EcampusAuthenticator(properties, () -> session);
+        Logger logger = (Logger) LoggerFactory.getLogger(EcampusAuthenticator.class);
+        ListAppender<ILoggingEvent> appender = new ListAppender<>();
+        appender.start();
+        logger.addAppender(appender);
+
+        try {
+            assertThatThrownBy(() -> authenticator.authenticate("22019999", "secret-password"))
+                    .isInstanceOf(EcampusAuthenticationException.class)
+                    .hasMessage("ECAMPUS_PORTAL_LOGIN_FAILED");
+        } finally {
+            logger.detachAppender(appender);
+            appender.stop();
+        }
+
+        String diagnostics = appender.list.stream()
+                .map(ILoggingEvent::getFormattedMessage)
+                .reduce((left, right) -> left + "\n" + right)
+                .orElse("");
+        assertThat(diagnostics)
+                .contains("stage=portal-login-page")
+                .contains("failureType=SSLHandshakeException")
+                .doesNotContain("secret-certificate-detail")
+                .doesNotContain("22019999")
+                .doesNotContain("secret-password");
+    }
+
+    @Test
     void rejectsSsoWhenMoodleSessionIsMissing() {
         mode.set(Mode.MISSING_MOODLE_SESSION);
         EcampusAuthenticator authenticator = authenticator();
@@ -139,6 +223,23 @@ class EcampusAuthenticatorTest {
             createdSession.set(session);
             return session;
         });
+    }
+
+    private void handlePortalLoginPage(HttpExchange exchange) throws IOException {
+        loginPageRequests.incrementAndGet();
+        respond(exchange, 200, """
+                <!doctype html>
+                <html>
+                  <body>
+                    <form id="login_form" method="post" action="/portal-login">
+                      <input type="hidden" name="mainLogin" value="Y">
+                      <input type="hidden" name="rtUrl" value="">
+                      <input type="text" name="id">
+                      <input type="password" name="password">
+                    </form>
+                  </body>
+                </html>
+                """);
     }
 
     private void handlePortalLogin(HttpExchange exchange) throws IOException {
