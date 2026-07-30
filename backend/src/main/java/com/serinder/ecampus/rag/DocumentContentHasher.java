@@ -3,7 +3,9 @@ package com.serinder.ecampus.rag;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
+import org.springframework.stereotype.Component;
 
+@Component
 public final class DocumentContentHasher {
 
     public String hash(CollectedDocument document) {
