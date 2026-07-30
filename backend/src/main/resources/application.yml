@@ -7,6 +7,21 @@ server:
         same-site: lax
 
 spring:
+  ai:
+    model:
+      audio:
+        speech: none
+        transcription: none
+      chat: none
+      embedding: ${SPRING_AI_MODEL_EMBEDDING:none}
+      image: none
+      moderation: none
+    openai:
+      api-key: ${OPENAI_API_KEY:}
+      embedding:
+        options:
+          model: ${OPENAI_EMBEDDING_MODEL:text-embedding-3-small}
+          dimensions: 1536
   servlet:
     multipart:
       max-file-size: 5MB
@@ -36,3 +51,7 @@ serinder:
     export-url: ${ECAMPUS_EXPORT_URL:https://ecampus.sejong.ac.kr/calendar/export.php}
     connect-timeout: ${ECAMPUS_CONNECT_TIMEOUT:10s}
     request-timeout: ${ECAMPUS_REQUEST_TIMEOUT:30s}
+  rag:
+    embedding-dimensions: 1536
+    chunk-size: 1000
+    chunk-overlap: 150
