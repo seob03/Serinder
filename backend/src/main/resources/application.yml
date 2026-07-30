@@ -29,8 +29,8 @@ serinder:
     refresh-interval-ms: ${CALENDAR_SUBSCRIPTION_REFRESH_INTERVAL_MS:3600000}
   ecampus:
     portal-login-page-url: ${ECAMPUS_PORTAL_LOGIN_PAGE_URL:https://portal.sejong.ac.kr/jsp/login/loginSSL.jsp}
-    portal-login-action-url: ${ECAMPUS_PORTAL_LOGIN_ACTION_URL:https://portal.sejong.ac.kr/comm/member/user/ssoLoginProc.do}
-    portal-redirect-url: ${ECAMPUS_PORTAL_REDIRECT_URL:https://portal.sejong.ac.kr/user/index.do}
+    portal-login-action-url: ${ECAMPUS_PORTAL_LOGIN_ACTION_URL:https://portal.sejong.ac.kr/jsp/login/login_action.jsp}
+    portal-redirect-url: '${ECAMPUS_PORTAL_REDIRECT_URL:}'
     portal-referer: ${ECAMPUS_PORTAL_REFERER:https://portal.sejong.ac.kr/jsp/login/loginSSL.jsp}
     sso-url: ${ECAMPUS_SSO_URL:https://ecampus.sejong.ac.kr/sso/sso.php}
     export-url: ${ECAMPUS_EXPORT_URL:https://ecampus.sejong.ac.kr/calendar/export.php}

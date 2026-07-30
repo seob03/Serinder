@@ -8,7 +8,7 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
 public record EcampusProperties(
         URI portalLoginPageUrl,
         URI portalLoginActionUrl,
-        URI portalRedirectUrl,
+        String portalRedirectUrl,
         URI portalReferer,
         URI ssoUrl,
         URI exportUrl,

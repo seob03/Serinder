@@ -32,6 +32,8 @@ class EcampusPropertiesTest {
                 .isEqualTo(URI.create("https://portal.example/login"));
         assertThat(properties.portalLoginActionUrl())
                 .isEqualTo(URI.create("https://portal.example/action"));
+        assertThat(properties.portalRedirectUrl())
+                .isEqualTo("https://portal.example/home");
         assertThat(properties.ssoUrl())
                 .isEqualTo(URI.create("https://ecampus.example/sso"));
         assertThat(properties.exportUrl())
