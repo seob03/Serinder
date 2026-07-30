@@ -18,6 +18,8 @@ import org.junit.jupiter.api.Test;
 class EcampusDocumentParserTest {
     private static final URI COURSE_PAGE =
             URI.create("https://ecampus.sejong.ac.kr/course/view.php?id=10");
+    private static final URI NOTICE_BOARD_PAGE =
+            URI.create("https://ecampus.sejong.ac.kr/mod/ubboard/view.php?id=501");
 
     private final EcampusCourseParser courseParser = new EcampusCourseParser();
 
@@ -38,11 +40,10 @@ class EcampusDocumentParserTest {
                 URI.create("https://ecampus.sejong.ac.kr/mod/ubboard/view.php?id=501"));
         assertThat(activities)
                 .extracting(EcampusActivityLink::sourceType)
-                .containsExactly(NOTICE, ASSIGNMENT, QUIZ, ONLINE_LECTURE);
+                .containsExactly(ASSIGNMENT, QUIZ, ONLINE_LECTURE);
         assertThat(activities)
                 .extracting(EcampusActivityLink::externalId)
                 .containsExactly(
-                        "ubboard:article:501:9001",
                         "assign:601",
                         "quiz:701",
                         "vod:801");
@@ -51,6 +52,24 @@ class EcampusDocumentParserTest {
                 .doesNotContain(
                         "/mod/resource/view.php",
                         "/pluginfile.php/10/material.pdf");
+    }
+
+    @Test
+    void discoversNoticeArticlesOnlyFromNoticeBoardPage() {
+        String html = """
+                <a href="/mod/ubboard/article.php?id=501&amp;bwid=9001">정상 공지</a>
+                <a href="/mod/assign/view.php?id=999">게시판 안의 과제 링크</a>
+                """;
+
+        List<EcampusActivityLink> activities = courseParser.parseActivityLinks(
+                html, NOTICE_BOARD_PAGE, "10", "테스트 컴퓨터구조");
+
+        assertThat(activities)
+                .extracting(EcampusActivityLink::sourceType)
+                .containsExactly(NOTICE);
+        assertThat(activities)
+                .extracting(EcampusActivityLink::externalId)
+                .containsExactly("ubboard:article:501:9001");
     }
 
     @Test
@@ -69,6 +88,25 @@ class EcampusDocumentParserTest {
                 .contains("시험 범위는 1장부터 5장입니다.", "시험실은 추후 공지합니다.")
                 .doesNotContain("첨부 파일 내용", "doNotIndex", "테스트 교수");
         assertThat(document.sourceUrl()).isEqualTo(activity.sourceUrl());
+    }
+
+    @Test
+    void marksPermissionDeniedUbboardArticleAsUnavailable() {
+        EcampusActivityLink activity = activity(
+                NOTICE,
+                "ubboard:article:501:9003",
+                "권한 없는 공지",
+                "https://ecampus.sejong.ac.kr/mod/ubboard/article.php?id=501&bwid=9003");
+
+        assertThatThrownBy(() -> new UbboardDocumentParser().parse(
+                """
+                        <main role="main">
+                          <div class="alert">게시물을 볼 수 있는 권한이 없습니다.</div>
+                        </main>
+                        """,
+                activity))
+                .isInstanceOf(EcampusDocumentParsingException.class)
+                .hasMessageContaining("NOTICE_UNAVAILABLE");
     }
 
     @Test
