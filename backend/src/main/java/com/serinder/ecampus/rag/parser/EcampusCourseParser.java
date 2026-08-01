@@ -39,7 +39,8 @@ public final class EcampusCourseParser {
     public List<URI> parseNoticeBoardLinks(String html, URI pageUri) {
         Document page = Jsoup.parse(html, pageUri.toString());
         Map<String, URI> boards = new LinkedHashMap<>();
-        for (Element anchor : page.select("a[href*=/mod/ubboard/view.php]")) {
+        for (Element anchor : page.select(
+                ".activity.modtype_ubboard a[href*=/mod/ubboard/view.php]")) {
             URI sourceUrl = resolve(pageUri, anchor.attr("href"));
             String boardId = query(sourceUrl).get("id");
             if ("/mod/ubboard/view.php".equals(sourceUrl.getPath()) && hasText(boardId)) {

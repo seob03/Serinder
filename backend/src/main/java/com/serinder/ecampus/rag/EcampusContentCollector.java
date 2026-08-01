@@ -27,6 +27,8 @@ import org.springframework.stereotype.Component;
 @Component
 public final class EcampusContentCollector {
     private static final Logger log = LoggerFactory.getLogger(EcampusContentCollector.class);
+    private static final String NOTICE_UNAVAILABLE = "NOTICE_UNAVAILABLE";
+    private static final int MAX_LOG_TEXT_LENGTH = 160;
     private static final int MAX_COURSES = 100;
     private static final int MAX_ACTIVITIES = 1_000;
 
@@ -79,15 +81,24 @@ public final class EcampusContentCollector {
                         "ecampus-content stage=document-fetch result=failed "
                                 + "sourceType={} externalId={} reason={}",
                         activity.sourceType(),
-                        activity.externalId(),
+                        safeLogText(activity.externalId()),
                         exception.reasonCode());
             } catch (EcampusDocumentParsingException exception) {
+                if (NOTICE_UNAVAILABLE.equals(exception.getReasonCode())) {
+                    log.info(
+                            "ecampus-content stage=document-parse result=skipped "
+                                    + "sourceType={} externalId={} reason={}",
+                            activity.sourceType(),
+                            safeLogText(activity.externalId()),
+                            exception.getReasonCode());
+                    continue;
+                }
                 failures.add(failure(activity, exception.getReasonCode()));
                 log.warn(
                         "ecampus-content stage=document-parse result=failed "
                                 + "sourceType={} externalId={} reason={}",
                         activity.sourceType(),
-                        activity.externalId(),
+                        safeLogText(activity.externalId()),
                         exception.getReasonCode());
             }
         }
@@ -107,7 +118,7 @@ public final class EcampusContentCollector {
         } catch (CollectionException exception) {
             log.warn(
                     "ecampus-content stage=course-fetch result=failed courseId={} reason={}",
-                    course.externalCourseId(),
+                    safeLogText(course.externalCourseId()),
                     exception.reasonCode());
             return;
         }
@@ -142,7 +153,7 @@ public final class EcampusContentCollector {
                 log.warn(
                         "ecampus-content stage=notice-board-fetch result=failed "
                                 + "courseId={} reason={}",
-                        course.externalCourseId(),
+                        safeLogText(course.externalCourseId()),
                         exception.reasonCode());
             }
         }
@@ -151,11 +162,6 @@ public final class EcampusContentCollector {
     private void logCollectionSummary(
             List<CollectedDocument> documents,
             List<ContentCollectionFailure> failures) {
-        long notices = countDocuments(documents, EcampusSourceType.NOTICE);
-        long assignments = countDocuments(documents, EcampusSourceType.ASSIGNMENT);
-        long quizzes = countDocuments(documents, EcampusSourceType.QUIZ);
-        long onlineLectures =
-                countDocuments(documents, EcampusSourceType.ONLINE_LECTURE);
         boolean partial = !failures.isEmpty();
         log.atLevel(partial ? org.slf4j.event.Level.WARN : org.slf4j.event.Level.INFO)
                 .log(
@@ -165,10 +171,10 @@ public final class EcampusContentCollector {
                         partial ? "partial" : "success",
                         documents.size(),
                         failures.size(),
-                        notices,
-                        assignments,
-                        quizzes,
-                        onlineLectures);
+                        countDocuments(documents, EcampusSourceType.NOTICE),
+                        countDocuments(documents, EcampusSourceType.ASSIGNMENT),
+                        countDocuments(documents, EcampusSourceType.QUIZ),
+                        countDocuments(documents, EcampusSourceType.ONLINE_LECTURE));
     }
 
     private long countDocuments(
@@ -263,6 +269,21 @@ public final class EcampusContentCollector {
             return uri.getPort();
         }
         return "https".equalsIgnoreCase(uri.getScheme()) ? 443 : 80;
+    }
+
+    private String safeLogText(String value) {
+        if (value == null) {
+            return "";
+        }
+        String normalized = value
+                .replaceAll("[\\p{Cntrl}]+", " ")
+                .replaceAll("\\s+", " ")
+                .replace('"', '\'')
+                .trim();
+        if (normalized.length() <= MAX_LOG_TEXT_LENGTH) {
+            return normalized;
+        }
+        return normalized.substring(0, MAX_LOG_TEXT_LENGTH - 3) + "...";
     }
 
     private static final class CollectionException extends RuntimeException {

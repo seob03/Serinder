@@ -28,6 +28,7 @@ class EcampusContentCollectorTest {
     private URI baseUri;
     private URI outsideUri;
     private final Set<String> requestedPaths = ConcurrentHashMap.newKeySet();
+    private final Set<String> requestedTargets = ConcurrentHashMap.newKeySet();
     private final AtomicBoolean outsideRequested = new AtomicBoolean();
 
     @BeforeEach
@@ -95,6 +96,11 @@ class EcampusContentCollectorTest {
                 "FETCH_FAILED"));
         assertThat(requestedPaths)
                 .doesNotContain("/mod/resource/view.php", "/pluginfile.php/10/material.pdf");
+        assertThat(requestedTargets)
+                .doesNotContain(
+                        "/mod/ubboard/view.php?id=1",
+                        "/mod/ubboard/article.php?id=1&bwid=159892",
+                        "/mod/assign/view.php?id=999");
         assertThat(outsideRequested).isFalse();
         String diagnostics = appender.list.stream()
                 .map(ILoggingEvent::getFormattedMessage)
@@ -102,10 +108,14 @@ class EcampusContentCollectorTest {
                 .orElse("");
         assertThat(diagnostics)
                 .contains("stage=course-discovery result=success courses=2")
-                .contains("stage=activity-discovery result=success activities=5")
+                .contains("stage=activity-discovery result=success activities=6")
                 .contains(
                         "stage=document-fetch result=failed sourceType=NOTICE "
                                 + "externalId=ubboard:article:501:9002 reason=FETCH_FAILED")
+                .contains(
+                        "stage=document-parse result=skipped sourceType=NOTICE "
+                                + "externalId=ubboard:article:501:9003 "
+                                + "reason=NOTICE_UNAVAILABLE")
                 .contains(
                         "stage=document-collection result=partial documents=4 failures=1 "
                                 + "notices=1 assignments=1 quizzes=1 onlineLectures=1")
@@ -117,6 +127,7 @@ class EcampusContentCollectorTest {
     private void route(HttpExchange exchange) throws IOException {
         String path = exchange.getRequestURI().getPath();
         requestedPaths.add(path);
+        requestedTargets.add(exchange.getRequestURI().toString());
         switch (path) {
             case "/dashboard.php" -> respond(exchange, 200, """
                     <a class="course-link" href="/course/view.php?id=10">테스트 과목 A</a>
@@ -126,7 +137,17 @@ class EcampusContentCollectorTest {
                 String query = exchange.getRequestURI().getQuery();
                 if ("id=10".equals(query)) {
                     respond(exchange, 200, """
-                            <a href="/mod/ubboard/view.php?id=501">공지사항</a>
+                            <nav><a href="/mod/ubboard/view.php?id=1">이용안내</a></nav>
+                            <li class="activity ubboard modtype_ubboard">
+                              <div class="activityinstance">
+                                <a href="/mod/ubboard/view.php?id=501">공지사항</a>
+                              </div>
+                            </li>
+                            <aside>
+                              <a href="/mod/ubboard/article.php?id=1&amp;bwid=159892">
+                                강좌 공통 영역의 관련 없는 공지
+                              </a>
+                            </aside>
                             <a href="/mod/assign/view.php?id=601">1차 과제</a>
                             <a href="/mod/resource/view.php?id=901">교안</a>
                             <a href="/pluginfile.php/10/material.pdf">PDF</a>
@@ -142,10 +163,18 @@ class EcampusContentCollectorTest {
             case "/mod/ubboard/view.php" -> respond(exchange, 200, """
                     <a href="/mod/ubboard/article.php?id=501&amp;bwid=9001">정상 공지</a>
                     <a href="/mod/ubboard/article.php?id=501&amp;bwid=9002">실패 공지</a>
+                    <a href="/mod/ubboard/article.php?id=501&amp;bwid=9003">권한 없는 공지</a>
+                    <a href="/mod/assign/view.php?id=999">게시판 안의 과제 링크</a>
                     """);
             case "/mod/ubboard/article.php" -> {
                 if (exchange.getRequestURI().getQuery().contains("9002")) {
                     respond(exchange, 500, "private upstream body");
+                } else if (exchange.getRequestURI().getQuery().contains("9003")) {
+                    respond(exchange, 200, """
+                            <main role="main">
+                              <div class="alert">게시물을 볼 수 있는 권한이 없습니다.</div>
+                            </main>
+                            """);
                 } else {
                     respond(exchange, 200, ubboard("정상 공지", "공지 본문"));
                 }
