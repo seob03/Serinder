@@ -7,6 +7,7 @@ import java.util.UUID;
 import org.springframework.stereotype.Service;
 import org.springframework.util.StringUtils;
 import org.springframework.web.multipart.MultipartFile;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 @Service
 public class CalendarImportService {
@@ -65,7 +66,7 @@ public class CalendarImportService {
         try (InputStream input = inputSupplier.open()) {
             ImportResult result = transactions.importSnapshot(
                     userId, history.getId(), input, missingEventPolicy);
-            histories.succeed(userId, history.getId(), result);
+            recordSuccessAfterTransactionCompletion(userId, history.getId(), result);
             return result;
         } catch (RuntimeException exception) {
             histories.fail(userId, history.getId(), errorCode(exception));
@@ -97,6 +98,16 @@ public class CalendarImportService {
             return "IMPORT_IN_PROGRESS";
         }
         return "IMPORT_FAILED";
+    }
+
+    private void recordSuccessAfterTransactionCompletion(
+            UUID userId, UUID historyId, ImportResult result) {
+        if (!TransactionSynchronizationManager.isActualTransactionActive()) {
+            histories.succeed(userId, historyId, result);
+            return;
+        }
+        TransactionSynchronizationManager.registerSynchronization(
+                new ImportHistorySuccessSynchronization(histories, userId, historyId, result));
     }
 
     @FunctionalInterface

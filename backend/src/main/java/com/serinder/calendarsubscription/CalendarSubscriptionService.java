@@ -61,6 +61,21 @@ public class CalendarSubscriptionService {
     }
 
     @Transactional
+    public CalendarSubscriptionResponse connect(UUID userId, URI subscriptionUrl, byte[] initialCalendar) {
+        URI validated = validator.validate(subscriptionUrl.toString());
+        ImportResult result = imports.importCalendar(
+                userId,
+                "ecampus-subscription.ics",
+                new ByteArrayInputStream(initialCalendar),
+                MissingEventPolicy.KEEP_MISSING);
+        CalendarSubscriptionUrlCipher.EncryptedUrl encrypted = cipher.encrypt(validated.toString());
+        Instant now = Instant.now();
+        CalendarSubscription subscription = replaceOrCreate(userId, encrypted, now);
+        subscription.refreshed(now);
+        return CalendarSubscriptionResponse.from(subscriptions.save(subscription), result);
+    }
+
+    @Transactional
     public void delete(UUID userId) {
         subscriptions.deleteByUserId(userId);
     }
@@ -103,6 +118,17 @@ public class CalendarSubscriptionService {
             subscription.failed(code, Instant.now());
             subscriptions.save(subscription);
         });
+    }
+
+    private CalendarSubscription replaceOrCreate(
+            UUID userId, CalendarSubscriptionUrlCipher.EncryptedUrl encrypted, Instant now) {
+        return subscriptions.findByUserId(userId)
+                .map(subscription -> {
+                    subscription.replaceUrl(encrypted.ciphertext(), encrypted.iv(), now);
+                    return subscription;
+                })
+                .orElseGet(() -> new CalendarSubscription(
+                        UUID.randomUUID(), userId, encrypted.ciphertext(), encrypted.iv(), now));
     }
 
     private String errorCode(RuntimeException exception) {
