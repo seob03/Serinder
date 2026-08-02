@@ -45,6 +45,10 @@ class EcampusCalendarExportClientTest {
         DUPLICATE_PRESET_WHAT,
         DUPLICATE_PRESET_TIME,
         CROSS_ORIGIN,
+        CROSS_ORIGIN_307,
+        CROSS_ORIGIN_308,
+        CROSS_ORIGIN_AFTER_SAFE_REDIRECT,
+        REDIRECT_LOOP,
         DIFFERENT_PORT,
         USER_INFO,
         FRAGMENT
@@ -63,6 +67,8 @@ class EcampusCalendarExportClientTest {
             new AtomicReference<>(Map.of());
     private final AtomicInteger exportPageGets = new AtomicInteger();
     private final AtomicInteger exportPosts = new AtomicInteger();
+    private final AtomicInteger exportRedirectTargetHits = new AtomicInteger();
+    private final AtomicInteger redirectHopHits = new AtomicInteger();
 
     @BeforeEach
     void startServer() throws IOException {
@@ -73,6 +79,8 @@ class EcampusCalendarExportClientTest {
         server.createContext("/calendar/export.php", this::handleExport);
         server.createContext("/calendar/export_execute.php", this::handleExportExecute);
         server.createContext("/calendar/other.php", this::handleExportExecute);
+        server.createContext("/calendar/redirect-hop", this::handleRedirectHop);
+        server.createContext("/calendar/redirect-loop", this::handleRedirectLoop);
         server.createContext("/login", exchange ->
                 respond(exchange, 200, "text/html", "<form id=\"login\"></form>".getBytes()));
         server.start();
@@ -166,6 +174,49 @@ class EcampusCalendarExportClientTest {
     }
 
     @Test
+    void rejectsCrossOriginRedirectBeforeSendingRequestToTarget() {
+        mode.set(Mode.CROSS_ORIGIN);
+        EcampusCalendarExportClient client = new EcampusCalendarExportClient(properties);
+
+        assertDownloadFails(client, "ECAMPUS_EXPORT_URL_INVALID");
+
+        assertThat(exportRedirectTargetHits.get()).isZero();
+    }
+
+    @ParameterizedTest
+    @MethodSource("crossOriginPostPreservingRedirectModes")
+    void rejectsCrossOriginPostPreservingRedirectBeforeSendingRequestToTarget(
+            Mode redirectMode) {
+        mode.set(redirectMode);
+        EcampusCalendarExportClient client = new EcampusCalendarExportClient(properties);
+
+        assertDownloadFails(client, "ECAMPUS_EXPORT_URL_INVALID");
+
+        assertThat(exportRedirectTargetHits.get()).isZero();
+    }
+
+    @Test
+    void validatesEveryRedirectLocationBeforeFollowingIt() {
+        mode.set(Mode.CROSS_ORIGIN_AFTER_SAFE_REDIRECT);
+        EcampusCalendarExportClient client = new EcampusCalendarExportClient(properties);
+
+        assertDownloadFails(client, "ECAMPUS_EXPORT_URL_INVALID");
+
+        assertThat(redirectHopHits.get()).isEqualTo(1);
+        assertThat(exportRedirectTargetHits.get()).isZero();
+    }
+
+    @Test
+    void rejectsRedirectChainThatExceedsLimit() {
+        mode.set(Mode.REDIRECT_LOOP);
+        EcampusCalendarExportClient client = new EcampusCalendarExportClient(properties);
+
+        assertDownloadFails(client, "ECAMPUS_EXPORT_URL_INVALID");
+
+        assertThat(redirectHopHits.get()).isBetween(1, 5);
+    }
+
+    @Test
     void rejectsResponseOverFiveMegabytes() {
         mode.set(Mode.TOO_LARGE);
         EcampusCalendarExportClient client = new EcampusCalendarExportClient(properties);
@@ -214,6 +265,12 @@ class EcampusCalendarExportClientTest {
                 Arguments.of(Mode.FRAGMENT));
     }
 
+    private static Stream<Arguments> crossOriginPostPreservingRedirectModes() {
+        return Stream.of(
+                Arguments.of(Mode.CROSS_ORIGIN_307),
+                Arguments.of(Mode.CROSS_ORIGIN_308));
+    }
+
     private void assertDownloadFails(
             EcampusCalendarExportClient client, String expectedCode) {
         try (EcampusHttpSession session =
@@ -249,10 +306,11 @@ class EcampusCalendarExportClientTest {
         exportPosts.incrementAndGet();
         submittedForm.set(parseForm(new String(
                 exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8)));
-        redirect(exchange, exportExecutionPath(mode.get()));
+        redirect(exchange, redirectStatus(mode.get()), exportExecutionPath(mode.get()));
     }
 
     private void handleExportExecute(HttpExchange exchange) throws IOException {
+        exportRedirectTargetHits.incrementAndGet();
         switch (mode.get()) {
             case NON_CALENDAR -> respond(
                     exchange,
@@ -266,6 +324,24 @@ class EcampusCalendarExportClientTest {
                     new byte[MAX_BYTES + 1]);
             default -> respond(exchange, 200, "text/calendar", calendar);
         }
+    }
+
+    private void handleRedirectHop(HttpExchange exchange) throws IOException {
+        redirectHopHits.incrementAndGet();
+        redirect(exchange, 303, crossOriginExecutionUrl());
+    }
+
+    private void handleRedirectLoop(HttpExchange exchange) throws IOException {
+        redirectHopHits.incrementAndGet();
+        redirect(exchange, 303, "/calendar/redirect-loop");
+    }
+
+    private static int redirectStatus(Mode exportMode) {
+        return switch (exportMode) {
+            case CROSS_ORIGIN_307 -> 307;
+            case CROSS_ORIGIN_308 -> 308;
+            default -> 303;
+        };
     }
 
     private String exportExecutionPath(Mode exportMode) {
@@ -295,9 +371,10 @@ class EcampusCalendarExportClientTest {
             case DUPLICATE_PRESET_TIME -> "/calendar/export_execute.php?userid=169005"
                     + "&authtoken=fake-token&preset_what=all"
                     + "&preset_time=custom&preset_time=recentupcoming";
-            case CROSS_ORIGIN -> "http://127.0.0.1:" + server.getAddress().getPort()
-                    + "/calendar/export_execute.php?userid=169005&authtoken=fake-token"
-                    + "&preset_what=all&preset_time=custom";
+            case CROSS_ORIGIN, CROSS_ORIGIN_307, CROSS_ORIGIN_308 ->
+                    crossOriginExecutionUrl();
+            case CROSS_ORIGIN_AFTER_SAFE_REDIRECT -> "/calendar/redirect-hop";
+            case REDIRECT_LOOP -> "/calendar/redirect-loop";
             case DIFFERENT_PORT -> "http://localhost:" + alternateServer.getAddress().getPort()
                     + "/calendar/export_execute.php?userid=169005&authtoken=fake-token"
                     + "&preset_what=all&preset_time=custom";
@@ -309,6 +386,12 @@ class EcampusCalendarExportClientTest {
             default -> "/calendar/export_execute.php?userid=169005&authtoken=fake-token"
                     + "&preset_what=all&preset_time=custom";
         };
+    }
+
+    private String crossOriginExecutionUrl() {
+        return "http://127.0.0.1:" + server.getAddress().getPort()
+                + "/calendar/export_execute.php?userid=169005&authtoken=fake-token"
+                + "&preset_what=all&preset_time=custom";
     }
 
     private static byte[] resource(String name) throws IOException {
@@ -343,9 +426,10 @@ class EcampusCalendarExportClientTest {
         exchange.close();
     }
 
-    private static void redirect(HttpExchange exchange, String location) throws IOException {
+    private static void redirect(HttpExchange exchange, int status, String location)
+            throws IOException {
         exchange.getResponseHeaders().add("Location", location);
-        exchange.sendResponseHeaders(303, -1);
+        exchange.sendResponseHeaders(status, -1);
         exchange.close();
     }
 }

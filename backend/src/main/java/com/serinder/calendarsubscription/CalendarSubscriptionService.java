@@ -1,6 +1,7 @@
 package com.serinder.calendarsubscription;
 
 import com.serinder.calendarimport.CalendarImportService;
+import com.serinder.calendarimport.CalendarImportLock;
 import com.serinder.calendarimport.ConcurrentImportException;
 import com.serinder.calendarimport.ImportTooLargeException;
 import com.serinder.calendarimport.InvalidCalendarException;
@@ -22,18 +23,24 @@ public class CalendarSubscriptionService {
     private final CalendarSubscriptionUrlValidator validator;
     private final CalendarSubscriptionFetcher fetcher;
     private final CalendarImportService imports;
+    private final CalendarImportLock lock;
+    private final CalendarSubscriptionRefreshTransactionService refreshTransactions;
 
     CalendarSubscriptionService(
             CalendarSubscriptionRepository subscriptions,
             CalendarSubscriptionUrlCipher cipher,
             CalendarSubscriptionUrlValidator validator,
             CalendarSubscriptionFetcher fetcher,
-            CalendarImportService imports) {
+            CalendarImportService imports,
+            CalendarImportLock lock,
+            CalendarSubscriptionRefreshTransactionService refreshTransactions) {
         this.subscriptions = subscriptions;
         this.cipher = cipher;
         this.validator = validator;
         this.fetcher = fetcher;
         this.imports = imports;
+        this.lock = lock;
+        this.refreshTransactions = refreshTransactions;
     }
 
     @Transactional(readOnly = true)
@@ -47,6 +54,7 @@ public class CalendarSubscriptionService {
     public CalendarSubscriptionResponse save(UUID userId, String rawUrl) {
         URI uri = validator.validate(rawUrl);
         CalendarSubscriptionUrlCipher.EncryptedUrl encrypted = cipher.encrypt(uri.toString());
+        lock.acquire(userId);
         Instant now = Instant.now();
         Optional<CalendarSubscription> existing = subscriptions.findByUserId(userId);
         CalendarSubscription subscription;
@@ -63,6 +71,7 @@ public class CalendarSubscriptionService {
     @Transactional
     public CalendarSubscriptionResponse connect(UUID userId, URI subscriptionUrl, byte[] initialCalendar) {
         URI validated = validator.validate(subscriptionUrl.toString());
+        lock.acquire(userId);
         ImportResult result = imports.importCalendar(
                 userId,
                 "ecampus-subscription.ics",
@@ -77,6 +86,7 @@ public class CalendarSubscriptionService {
 
     @Transactional
     public void delete(UUID userId) {
+        lock.acquire(userId);
         subscriptions.deleteByUserId(userId);
     }
 
@@ -84,21 +94,14 @@ public class CalendarSubscriptionService {
         CalendarSubscription subscription = subscriptions.findByUserId(userId)
                 .filter(CalendarSubscription::isActive)
                 .orElseThrow(ResourceNotFoundException::new);
+        CalendarSubscriptionVersion version = CalendarSubscriptionVersion.from(subscription);
         try {
             String decryptedUrl = cipher.decrypt(subscription.getEncryptedUrl(), subscription.getEncryptionIv());
             URI uri = validator.validate(decryptedUrl);
             byte[] content = fetcher.fetch(uri);
-            ImportResult result = imports.importCalendar(
-                    userId,
-                    "calendar-subscription.ics",
-                    new ByteArrayInputStream(content),
-                    MissingEventPolicy.KEEP_MISSING);
-            CalendarSubscription current = subscriptions.findById(subscription.getId())
-                    .orElseThrow(ResourceNotFoundException::new);
-            current.refreshed(Instant.now());
-            return CalendarSubscriptionResponse.from(subscriptions.save(current), result);
+            return refreshTransactions.importIfCurrent(userId, version, content);
         } catch (RuntimeException exception) {
-            recordFailure(subscription.getId(), errorCode(exception));
+            refreshTransactions.recordFailureIfCurrent(userId, version, errorCode(exception));
             throw new CalendarSubscriptionRefreshException();
         }
     }
@@ -111,13 +114,6 @@ public class CalendarSubscriptionService {
                 // One subscription must not prevent the remaining users from refreshing.
             }
         }
-    }
-
-    private void recordFailure(UUID subscriptionId, String code) {
-        subscriptions.findById(subscriptionId).ifPresent(subscription -> {
-            subscription.failed(code, Instant.now());
-            subscriptions.save(subscription);
-        });
     }
 
     private CalendarSubscription replaceOrCreate(

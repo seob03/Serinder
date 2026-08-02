@@ -23,6 +23,7 @@ import org.springframework.stereotype.Component;
 @Component
 public class EcampusCalendarExportClient {
     private static final int MAX_BYTES = 5 * 1024 * 1024;
+    private static final int MAX_REDIRECTS = 5;
     private static final String PAGE_INVALID = "ECAMPUS_EXPORT_PAGE_INVALID";
     private static final String RESPONSE_INVALID = "ECAMPUS_EXPORT_RESPONSE_INVALID";
     private static final String URL_INVALID = "ECAMPUS_EXPORT_URL_INVALID";
@@ -64,6 +65,7 @@ public class EcampusCalendarExportClient {
         fields.put("period[timeperiod]", "custom");
         fields.put("export", requiredValue(form, "[name=export]"));
 
+        String exportForm = form(fields);
         HttpRequest exportRequest = HttpRequest.newBuilder(submitUri)
                 .timeout(properties.requestTimeout())
                 .header("Accept", "text/calendar,*/*")
@@ -71,10 +73,10 @@ public class EcampusCalendarExportClient {
                         "Content-Type",
                         "application/x-www-form-urlencoded; charset=UTF-8")
                 .header("Referer", pageResponse.uri().toString())
-                .POST(HttpRequest.BodyPublishers.ofString(form(fields)))
+                .POST(HttpRequest.BodyPublishers.ofString(exportForm))
                 .build();
         HttpResponse<InputStream> exportResponse =
-                send(session, exportRequest, EXPORT_FAILED);
+                sendExportFollowingSafeRedirects(session, exportRequest);
         URI subscriptionUrl = exportResponse.uri();
         if (!isValidSubscriptionUrl(subscriptionUrl)) {
             closeQuietly(exportResponse.body());
@@ -95,6 +97,93 @@ public class EcampusCalendarExportClient {
         } catch (EcampusHttpException exception) {
             throw new EcampusCalendarExportException(errorCode);
         }
+    }
+
+    private HttpResponse<InputStream> sendExportFollowingSafeRedirects(
+            EcampusHttpSession session, HttpRequest initialRequest) {
+        HttpRequest request = initialRequest;
+        int redirects = 0;
+
+        while (true) {
+            HttpResponse<InputStream> response;
+            try {
+                response = session.sendWithoutRedirect(
+                        request, HttpResponse.BodyHandlers.ofInputStream());
+            } catch (EcampusHttpException exception) {
+                throw new EcampusCalendarExportException(EXPORT_FAILED);
+            }
+
+            int status = response.statusCode();
+            if (status >= 200 && status < 300) {
+                return response;
+            }
+            if (!isRedirect(status)) {
+                closeQuietly(response.body());
+                throw new EcampusCalendarExportException(EXPORT_FAILED);
+            }
+            if (redirects >= MAX_REDIRECTS) {
+                closeQuietly(response.body());
+                throw new EcampusCalendarExportException(URL_INVALID);
+            }
+
+            URI target = redirectTarget(response, request.uri());
+            if (!isSafeRedirectTarget(target)) {
+                closeQuietly(response.body());
+                throw new EcampusCalendarExportException(URL_INVALID);
+            }
+
+            closeQuietly(response.body());
+            request = redirectedRequest(request, target, status);
+            redirects++;
+        }
+    }
+
+    private URI redirectTarget(HttpResponse<?> response, URI requestUri) {
+        String location = response.headers().firstValue("Location").orElse(null);
+        if (location == null || location.isBlank()) {
+            return null;
+        }
+        try {
+            return requestUri.resolve(location);
+        } catch (IllegalArgumentException exception) {
+            return null;
+        }
+    }
+
+    private boolean isSafeRedirectTarget(URI target) {
+        return target != null
+                && isHttp(target)
+                && sameOrigin(properties.exportUrl(), target)
+                && target.getRawUserInfo() == null
+                && target.getRawFragment() == null;
+    }
+
+    private HttpRequest redirectedRequest(
+            HttpRequest previous, URI target, int status) {
+        HttpRequest.Builder builder = HttpRequest.newBuilder(target)
+                .timeout(properties.requestTimeout())
+                .header("Accept", "text/calendar,*/*");
+        previous.headers().firstValue("Referer").ifPresent(value ->
+                builder.header("Referer", value));
+
+        if (status == 307 || status == 308) {
+            previous.headers().firstValue("Content-Type").ifPresent(value ->
+                    builder.header("Content-Type", value));
+            return builder.method(
+                            previous.method(),
+                            previous.bodyPublisher()
+                                    .orElse(HttpRequest.BodyPublishers.noBody()))
+                    .build();
+        }
+        return builder.GET().build();
+    }
+
+    private static boolean isRedirect(int status) {
+        return status == 301
+                || status == 302
+                || status == 303
+                || status == 307
+                || status == 308;
     }
 
     private byte[] readBounded(

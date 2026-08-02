@@ -9,6 +9,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import com.serinder.calendarimport.CalendarImportService;
+import com.serinder.calendarimport.CalendarImportLock;
 import com.serinder.calendarimport.InvalidCalendarException;
 import com.serinder.calendarimport.MissingEventPolicy;
 import com.serinder.calendarimport.model.ImportResult;
@@ -37,6 +38,8 @@ class CalendarSubscriptionServiceTest {
     @Mock CalendarSubscriptionUrlValidator validator;
     @Mock CalendarSubscriptionFetcher fetcher;
     @Mock CalendarImportService imports;
+    @Mock CalendarImportLock lock;
+    @Mock CalendarSubscriptionRefreshTransactionService refreshTransactions;
 
     private CalendarSubscriptionUrlCipher cipher;
     private CalendarSubscriptionService service;
@@ -45,7 +48,8 @@ class CalendarSubscriptionServiceTest {
     @BeforeEach
     void setUp() {
         cipher = new CalendarSubscriptionUrlCipher(ENCRYPTION_KEY);
-        service = new CalendarSubscriptionService(subscriptions, cipher, validator, fetcher, imports);
+        service = new CalendarSubscriptionService(
+                subscriptions, cipher, validator, fetcher, imports, lock, refreshTransactions);
         userId = UUID.randomUUID();
         when(validator.validate(SUBSCRIPTION_URL.toString())).thenReturn(SUBSCRIPTION_URL);
     }

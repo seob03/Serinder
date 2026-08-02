@@ -13,6 +13,7 @@ import java.util.Objects;
 public final class EcampusHttpSession implements AutoCloseable {
     private final CookieManager cookieManager;
     private final HttpClient httpClient;
+    private final HttpClient noRedirectHttpClient;
     private boolean closed;
 
     private EcampusHttpSession(Duration connectTimeout) {
@@ -21,6 +22,11 @@ public final class EcampusHttpSession implements AutoCloseable {
                 .cookieHandler(cookieManager)
                 .connectTimeout(connectTimeout)
                 .followRedirects(HttpClient.Redirect.NORMAL)
+                .build();
+        noRedirectHttpClient = HttpClient.newBuilder()
+                .cookieHandler(cookieManager)
+                .connectTimeout(connectTimeout)
+                .followRedirects(HttpClient.Redirect.NEVER)
                 .build();
     }
 
@@ -31,9 +37,21 @@ public final class EcampusHttpSession implements AutoCloseable {
 
     public <T> HttpResponse<T> send(
             HttpRequest request, HttpResponse.BodyHandler<T> bodyHandler) {
+        return send(httpClient, request, bodyHandler);
+    }
+
+    public <T> HttpResponse<T> sendWithoutRedirect(
+            HttpRequest request, HttpResponse.BodyHandler<T> bodyHandler) {
+        return send(noRedirectHttpClient, request, bodyHandler);
+    }
+
+    private <T> HttpResponse<T> send(
+            HttpClient client,
+            HttpRequest request,
+            HttpResponse.BodyHandler<T> bodyHandler) {
         ensureOpen();
         try {
-            return httpClient.send(request, bodyHandler);
+            return client.send(request, bodyHandler);
         } catch (InterruptedException exception) {
             Thread.currentThread().interrupt();
             throw new EcampusHttpException("ECAMPUS_HTTP_INTERRUPTED", exception);
