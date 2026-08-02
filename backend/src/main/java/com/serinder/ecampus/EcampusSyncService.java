@@ -60,7 +60,7 @@ public class EcampusSyncService {
     private BranchResult syncSchedules(
             UUID userId, EcampusHttpSession session) {
         try {
-            byte[] calendar = calendarExport.download(session);
+            byte[] calendar = calendarExport.download(session).content();
             ImportResult imported = imports.importCalendar(
                     userId,
                     "ecampus.ics",

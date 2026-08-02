@@ -8,7 +8,9 @@ import java.net.URLEncoder;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
@@ -23,6 +25,7 @@ public class EcampusCalendarExportClient {
     private static final int MAX_BYTES = 5 * 1024 * 1024;
     private static final String PAGE_INVALID = "ECAMPUS_EXPORT_PAGE_INVALID";
     private static final String RESPONSE_INVALID = "ECAMPUS_EXPORT_RESPONSE_INVALID";
+    private static final String URL_INVALID = "ECAMPUS_EXPORT_URL_INVALID";
     private static final String TOO_LARGE = "ECAMPUS_EXPORT_TOO_LARGE";
     private static final String EXPORT_FAILED = "ECAMPUS_EXPORT_FAILED";
 
@@ -32,7 +35,7 @@ public class EcampusCalendarExportClient {
         this.properties = properties;
     }
 
-    public byte[] download(EcampusHttpSession session) {
+    public EcampusCalendarExport download(EcampusHttpSession session) {
         HttpRequest pageRequest = HttpRequest.newBuilder(properties.exportUrl())
                 .timeout(properties.requestTimeout())
                 .header("Accept", "text/html,application/xhtml+xml")
@@ -72,11 +75,16 @@ public class EcampusCalendarExportClient {
                 .build();
         HttpResponse<InputStream> exportResponse =
                 send(session, exportRequest, EXPORT_FAILED);
+        URI subscriptionUrl = exportResponse.uri();
+        if (!isValidSubscriptionUrl(subscriptionUrl)) {
+            closeQuietly(exportResponse.body());
+            throw new EcampusCalendarExportException(URL_INVALID);
+        }
         byte[] calendar = readBounded(exportResponse, RESPONSE_INVALID);
         if (!isCalendar(calendar)) {
             throw new EcampusCalendarExportException(RESPONSE_INVALID);
         }
-        return calendar;
+        return new EcampusCalendarExport(calendar, subscriptionUrl);
     }
 
     private HttpResponse<InputStream> send(
@@ -147,6 +155,59 @@ public class EcampusCalendarExportClient {
     private static boolean isHttp(URI uri) {
         return "http".equalsIgnoreCase(uri.getScheme())
                 || "https".equalsIgnoreCase(uri.getScheme());
+    }
+
+    private boolean isValidSubscriptionUrl(URI uri) {
+        if (!isHttp(uri)
+                || !sameOrigin(properties.exportUrl(), uri)
+                || !"/calendar/export_execute.php".equals(uri.getRawPath())
+                || uri.getRawUserInfo() != null
+                || uri.getRawFragment() != null) {
+            return false;
+        }
+
+        Map<String, List<String>> parameters = queryParameters(uri.getRawQuery());
+        return hasSingleNonBlankValue(parameters, "userid")
+                && hasSingleNonBlankValue(parameters, "authtoken")
+                && hasSingleExactValue(parameters, "preset_what", "all")
+                && hasSingleExactValue(parameters, "preset_time", "custom");
+    }
+
+    private static Map<String, List<String>> queryParameters(String rawQuery) {
+        if (rawQuery == null || rawQuery.isEmpty()) {
+            return Map.of();
+        }
+
+        Map<String, List<String>> parameters = new LinkedHashMap<>();
+        try {
+            for (String pair : rawQuery.split("&", -1)) {
+                int separator = pair.indexOf('=');
+                String name = decodeQueryComponent(
+                        separator < 0 ? pair : pair.substring(0, separator));
+                String value = decodeQueryComponent(
+                        separator < 0 ? "" : pair.substring(separator + 1));
+                parameters.computeIfAbsent(name, ignored -> new ArrayList<>()).add(value);
+            }
+            return parameters;
+        } catch (IllegalArgumentException exception) {
+            return Map.of();
+        }
+    }
+
+    private static String decodeQueryComponent(String value) {
+        return java.net.URLDecoder.decode(value, StandardCharsets.UTF_8);
+    }
+
+    private static boolean hasSingleNonBlankValue(
+            Map<String, List<String>> parameters, String name) {
+        List<String> values = parameters.get(name);
+        return values != null && values.size() == 1 && !values.get(0).isBlank();
+    }
+
+    private static boolean hasSingleExactValue(
+            Map<String, List<String>> parameters, String name, String expectedValue) {
+        List<String> values = parameters.get(name);
+        return values != null && values.size() == 1 && expectedValue.equals(values.get(0));
     }
 
     private static int effectivePort(URI uri) {

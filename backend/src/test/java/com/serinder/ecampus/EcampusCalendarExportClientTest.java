@@ -17,9 +17,13 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
 
 class EcampusCalendarExportClientTest {
     private enum Mode {
@@ -28,12 +32,28 @@ class EcampusCalendarExportClientTest {
         MISSING_FORM,
         CROSS_ORIGIN_ACTION,
         NON_CALENDAR,
-        TOO_LARGE
+        TOO_LARGE,
+        INVALID_FINAL_PATH,
+        MISSING_AUTHTOKEN,
+        MISSING_USERID,
+        BLANK_USERID,
+        BLANK_AUTHTOKEN,
+        WRONG_PRESET_WHAT,
+        WRONG_PRESET_TIME,
+        DUPLICATE_USERID,
+        DUPLICATE_AUTHTOKEN,
+        DUPLICATE_PRESET_WHAT,
+        DUPLICATE_PRESET_TIME,
+        CROSS_ORIGIN,
+        DIFFERENT_PORT,
+        USER_INFO,
+        FRAGMENT
     }
 
     private static final int MAX_BYTES = 5 * 1024 * 1024;
 
     private HttpServer server;
+    private HttpServer alternateServer;
     private URI baseUri;
     private EcampusProperties properties;
     private byte[] exportPage;
@@ -51,9 +71,15 @@ class EcampusCalendarExportClientTest {
 
         server = HttpServer.create(new InetSocketAddress(0), 0);
         server.createContext("/calendar/export.php", this::handleExport);
+        server.createContext("/calendar/export_execute.php", this::handleExportExecute);
+        server.createContext("/calendar/other.php", this::handleExportExecute);
         server.createContext("/login", exchange ->
                 respond(exchange, 200, "text/html", "<form id=\"login\"></form>".getBytes()));
         server.start();
+
+        alternateServer = HttpServer.create(new InetSocketAddress(0), 0);
+        alternateServer.createContext("/calendar/export_execute.php", this::handleExportExecute);
+        alternateServer.start();
 
         baseUri = URI.create("http://localhost:" + server.getAddress().getPort());
         properties = new EcampusProperties(
@@ -71,20 +97,32 @@ class EcampusCalendarExportClientTest {
 
     @AfterEach
     void stopServer() {
-        server.stop(0);
+        if (alternateServer != null) {
+            alternateServer.stop(0);
+        }
+        if (server != null) {
+            server.stop(0);
+        }
     }
 
     @Test
-    void submitsMoodleExportFormAndReturnsIcsBytes() {
+    void submitsMoodleExportFormAndReturnsIcsAndSubscriptionUrl() {
         EcampusCalendarExportClient client = new EcampusCalendarExportClient(properties);
 
         try (EcampusHttpSession session =
                 EcampusHttpSession.create(properties.connectTimeout())) {
-            byte[] result = client.download(session);
+            EcampusCalendarExport result = client.download(session);
 
-            assertThat(new String(result, StandardCharsets.UTF_8))
+            assertThat(new String(result.content(), StandardCharsets.UTF_8))
                     .startsWith("BEGIN:VCALENDAR")
                     .contains("UID:fake-event-1@ecampus.example");
+            assertThat(result.subscriptionUrl().getPath())
+                    .isEqualTo("/calendar/export_execute.php");
+            assertThat(result.subscriptionUrl().getRawQuery())
+                    .contains(
+                            "authtoken=fake-token",
+                            "preset_what=all",
+                            "preset_time=custom");
         }
 
         assertThat(exportPageGets.get()).isEqualTo(1);
@@ -135,6 +173,47 @@ class EcampusCalendarExportClientTest {
         assertDownloadFails(client, "ECAMPUS_EXPORT_TOO_LARGE");
     }
 
+    @ParameterizedTest
+    @MethodSource("invalidFinalExportModes")
+    void rejectsInvalidFinalExportUrl(Mode invalidMode) {
+        mode.set(invalidMode);
+        EcampusCalendarExportClient client = new EcampusCalendarExportClient(properties);
+
+        assertDownloadFails(client, "ECAMPUS_EXPORT_URL_INVALID");
+    }
+
+    @Test
+    void defensivelyCopiesExportContent() {
+        byte[] original = {'A'};
+        EcampusCalendarExport export = new EcampusCalendarExport(
+                original, URI.create("https://example.test/calendar/export_execute.php"));
+
+        original[0] = 'B';
+        byte[] returned = export.content();
+        returned[0] = 'C';
+
+        assertThat(export.content()).containsExactly((byte) 'A');
+    }
+
+    private static Stream<Arguments> invalidFinalExportModes() {
+        return Stream.of(
+                Arguments.of(Mode.INVALID_FINAL_PATH),
+                Arguments.of(Mode.MISSING_AUTHTOKEN),
+                Arguments.of(Mode.MISSING_USERID),
+                Arguments.of(Mode.BLANK_USERID),
+                Arguments.of(Mode.BLANK_AUTHTOKEN),
+                Arguments.of(Mode.WRONG_PRESET_WHAT),
+                Arguments.of(Mode.WRONG_PRESET_TIME),
+                Arguments.of(Mode.DUPLICATE_USERID),
+                Arguments.of(Mode.DUPLICATE_AUTHTOKEN),
+                Arguments.of(Mode.DUPLICATE_PRESET_WHAT),
+                Arguments.of(Mode.DUPLICATE_PRESET_TIME),
+                Arguments.of(Mode.CROSS_ORIGIN),
+                Arguments.of(Mode.DIFFERENT_PORT),
+                Arguments.of(Mode.USER_INFO),
+                Arguments.of(Mode.FRAGMENT));
+    }
+
     private void assertDownloadFails(
             EcampusCalendarExportClient client, String expectedCode) {
         try (EcampusHttpSession session =
@@ -170,6 +249,10 @@ class EcampusCalendarExportClientTest {
         exportPosts.incrementAndGet();
         submittedForm.set(parseForm(new String(
                 exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8)));
+        redirect(exchange, exportExecutionPath(mode.get()));
+    }
+
+    private void handleExportExecute(HttpExchange exchange) throws IOException {
         switch (mode.get()) {
             case NON_CALENDAR -> respond(
                     exchange,
@@ -183,6 +266,49 @@ class EcampusCalendarExportClientTest {
                     new byte[MAX_BYTES + 1]);
             default -> respond(exchange, 200, "text/calendar", calendar);
         }
+    }
+
+    private String exportExecutionPath(Mode exportMode) {
+        return switch (exportMode) {
+            case INVALID_FINAL_PATH -> "/calendar/other.php?userid=169005&authtoken=fake-token"
+                    + "&preset_what=all&preset_time=custom";
+            case MISSING_AUTHTOKEN -> "/calendar/export_execute.php?userid=169005"
+                    + "&preset_what=all&preset_time=custom";
+            case MISSING_USERID -> "/calendar/export_execute.php?authtoken=fake-token"
+                    + "&preset_what=all&preset_time=custom";
+            case BLANK_USERID -> "/calendar/export_execute.php?userid=%20&authtoken=fake-token"
+                    + "&preset_what=all&preset_time=custom";
+            case BLANK_AUTHTOKEN -> "/calendar/export_execute.php?userid=169005&authtoken=%20"
+                    + "&preset_what=all&preset_time=custom";
+            case WRONG_PRESET_WHAT -> "/calendar/export_execute.php?userid=169005"
+                    + "&authtoken=fake-token&preset_what=categories&preset_time=custom";
+            case WRONG_PRESET_TIME -> "/calendar/export_execute.php?userid=169005"
+                    + "&authtoken=fake-token&preset_what=all&preset_time=recentupcoming";
+            case DUPLICATE_USERID -> "/calendar/export_execute.php?userid=169005&userid=other"
+                    + "&authtoken=fake-token&preset_what=all&preset_time=custom";
+            case DUPLICATE_AUTHTOKEN -> "/calendar/export_execute.php?userid=169005"
+                    + "&authtoken=fake-token&authtoken=other-token"
+                    + "&preset_what=all&preset_time=custom";
+            case DUPLICATE_PRESET_WHAT -> "/calendar/export_execute.php?userid=169005"
+                    + "&authtoken=fake-token&preset_what=all&preset_what=categories"
+                    + "&preset_time=custom";
+            case DUPLICATE_PRESET_TIME -> "/calendar/export_execute.php?userid=169005"
+                    + "&authtoken=fake-token&preset_what=all"
+                    + "&preset_time=custom&preset_time=recentupcoming";
+            case CROSS_ORIGIN -> "http://127.0.0.1:" + server.getAddress().getPort()
+                    + "/calendar/export_execute.php?userid=169005&authtoken=fake-token"
+                    + "&preset_what=all&preset_time=custom";
+            case DIFFERENT_PORT -> "http://localhost:" + alternateServer.getAddress().getPort()
+                    + "/calendar/export_execute.php?userid=169005&authtoken=fake-token"
+                    + "&preset_what=all&preset_time=custom";
+            case USER_INFO -> "http://fake-user@localhost:" + server.getAddress().getPort()
+                    + "/calendar/export_execute.php?userid=169005&authtoken=fake-token"
+                    + "&preset_what=all&preset_time=custom";
+            case FRAGMENT -> "/calendar/export_execute.php?userid=169005&authtoken=fake-token"
+                    + "&preset_what=all&preset_time=custom#fake-fragment";
+            default -> "/calendar/export_execute.php?userid=169005&authtoken=fake-token"
+                    + "&preset_what=all&preset_time=custom";
+        };
     }
 
     private static byte[] resource(String name) throws IOException {
@@ -214,6 +340,12 @@ class EcampusCalendarExportClientTest {
         exchange.getResponseHeaders().add("Content-Type", contentType);
         exchange.sendResponseHeaders(status, body.length);
         exchange.getResponseBody().write(body);
+        exchange.close();
+    }
+
+    private static void redirect(HttpExchange exchange, String location) throws IOException {
+        exchange.getResponseHeaders().add("Location", location);
+        exchange.sendResponseHeaders(303, -1);
         exchange.close();
     }
 }

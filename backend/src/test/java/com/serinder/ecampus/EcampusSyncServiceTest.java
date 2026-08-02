@@ -60,7 +60,7 @@ class EcampusSyncServiceTest {
                 .getBytes(StandardCharsets.UTF_8);
         CollectedDocument document = document("article:1");
         when(authenticator.authenticate("22010000", "pw")).thenReturn(session);
-        when(calendarExport.download(session)).thenReturn(ics);
+        when(calendarExport.download(session)).thenReturn(export(ics));
         when(imports.importCalendar(
                         eq(userId),
                         eq("ecampus.ics"),
@@ -100,7 +100,7 @@ class EcampusSyncServiceTest {
     @Test
     void keepsScheduleResultWhenDocumentCollectionIsPartial() {
         when(authenticator.authenticate("22010000", "pw")).thenReturn(session);
-        when(calendarExport.download(session)).thenReturn(new byte[] {1});
+        when(calendarExport.download(session)).thenReturn(export(new byte[] {1}));
         when(imports.importCalendar(
                         eq(userId),
                         eq("ecampus.ics"),
@@ -125,7 +125,7 @@ class EcampusSyncServiceTest {
     @Test
     void reportsIndexingFailureWithoutDiscardingImportedSchedules() {
         when(authenticator.authenticate("22010000", "pw")).thenReturn(session);
-        when(calendarExport.download(session)).thenReturn(new byte[] {1});
+        when(calendarExport.download(session)).thenReturn(export(new byte[] {1}));
         when(imports.importCalendar(
                         eq(userId),
                         eq("ecampus.ics"),
@@ -146,7 +146,7 @@ class EcampusSyncServiceTest {
     @Test
     void succeedsWithSchedulesAndZeroDocumentsWhenNoneAreFound() {
         when(authenticator.authenticate("22010000", "pw")).thenReturn(session);
-        when(calendarExport.download(session)).thenReturn(new byte[] {1});
+        when(calendarExport.download(session)).thenReturn(export(new byte[] {1}));
         when(imports.importCalendar(
                         eq(userId),
                         eq("ecampus.ics"),
@@ -178,7 +178,7 @@ class EcampusSyncServiceTest {
     @Test
     void logsPartialBranchCountsAndFailureReasonsWithoutDocumentContent() {
         when(authenticator.authenticate("22010000", "pw")).thenReturn(session);
-        when(calendarExport.download(session)).thenReturn(new byte[] {1});
+        when(calendarExport.download(session)).thenReturn(export(new byte[] {1}));
         when(imports.importCalendar(
                         eq(userId),
                         eq("ecampus.ics"),
@@ -239,5 +239,13 @@ class EcampusSyncServiceTest {
                 "테스트 본문",
                 URI.create(
                         "https://ecampus.sejong.ac.kr/mod/ubboard/article.php?id=1"));
+    }
+
+    private static EcampusCalendarExport export(byte[] content) {
+        return new EcampusCalendarExport(
+                content,
+                URI.create("https://example.test/calendar/export_execute.php"
+                        + "?userid=fake-user&authtoken=fake-token"
+                        + "&preset_what=all&preset_time=custom"));
     }
 }
