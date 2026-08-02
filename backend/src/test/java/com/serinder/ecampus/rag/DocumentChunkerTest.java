@@ -44,7 +44,7 @@ class DocumentChunkerTest {
     }
 
     private DocumentChunker chunker(int size, int overlap) {
-        return new DocumentChunker(new RagProperties(1536, size, overlap));
+        return new DocumentChunker(new RagProperties(1536, size, overlap, 0.35));
     }
 
     private void assertOverlap(List<String> chunks, int overlap) {

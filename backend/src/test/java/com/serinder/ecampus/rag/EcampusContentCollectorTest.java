@@ -17,6 +17,7 @@ import java.time.Duration;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -30,6 +31,9 @@ class EcampusContentCollectorTest {
     private final Set<String> requestedPaths = ConcurrentHashMap.newKeySet();
     private final Set<String> requestedTargets = ConcurrentHashMap.newKeySet();
     private final AtomicBoolean outsideRequested = new AtomicBoolean();
+    private final AtomicReference<String> noticeReferer = new AtomicReference<>();
+    private final AtomicReference<String> noticeUserAgent = new AtomicReference<>();
+    private final AtomicReference<String> noticeAcceptLanguage = new AtomicReference<>();
 
     @BeforeEach
     void startServers() throws IOException {
@@ -90,10 +94,19 @@ class EcampusContentCollectorTest {
                         "assign:601",
                         "quiz:701",
                         "vod:801");
-        assertThat(result.failures()).containsExactly(new ContentCollectionFailure(
-                EcampusSourceType.NOTICE,
-                "ubboard:article:501:9002",
-                "FETCH_FAILED"));
+        assertThat(result.failures()).containsExactlyInAnyOrder(
+                new ContentCollectionFailure(
+                        EcampusSourceType.NOTICE,
+                        "ubboard:article:501:9002",
+                        "FETCH_FAILED"),
+                new ContentCollectionFailure(
+                        EcampusSourceType.NOTICE,
+                        "ubboard:list:502",
+                        "FETCH_FAILED"),
+                new ContentCollectionFailure(
+                        EcampusSourceType.NOTICE,
+                        "ubboard:article:501:9004",
+                        "NOTICE_TITLE"));
         assertThat(requestedPaths)
                 .doesNotContain("/mod/resource/view.php", "/pluginfile.php/10/material.pdf");
         assertThat(requestedTargets)
@@ -102,22 +115,49 @@ class EcampusContentCollectorTest {
                         "/mod/ubboard/article.php?id=1&bwid=159892",
                         "/mod/assign/view.php?id=999");
         assertThat(outsideRequested).isFalse();
+        assertThat(noticeReferer).hasValue(baseUri.resolve(
+                "/mod/ubboard/view.php?id=501").toString());
+        assertThat(noticeUserAgent.get())
+                .startsWith("Mozilla/5.0")
+                .contains("Chrome/151.0.0.0", "Serinder-eCampus-Connector/1.0");
+        assertThat(noticeAcceptLanguage).hasValue("ko,en-US;q=0.9,en;q=0.8");
         String diagnostics = appender.list.stream()
                 .map(ILoggingEvent::getFormattedMessage)
                 .reduce((left, right) -> left + "\n" + right)
                 .orElse("");
         assertThat(diagnostics)
                 .contains("stage=course-discovery result=success courses=2")
-                .contains("stage=activity-discovery result=success activities=6")
+                .contains(
+                        "stage=course-activity-discovery result=success courseId=10 "
+                                + "courseName='테스트 과목 A' directActivities=1 "
+                                + "noticeBoards=1 noticeArticles=4")
+                .contains(
+                        "stage=course-activity-discovery result=partial courseId=20 "
+                                + "courseName='테스트 과목 B' directActivities=2 "
+                                + "noticeBoards=1 noticeArticles=0")
+                .contains("stage=activity-discovery result=success activities=7")
                 .contains(
                         "stage=document-fetch result=failed sourceType=NOTICE "
-                                + "externalId=ubboard:article:501:9002 reason=FETCH_FAILED")
+                                + "externalId=ubboard:article:501:9002 courseId=10 "
+                                + "courseName='테스트 과목 A' title='실패 공지' "
+                                + "reason=FETCH_FAILED")
+                .contains(
+                        "stage=notice-board-fetch result=failed courseId=20 "
+                                + "courseName='테스트 과목 B' boardId=502 "
+                                + "reason=FETCH_FAILED")
                 .contains(
                         "stage=document-parse result=skipped sourceType=NOTICE "
-                                + "externalId=ubboard:article:501:9003 "
+                                + "externalId=ubboard:article:501:9003 courseId=10 "
+                                + "courseName='테스트 과목 A' title='권한 없는 공지' "
                                 + "reason=NOTICE_UNAVAILABLE")
                 .contains(
-                        "stage=document-collection result=partial documents=4 failures=1 "
+                        "stage=document-parse result=failed sourceType=NOTICE "
+                                + "externalId=ubboard:article:501:9004 courseId=10 "
+                                + "courseName='테스트 과목 A' title='구조가 다른 공지' "
+                                + "reason=NOTICE_TITLE pageTitle='로그인' "
+                                + "ubboardViews=0 subjectHeadings=0 bodyNodes=0")
+                .contains(
+                        "stage=document-collection result=partial documents=4 failures=3 "
                                 + "notices=1 assignments=1 quizzes=1 onlineLectures=1")
                 .doesNotContain("private upstream body")
                 .doesNotContain("공지 본문")
@@ -155,18 +195,34 @@ class EcampusContentCollectorTest {
                             """.formatted(outsideUri));
                 } else {
                     respond(exchange, 200, """
+                            <li class="activity ubboard modtype_ubboard">
+                              <a href="/mod/ubboard/view.php?id=502">공지사항</a>
+                            </li>
                             <a href="/mod/quiz/view.php?id=701">2주차 퀴즈</a>
                             <a href="/mod/vod/view.php?id=801">3주차 온라인 강의</a>
                             """);
                 }
             }
-            case "/mod/ubboard/view.php" -> respond(exchange, 200, """
-                    <a href="/mod/ubboard/article.php?id=501&amp;bwid=9001">정상 공지</a>
-                    <a href="/mod/ubboard/article.php?id=501&amp;bwid=9002">실패 공지</a>
-                    <a href="/mod/ubboard/article.php?id=501&amp;bwid=9003">권한 없는 공지</a>
-                    <a href="/mod/assign/view.php?id=999">게시판 안의 과제 링크</a>
-                    """);
+            case "/mod/ubboard/view.php" -> {
+                if ("id=502".equals(exchange.getRequestURI().getQuery())) {
+                    respond(exchange, 503, "private board failure body");
+                } else {
+                    respond(exchange, 200, """
+                            <a href="/mod/ubboard/article.php?id=501&amp;bwid=9001">정상 공지</a>
+                            <a href="/mod/ubboard/article.php?id=501&amp;bwid=9002">실패 공지</a>
+                            <a href="/mod/ubboard/article.php?id=501&amp;bwid=9003">권한 없는 공지</a>
+                            <a href="/mod/ubboard/article.php?id=501&amp;bwid=9004">구조가 다른 공지</a>
+                            <a href="/mod/assign/view.php?id=999">게시판 안의 과제 링크</a>
+                            """);
+                }
+            }
             case "/mod/ubboard/article.php" -> {
+                if (exchange.getRequestURI().getQuery().contains("9001")) {
+                    noticeReferer.set(exchange.getRequestHeaders().getFirst("Referer"));
+                    noticeUserAgent.set(exchange.getRequestHeaders().getFirst("User-Agent"));
+                    noticeAcceptLanguage.set(
+                            exchange.getRequestHeaders().getFirst("Accept-Language"));
+                }
                 if (exchange.getRequestURI().getQuery().contains("9002")) {
                     respond(exchange, 500, "private upstream body");
                 } else if (exchange.getRequestURI().getQuery().contains("9003")) {
@@ -174,6 +230,11 @@ class EcampusContentCollectorTest {
                             <main role="main">
                               <div class="alert">게시물을 볼 수 있는 권한이 없습니다.</div>
                             </main>
+                            """);
+                } else if (exchange.getRequestURI().getQuery().contains("9004")) {
+                    respond(exchange, 200, """
+                            <html><head><title>로그인</title></head>
+                            <body><form id="login"><input name="username"></form></body></html>
                             """);
                 } else {
                     respond(exchange, 200, ubboard("정상 공지", "공지 본문"));

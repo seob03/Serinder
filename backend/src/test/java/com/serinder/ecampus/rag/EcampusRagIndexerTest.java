@@ -87,6 +87,19 @@ class EcampusRagIndexerTest {
     }
 
     @Test
+    void embedsDocumentMetadataAlongsideChunkContent() {
+        indexer.index(
+                userId, List.of(document(NOTICE, "article:metadata", "검색할 본문")));
+
+        assertThat(embeddings.inputs()).containsExactly("""
+                자료 유형: NOTICE
+                강좌: 테스트 과목
+                제목: 테스트 제목 article:metadata
+                내용:
+                검색할 본문""");
+    }
+
+    @Test
     void unchangedDocumentDoesNotRequestEmbeddingAgain() {
         CollectedDocument document = document(NOTICE, "article:2", "같은 본문");
         indexer.index(userId, List.of(document));
@@ -205,6 +218,7 @@ class EcampusRagIndexerTest {
     static final class FakeEmbeddingModel implements EmbeddingModel {
         private static final int DIMENSIONS = 1_536;
         private final AtomicInteger calls = new AtomicInteger();
+        private final List<String> inputs = new ArrayList<>();
 
         @Override
         public EmbeddingResponse call(EmbeddingRequest request) {
@@ -231,10 +245,16 @@ class EcampusRagIndexerTest {
 
         void reset() {
             calls.set(0);
+            inputs.clear();
+        }
+
+        List<String> inputs() {
+            return List.copyOf(inputs);
         }
 
         private float[] vector(String content) {
             calls.incrementAndGet();
+            inputs.add(content);
             if (content.contains("임베딩 실패")) {
                 throw new IllegalStateException("synthetic embedding failure");
             }

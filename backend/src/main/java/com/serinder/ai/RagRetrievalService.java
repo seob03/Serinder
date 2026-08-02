@@ -13,7 +13,6 @@ import org.springframework.stereotype.Service;
 public class RagRetrievalService {
     private static final int MAX_QUESTION_LENGTH = 1_000;
     private static final int MAX_RESULTS = 6;
-    private static final double MINIMUM_SIMILARITY = 0.65;
 
     private final JdbcTemplate jdbc;
     private final ObjectProvider<EmbeddingModel> embeddingModels;
@@ -69,7 +68,7 @@ public class RagRetrievalService {
                 userId,
                 userId,
                 vector,
-                MINIMUM_SIMILARITY,
+                properties.minimumSimilarity(),
                 vector,
                 MAX_RESULTS);
     }

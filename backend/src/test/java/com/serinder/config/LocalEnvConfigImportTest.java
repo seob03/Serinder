@@ -21,5 +21,13 @@ class LocalEnvConfigImportTest {
                 .isEqualTo("optional:file:.env[.properties]");
         assertThat(application.getProperty("spring.config.import[1]"))
                 .isEqualTo("optional:file:../.env[.properties]");
+        assertThat(application.getProperty(
+                        "spring.ai.openai.embedding.options.model"))
+                .isEqualTo("${OPENAI_EMBEDDING_MODEL}");
+        assertThat(application.getProperty("spring.ai.openai.chat.options.model"))
+                .isEqualTo("${OPENAI_CHAT_MODEL}");
+        assertThat(application.getProperty(
+                        "spring.ai.openai.chat.options.reasoning-effort"))
+                .isEqualTo("${OPENAI_CHAT_REASONING_EFFORT}");
     }
 }

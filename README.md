@@ -63,8 +63,9 @@ npm run dev -- --host 127.0.0.1
 | `OPENAI_API_KEY` | 없음 | eCampus 자료 임베딩과 Serinder AI 답변에 사용하는 API 키. 로컬 `.env`에만 저장 |
 | `SPRING_AI_MODEL_EMBEDDING` | `none` | `openai`로 설정하면 임베딩 모델 활성화 |
 | `SPRING_AI_MODEL_CHAT` | `none` | `openai`로 설정하면 답변 모델 활성화 |
-| `OPENAI_EMBEDDING_MODEL` | `text-embedding-3-small` | 1,536차원 임베딩 모델 |
-| `OPENAI_CHAT_MODEL` | `gpt-4.1-mini` | 읽기 전용 답변 생성 모델 |
+| `OPENAI_EMBEDDING_MODEL` | 필수 | 1,536차원 임베딩 모델. 로컬 `.env`에서 지정 |
+| `OPENAI_CHAT_MODEL` | 필수 | 읽기 전용 답변 생성 모델. 로컬 `.env`에서 지정 |
+| `OPENAI_CHAT_REASONING_EFFORT` | 필수 | 채팅 모델 추론 수준. Luna의 저지연 기준값은 `none` |
 | `ECAMPUS_PORTAL_LOGIN_PAGE_URL` | 세종 포털 로그인 페이지 | 포털 로그인 준비 URL |
 | `ECAMPUS_PORTAL_LOGIN_ACTION_URL` | 세종 포털 로그인 처리 페이지 | 포털 로그인 Form 전송 URL |
 | `ECAMPUS_PORTAL_REDIRECT_URL` | 빈 값 | 포털의 `rtUrl` 값. 필요할 때 환경별로 설정 |

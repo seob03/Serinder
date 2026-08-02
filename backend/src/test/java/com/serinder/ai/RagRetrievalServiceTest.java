@@ -31,7 +31,8 @@ import org.testcontainers.utility.DockerImageName;
 @SpringBootTest(properties = {
         "spring.jpa.hibernate.ddl-auto=validate",
         "spring.flyway.enabled=true",
-        "spring.ai.model.embedding=none"
+        "spring.ai.model.embedding=none",
+        "serinder.rag.minimum-similarity=0.35"
 })
 @Import(RagRetrievalServiceTest.EmbeddingTestConfiguration.class)
 class RagRetrievalServiceTest {
@@ -71,8 +72,8 @@ class RagRetrievalServiceTest {
     @Test
     void searchesOnlyCurrentUsersChunksInDescendingSimilarityOrder() {
         insertChunk(currentUser, "mine-best", "운영체제", "과제 안내", 1.0);
-        insertChunk(currentUser, "mine-second", "운영체제", "시험 안내", 0.8);
-        insertChunk(currentUser, "below-threshold", "운영체제", "무관한 글", 0.5);
+        insertChunk(currentUser, "mine-second", "운영체제", "시험 안내", 0.4082);
+        insertChunk(currentUser, "below-threshold", "운영체제", "무관한 글", 0.34);
         insertChunk(otherUser, "other-secret", "다른 강좌", "다른 사용자 글", 1.0);
 
         List<RagSearchResult> results = retrieval.search(currentUser, "제출 형식 알려줘");

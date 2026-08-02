@@ -24,11 +24,12 @@ spring:
       api-key: ${OPENAI_API_KEY:}
       embedding:
         options:
-          model: ${OPENAI_EMBEDDING_MODEL:text-embedding-3-small}
+          model: ${OPENAI_EMBEDDING_MODEL}
           dimensions: 1536
       chat:
         options:
-          model: ${OPENAI_CHAT_MODEL:gpt-4.1-mini}
+          model: ${OPENAI_CHAT_MODEL}
+          reasoning-effort: ${OPENAI_CHAT_REASONING_EFFORT}
           temperature: 0.1
   servlet:
     multipart:
@@ -65,3 +66,4 @@ serinder:
     embedding-dimensions: 1536
     chunk-size: 1000
     chunk-overlap: 150
+    minimum-similarity: ${RAG_MINIMUM_SIMILARITY:0.35}

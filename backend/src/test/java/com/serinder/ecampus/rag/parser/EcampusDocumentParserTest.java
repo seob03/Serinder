@@ -73,6 +73,23 @@ class EcampusDocumentParserTest {
     }
 
     @Test
+    void discoversNoticeBoardWhenCourseActivityOmitsModuleTypeClass() {
+        String html = """
+                <nav><a href="/mod/ubboard/view.php?id=1">공통 이용안내</a></nav>
+                <li class="activity">
+                  <div class="activityinstance">
+                    <a href="/mod/ubboard/view.php?id=777">공지사항</a>
+                  </div>
+                </li>
+                """;
+
+        List<URI> noticeBoards = courseParser.parseNoticeBoardLinks(html, COURSE_PAGE);
+
+        assertThat(noticeBoards).containsExactly(
+                URI.create("https://ecampus.sejong.ac.kr/mod/ubboard/view.php?id=777"));
+    }
+
+    @Test
     void parsesUbboardArticleWithoutAttachmentsOrPageChrome() {
         EcampusActivityLink activity = activity(
                 NOTICE,

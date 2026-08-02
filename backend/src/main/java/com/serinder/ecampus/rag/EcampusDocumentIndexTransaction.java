@@ -58,7 +58,7 @@ public class EcampusDocumentIndexTransaction {
         if (embeddingModel == null) {
             throw new IllegalStateException("RAG_EMBEDDING_MODEL_UNAVAILABLE");
         }
-        List<float[]> vectors = embedAll(embeddingModel, contentChunks);
+        List<float[]> vectors = embedAll(embeddingModel, collected, contentChunks);
 
         EcampusDocument document;
         if (existing == null) {
@@ -74,14 +74,33 @@ public class EcampusDocumentIndexTransaction {
     }
 
     private List<float[]> embedAll(
-            EmbeddingModel embeddingModel, List<String> contentChunks) {
+            EmbeddingModel embeddingModel,
+            CollectedDocument document,
+            List<String> contentChunks) {
         List<float[]> vectors = new ArrayList<>(contentChunks.size());
         for (String content : contentChunks) {
-            float[] vector = embeddingModel.embed(content);
+            float[] vector = embeddingModel.embed(embeddingInput(document, content));
             validateEmbedding(vector);
             vectors.add(vector);
         }
         return vectors;
+    }
+
+    private String embeddingInput(CollectedDocument document, String content) {
+        String courseName = document.courseName();
+        if (courseName == null || courseName.isBlank()) {
+            courseName = "강좌 정보 없음";
+        }
+        return """
+                자료 유형: %s
+                강좌: %s
+                제목: %s
+                내용:
+                %s""".formatted(
+                document.sourceType().name(),
+                courseName.strip(),
+                document.title().strip(),
+                content);
     }
 
     private void validateEmbedding(float[] embedding) {

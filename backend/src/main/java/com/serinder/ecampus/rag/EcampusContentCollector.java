@@ -13,6 +13,7 @@ import com.serinder.ecampus.rag.parser.UbboardDocumentParser;
 import java.io.IOException;
 import java.io.InputStream;
 import java.net.URI;
+import java.net.URLDecoder;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
@@ -20,6 +21,8 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import org.jsoup.Jsoup;
+import org.jsoup.nodes.Document;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
@@ -28,6 +31,12 @@ import org.springframework.stereotype.Component;
 public final class EcampusContentCollector {
     private static final Logger log = LoggerFactory.getLogger(EcampusContentCollector.class);
     private static final String NOTICE_UNAVAILABLE = "NOTICE_UNAVAILABLE";
+    private static final String BROWSER_USER_AGENT =
+            "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) "
+                    + "AppleWebKit/537.36 (KHTML, like Gecko) "
+                    + "Chrome/151.0.0.0 Safari/537.36 "
+                    + "Serinder-eCampus-Connector/1.0";
+    private static final String ACCEPT_LANGUAGE = "ko,en-US;q=0.9,en;q=0.8";
     private static final int MAX_LOG_TEXT_LENGTH = 160;
     private static final int MAX_COURSES = 100;
     private static final int MAX_ACTIVITIES = 1_000;
@@ -71,35 +80,58 @@ public final class EcampusContentCollector {
                 activities.size());
 
         for (EcampusActivityLink activity : activities.values()) {
+            String html = null;
             try {
-                String html = fetchHtml(
-                        session, requireSameOrigin(activity.sourceUrl()), "FETCH_FAILED");
+                html = fetchHtml(
+                        session,
+                        requireSameOrigin(activity.sourceUrl()),
+                        "FETCH_FAILED",
+                        requireSameOrigin(activity.referrerUrl()));
                 documents.add(parseDocument(html, activity));
             } catch (CollectionException exception) {
                 failures.add(failure(activity, exception.reasonCode()));
                 log.warn(
                         "ecampus-content stage=document-fetch result=failed "
-                                + "sourceType={} externalId={} reason={}",
+                                + "sourceType={} externalId={} courseId={} "
+                                + "courseName='{}' title='{}' reason={}",
                         activity.sourceType(),
                         safeLogText(activity.externalId()),
+                        safeLogText(activity.externalCourseId()),
+                        safeLogText(activity.courseName()),
+                        safeLogText(activity.title()),
                         exception.reasonCode());
             } catch (EcampusDocumentParsingException exception) {
                 if (NOTICE_UNAVAILABLE.equals(exception.getReasonCode())) {
                     log.info(
                             "ecampus-content stage=document-parse result=skipped "
-                                    + "sourceType={} externalId={} reason={}",
+                                    + "sourceType={} externalId={} courseId={} "
+                                    + "courseName='{}' title='{}' reason={}",
                             activity.sourceType(),
                             safeLogText(activity.externalId()),
+                            safeLogText(activity.externalCourseId()),
+                            safeLogText(activity.courseName()),
+                            safeLogText(activity.title()),
                             exception.getReasonCode());
                     continue;
                 }
                 failures.add(failure(activity, exception.getReasonCode()));
+                HtmlShape htmlShape = inspectHtmlShape(html);
                 log.warn(
                         "ecampus-content stage=document-parse result=failed "
-                                + "sourceType={} externalId={} reason={}",
+                                + "sourceType={} externalId={} courseId={} "
+                                + "courseName='{}' title='{}' reason={} "
+                                + "pageTitle='{}' ubboardViews={} subjectHeadings={} "
+                                + "bodyNodes={}",
                         activity.sourceType(),
                         safeLogText(activity.externalId()),
-                        exception.getReasonCode());
+                        safeLogText(activity.externalCourseId()),
+                        safeLogText(activity.courseName()),
+                        safeLogText(activity.title()),
+                        exception.getReasonCode(),
+                        safeLogText(htmlShape.pageTitle()),
+                        htmlShape.ubboardViews(),
+                        htmlShape.subjectHeadings(),
+                        htmlShape.bodyNodes());
             }
         }
         logCollectionSummary(documents, failures);
@@ -114,49 +146,76 @@ public final class EcampusContentCollector {
         String courseHtml;
         try {
             courseHtml = fetchHtml(
-                    session, requireSameOrigin(course.sourceUrl()), "COURSE_FETCH_FAILED");
+                    session,
+                    requireSameOrigin(course.sourceUrl()),
+                    "COURSE_FETCH_FAILED",
+                    requireSameOrigin(properties.dashboardUrl()));
         } catch (CollectionException exception) {
             log.warn(
-                    "ecampus-content stage=course-fetch result=failed courseId={} reason={}",
+                    "ecampus-content stage=course-fetch result=failed courseId={} "
+                            + "courseName='{}' reason={}",
                     safeLogText(course.externalCourseId()),
+                    safeLogText(course.courseName()),
                     exception.reasonCode());
             return;
         }
-        addActivities(
-                activities,
-                courseParser.parseActivityLinks(
-                        courseHtml,
-                        course.sourceUrl(),
-                        course.externalCourseId(),
-                        course.courseName()));
+        List<EcampusActivityLink> discoveredDirectActivities = courseParser.parseActivityLinks(
+                courseHtml,
+                course.sourceUrl(),
+                course.externalCourseId(),
+                course.courseName());
+        int directActivities = addActivities(activities, discoveredDirectActivities);
 
-        for (URI boardUrl : courseParser.parseNoticeBoardLinks(
-                courseHtml, course.sourceUrl())) {
+        List<URI> noticeBoards = courseParser.parseNoticeBoardLinks(
+                courseHtml, course.sourceUrl());
+        int noticeArticles = 0;
+        int boardFailures = 0;
+        for (URI boardUrl : noticeBoards) {
             if (activities.size() >= MAX_ACTIVITIES) {
-                return;
+                break;
             }
+            String boardId = queryParameter(boardUrl, "id");
             try {
                 URI safeBoardUrl = requireSameOrigin(boardUrl);
-                String boardHtml = fetchHtml(session, safeBoardUrl, "FETCH_FAILED");
-                addActivities(
-                        activities,
-                        courseParser.parseActivityLinks(
-                                boardHtml,
-                                safeBoardUrl,
-                                course.externalCourseId(),
-                                course.courseName()));
+                String boardHtml = fetchHtml(
+                        session,
+                        safeBoardUrl,
+                        "FETCH_FAILED",
+                        requireSameOrigin(course.sourceUrl()));
+                List<EcampusActivityLink> boardActivities = courseParser.parseActivityLinks(
+                        boardHtml,
+                        safeBoardUrl,
+                        course.externalCourseId(),
+                        course.courseName());
+                noticeArticles += addActivities(activities, boardActivities);
             } catch (CollectionException exception) {
+                boardFailures++;
                 failures.add(new ContentCollectionFailure(
                         EcampusSourceType.NOTICE,
-                        "ubboard:list",
+                        "ubboard:list:" + safeLogText(boardId),
                         exception.reasonCode()));
                 log.warn(
                         "ecampus-content stage=notice-board-fetch result=failed "
-                                + "courseId={} reason={}",
+                                + "courseId={} courseName='{}' boardId={} reason={}",
                         safeLogText(course.externalCourseId()),
+                        safeLogText(course.courseName()),
+                        safeLogText(boardId),
                         exception.reasonCode());
             }
         }
+        log.atLevel(boardFailures == 0
+                        ? org.slf4j.event.Level.INFO
+                        : org.slf4j.event.Level.WARN)
+                .log(
+                        "ecampus-content stage=course-activity-discovery result={} "
+                                + "courseId={} courseName='{}' directActivities={} "
+                                + "noticeBoards={} noticeArticles={}",
+                        boardFailures == 0 ? "success" : "partial",
+                        safeLogText(course.externalCourseId()),
+                        safeLogText(course.courseName()),
+                        directActivities,
+                        noticeBoards.size(),
+                        noticeArticles);
     }
 
     private void logCollectionSummary(
@@ -184,17 +243,21 @@ public final class EcampusContentCollector {
                 .count();
     }
 
-    private void addActivities(
+    private int addActivities(
             Map<String, EcampusActivityLink> target,
             List<EcampusActivityLink> discovered) {
+        int added = 0;
         for (EcampusActivityLink activity : discovered) {
             if (target.size() >= MAX_ACTIVITIES) {
-                return;
+                return added;
             }
             if (sameOrigin(activity.sourceUrl())) {
-                target.putIfAbsent(activity.externalId(), activity);
+                if (target.putIfAbsent(activity.externalId(), activity) == null) {
+                    added++;
+                }
             }
         }
+        return added;
     }
 
     private CollectedDocument parseDocument(
@@ -217,12 +280,23 @@ public final class EcampusContentCollector {
 
     private String fetchHtml(
             EcampusHttpSession session, URI uri, String failureCode) {
-        HttpRequest request = HttpRequest.newBuilder(uri)
+        return fetchHtml(session, uri, failureCode, null);
+    }
+
+    private String fetchHtml(
+            EcampusHttpSession session,
+            URI uri,
+            String failureCode,
+            URI referrer) {
+        HttpRequest.Builder requestBuilder = HttpRequest.newBuilder(uri)
                 .timeout(properties.requestTimeout())
                 .header("Accept", "text/html,application/xhtml+xml")
-                .header("User-Agent", "Serinder-eCampus-Connector/1.0")
-                .GET()
-                .build();
+                .header("Accept-Language", ACCEPT_LANGUAGE)
+                .header("User-Agent", BROWSER_USER_AGENT);
+        if (referrer != null) {
+            requestBuilder.header("Referer", referrer.toString());
+        }
+        HttpRequest request = requestBuilder.GET().build();
         HttpResponse<InputStream> response =
                 session.send(request, HttpResponse.BodyHandlers.ofInputStream());
         try (InputStream body = response.body()) {
@@ -271,6 +345,31 @@ public final class EcampusContentCollector {
         return "https".equalsIgnoreCase(uri.getScheme()) ? 443 : 80;
     }
 
+    private String queryParameter(URI uri, String expectedName) {
+        if (uri.getRawQuery() == null) {
+            return "unknown";
+        }
+        for (String pair : uri.getRawQuery().split("&")) {
+            String[] parts = pair.split("=", 2);
+            String name = URLDecoder.decode(parts[0], StandardCharsets.UTF_8);
+            if (expectedName.equals(name)) {
+                return parts.length == 2
+                        ? URLDecoder.decode(parts[1], StandardCharsets.UTF_8)
+                        : "unknown";
+            }
+        }
+        return "unknown";
+    }
+
+    private HtmlShape inspectHtmlShape(String html) {
+        Document page = Jsoup.parse(html == null ? "" : html);
+        return new HtmlShape(
+                page.title(),
+                page.select(".ubboard_view").size(),
+                page.select(".ubboard_view .subject h3").size(),
+                page.select(".ubboard_view .content .text_to_html").size());
+    }
+
     private String safeLogText(String value) {
         if (value == null) {
             return "";
@@ -298,4 +397,10 @@ public final class EcampusContentCollector {
             return reasonCode;
         }
     }
+
+    private record HtmlShape(
+            String pageTitle,
+            int ubboardViews,
+            int subjectHeadings,
+            int bodyNodes) {}
 }
