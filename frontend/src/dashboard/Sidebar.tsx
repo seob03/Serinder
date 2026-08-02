@@ -26,7 +26,8 @@ interface SidebarProps {
   onDeleteColor?(id: string): Promise<void> | void;
   onReorderColors?(ids: string[]): Promise<void> | void;
   onOpenIntegration?(): void;
-  onOpenEcampusSync?(): void;
+  onOpenEcampusSchedules?(): void;
+  onOpenEcampusDocuments?(): void;
   onOpenAi?(): void;
   userEmail?: string;
   onLogout?(): Promise<void> | void;
@@ -69,9 +70,14 @@ export function Sidebar(props: SidebarProps) {
         <span><strong>Serinder AI</strong><small>동기화한 학습 자료에 질문하기</small></span>
       </button>
       <button className="integration-launch ecampus-launch" type="button"
-        aria-label="eCampus 동기화" onClick={props.onOpenEcampusSync}>
+        aria-label="eCampus 일정 연결" onClick={props.onOpenEcampusSchedules}>
         <span className="integration-launch-icon"><LinkIcon /></span>
-        <span><strong>eCampus 동기화</strong><small>일정과 검색 자료 가져오기</small></span>
+        <span><strong>eCampus 일정 연결</strong><small>ICS 일정 · 1시간 자동 갱신</small></span>
+      </button>
+      <button className="integration-launch ecampus-launch" type="button"
+        aria-label="검색 자료 가져오기" onClick={props.onOpenEcampusDocuments}>
+        <span className="integration-launch-icon"><LinkIcon /></span>
+        <span><strong>검색 자료 가져오기</strong><small>공지 · 과제 · 퀴즈 · 온라인 강의</small></span>
       </button>
       <button className="integration-launch" type="button" aria-label="ICS 연동하기" onClick={props.onOpenIntegration}>
         <span className="integration-launch-icon"><LinkIcon /></span>

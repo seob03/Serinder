@@ -1,78 +1,112 @@
 import {
   useEffect,
   useId,
+  useLayoutEffect,
   useRef,
   useState,
   type FormEvent,
   type KeyboardEvent,
 } from 'react';
-import { syncEcampus, type EcampusSyncResult } from '../api/ecampus';
+import {
+  connectEcampusSchedules,
+  syncEcampusDocuments,
+  type EcampusDocumentSyncResult,
+  type EcampusScheduleConnectionResult,
+} from '../api/ecampus';
 import { ApiRequestError } from '../api/client';
+
+export type EcampusSyncMode = 'schedules' | 'documents';
+
+type EcampusSyncResult =
+  | { mode: 'schedules'; data: EcampusScheduleConnectionResult }
+  | { mode: 'documents'; data: EcampusDocumentSyncResult };
 
 export interface EcampusSyncDialogProps {
   open: boolean;
+  mode: EcampusSyncMode;
   onClose(): void;
-  onSynced(): void;
+  onSynced(mode: EcampusSyncMode): void;
 }
 
 export function EcampusSyncDialog({
   open,
+  mode,
   onClose,
   onSynced,
 }: EcampusSyncDialogProps) {
   const titleId = useId();
   const closeRef = useRef<HTMLButtonElement>(null);
   const previousFocusRef = useRef<HTMLElement | null>(null);
+  const wasOpenRef = useRef(false);
+  const requestGenerationRef = useRef(0);
   const [studentId, setStudentId] = useState('');
   const [password, setPassword] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [result, setResult] = useState<EcampusSyncResult | null>(null);
 
+  useLayoutEffect(() => {
+    requestGenerationRef.current += 1;
+    return () => {
+      requestGenerationRef.current += 1;
+    };
+  }, [open, mode]);
+
   useEffect(() => {
     if (open) {
-      previousFocusRef.current =
-        document.activeElement instanceof HTMLElement
-          ? document.activeElement
-          : null;
+      if (!wasOpenRef.current) {
+        previousFocusRef.current =
+          document.activeElement instanceof HTMLElement
+            ? document.activeElement
+            : null;
+        queueMicrotask(() => closeRef.current?.focus());
+      }
+      setStudentId('');
+      setPassword('');
+      setBusy(false);
       setResult(null);
       setError('');
-      queueMicrotask(() => closeRef.current?.focus());
-      return;
+    } else {
+      setStudentId('');
+      setPassword('');
+      setBusy(false);
+      setError('');
+      setResult(null);
+      previousFocusRef.current?.focus();
+      previousFocusRef.current = null;
     }
-    setStudentId('');
-    setPassword('');
-    setBusy(false);
-    setError('');
-    setResult(null);
-    previousFocusRef.current?.focus();
-    previousFocusRef.current = null;
-  }, [open]);
+    wasOpenRef.current = open;
+  }, [open, mode]);
 
   if (!open) return null;
 
   async function submit(event: FormEvent) {
     event.preventDefault();
     if (busy) return;
+    const requestGeneration = requestGenerationRef.current;
     setBusy(true);
     setError('');
     try {
-      const synced = await syncEcampus(studentId, password);
+      const synced = mode === 'schedules'
+        ? { mode, data: await connectEcampusSchedules(studentId, password) } as const
+        : { mode, data: await syncEcampusDocuments(studentId, password) } as const;
+      if (requestGeneration !== requestGenerationRef.current) return;
       setStudentId('');
       setPassword('');
       setResult(synced);
-      onSynced();
+      onSynced(mode);
     } catch (cause) {
-      setError(syncErrorMessage(cause));
+      if (requestGeneration !== requestGenerationRef.current) return;
+      setError(syncErrorMessage(cause, mode));
     } finally {
-      setBusy(false);
+      if (requestGeneration === requestGenerationRef.current) setBusy(false);
     }
   }
 
   function handleKeyDown(event: KeyboardEvent<HTMLDivElement>) {
     if (event.key === 'Escape') {
       event.preventDefault();
-      onClose();
+      closeDialog();
       return;
     }
     if (event.key !== 'Tab') return;
@@ -93,21 +127,27 @@ export function EcampusSyncDialog({
     }
   }
 
+  function closeDialog() {
+    requestGenerationRef.current += 1;
+    onClose();
+  }
+
   return <div className="dialog-backdrop">
     <div className="import-dialog ecampus-sync-dialog" role="dialog"
       aria-modal="true" aria-labelledby={titleId} onKeyDown={handleKeyDown}>
       <header className="dialog-header">
         <div>
           <p className="eyebrow">SEJONG ECAMPUS</p>
-          <h2 id={titleId}>eCampus 동기화</h2>
+          <h2 id={titleId}>{mode === 'schedules' ? 'eCampus 일정 연결' : '검색 자료 가져오기'}</h2>
         </div>
         <button ref={closeRef} className="icon-button" type="button"
-          aria-label="eCampus 동기화 창 닫기" onClick={onClose}>×</button>
+          aria-label={`${mode === 'schedules' ? 'eCampus 일정 연결' : '검색 자료 가져오기'} 창 닫기`}
+          onClick={closeDialog}>×</button>
       </header>
       {result ? <SyncResult result={result} />
         : <form className="ecampus-sync-form" onSubmit={(event) => void submit(event)}>
           <p className="dialog-description">
-            세종대학교 포털에 한 번 로그인해 eCampus 일정을 가져옵니다.
+            세종대학교 포털에 한 번 로그인해 {mode === 'schedules' ? 'eCampus 일정을 연결합니다.' : 'eCampus 검색 자료를 가져옵니다.'}
             입력한 계정과 외부 로그인 세션은 동기화가 끝나면 저장하지 않고 폐기합니다.
           </p>
           <label htmlFor={`${titleId}-student-id`}>학번</label>
@@ -126,7 +166,7 @@ export function EcampusSyncDialog({
           {error && <p className="integration-error" role="alert">{error}</p>}
           <button className="primary-button" type="submit"
             disabled={busy || !studentId || !password}>
-            {busy ? '가져오는 중…' : 'eCampus 일정 가져오기'}
+            {busy ? '가져오는 중…' : mode === 'schedules' ? 'eCampus 일정 연결' : '검색 자료 가져오기'}
           </button>
         </form>}
     </div>
@@ -134,21 +174,31 @@ export function EcampusSyncDialog({
 }
 
 function SyncResult({ result }: { result: EcampusSyncResult }) {
+  if (result.mode === 'schedules') {
+    return <section className="ecampus-sync-result" aria-live="polite">
+      <h3>일정 연결이 완료됐어요</h3>
+      <p>eCampus 일정을 세린더에 연결했습니다.</p>
+      <ul className="import-counts">
+        <li>일정 {result.data.scheduleCount}개</li>
+      </ul>
+      {result.data.autoRefreshEnabled && <p>1시간마다 자동으로 갱신됩니다.</p>}
+    </section>;
+  }
+
   return <section className="ecampus-sync-result" aria-live="polite">
-    <h3>{result.partial
+    <h3>{result.data.partial
       ? '일부 자료를 가져오지 못했어요'
-      : '동기화가 완료됐어요'}</h3>
-    <p>{result.partial
+      : '검색 자료를 가져왔어요'}</h3>
+    <p>{result.data.partial
       ? '가져온 자료는 정상적으로 저장했습니다. 나머지는 잠시 후 다시 시도해 주세요.'
-      : 'eCampus에서 가져온 내용을 세린더에 반영했습니다.'}</p>
+      : 'eCampus 검색 자료를 세린더에 반영했습니다.'}</p>
     <ul className="import-counts">
-      <li>일정 {result.scheduleCount}개</li>
-      <li>검색 자료 {result.documentCount}개</li>
+      <li>검색 자료 {result.data.documentCount}개</li>
     </ul>
   </section>;
 }
 
-function syncErrorMessage(cause: unknown) {
+function syncErrorMessage(cause: unknown, mode: EcampusSyncMode) {
   if (cause instanceof ApiRequestError) {
     if (cause.error.code === 'ECAMPUS_INVALID_CREDENTIALS') {
       return '학번과 비밀번호를 확인해 주세요.';
@@ -163,5 +213,7 @@ function syncErrorMessage(cause: unknown) {
       return '세종대학교 연결이 원활하지 않습니다. 잠시 후 다시 시도해 주세요.';
     }
   }
-  return 'eCampus 일정을 가져오지 못했습니다. 잠시 후 다시 시도해 주세요.';
+  return mode === 'schedules'
+    ? 'eCampus 일정을 연결하지 못했습니다. 잠시 후 다시 시도해 주세요.'
+    : 'eCampus 검색 자료를 가져오지 못했습니다. 잠시 후 다시 시도해 주세요.';
 }

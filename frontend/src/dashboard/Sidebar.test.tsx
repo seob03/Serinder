@@ -58,19 +58,27 @@ it('opens calendar integration from the sidebar footer', () => {
   expect(onOpenIntegration).toHaveBeenCalledTimes(1);
 });
 
-it('opens eCampus sync above the ICS integration launcher', () => {
-  const onOpenEcampusSync = vi.fn();
+it('opens separate schedule and document actions above the ICS integration launcher', () => {
+  const onOpenEcampusSchedules = vi.fn();
+  const onOpenEcampusDocuments = vi.fn();
   render(<Sidebar view="all" onView={vi.fn()}
-    onOpenEcampusSync={onOpenEcampusSync} onOpenIntegration={vi.fn()} />);
+    onOpenEcampusSchedules={onOpenEcampusSchedules}
+    onOpenEcampusDocuments={onOpenEcampusDocuments} onOpenIntegration={vi.fn()} />);
 
-  const ecampus = screen.getByRole('button', { name: 'eCampus 동기화' });
+  const schedules = screen.getByRole('button', { name: 'eCampus 일정 연결' });
+  const documents = screen.getByRole('button', { name: '검색 자료 가져오기' });
   const ics = screen.getByRole('button', { name: 'ICS 연동하기' });
-  expect(ecampus.compareDocumentPosition(ics) & Node.DOCUMENT_POSITION_FOLLOWING)
+  expect(schedules.compareDocumentPosition(documents) & Node.DOCUMENT_POSITION_FOLLOWING)
     .toBeTruthy();
-  expect(screen.getByText('일정과 검색 자료 가져오기')).toBeInTheDocument();
+  expect(documents.compareDocumentPosition(ics) & Node.DOCUMENT_POSITION_FOLLOWING)
+    .toBeTruthy();
+  expect(screen.getByText('ICS 일정 · 1시간 자동 갱신')).toBeInTheDocument();
+  expect(screen.getByText('공지 · 과제 · 퀴즈 · 온라인 강의')).toBeInTheDocument();
 
-  fireEvent.click(ecampus);
-  expect(onOpenEcampusSync).toHaveBeenCalledTimes(1);
+  fireEvent.click(schedules);
+  fireEvent.click(documents);
+  expect(onOpenEcampusSchedules).toHaveBeenCalledTimes(1);
+  expect(onOpenEcampusDocuments).toHaveBeenCalledTimes(1);
 });
 
 it('opens Serinder AI from the sidebar footer', () => {

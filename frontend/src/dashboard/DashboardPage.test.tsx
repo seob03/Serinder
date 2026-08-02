@@ -684,26 +684,30 @@ it('reloads calendar data after importing a file from the integration dialog', a
     new URL(request.url).pathname === '/api/calendar-items' && request.method === 'GET').length).toBeGreaterThan(readsBeforeImport));
 });
 
-it('runs one-shot eCampus sync and refreshes calendar data', async () => {
+it('connects eCampus schedules and refreshes calendar and subscription data', async () => {
   render(<DashboardPage />);
   await screen.findByRole('heading', { name: '세린더' });
   const calendarReads = () => requests.filter((request) =>
     new URL(request.url).pathname === '/api/calendar-items'
     && request.method === 'GET').length;
   const readsBeforeSync = calendarReads();
+  const subscriptionReads = () => requests.filter((request) =>
+    new URL(request.url).pathname === '/api/calendar-subscriptions'
+    && request.method === 'GET').length;
+  const subscriptionReadsBeforeSync = subscriptionReads();
 
-  fireEvent.click(screen.getByRole('button', { name: 'eCampus 동기화' }));
+  fireEvent.click(screen.getByRole('button', { name: 'eCampus 일정 연결' }));
   fireEvent.change(screen.getByLabelText('세종대학교 학번'), {
     target: { value: '22010000' },
   });
   fireEvent.change(screen.getByLabelText('세종대학교 비밀번호'), {
     target: { value: 'secret-password' },
   });
-  fireEvent.click(screen.getByRole('button', { name: 'eCampus 일정 가져오기' }));
+  fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'eCampus 일정 연결' }));
 
-  expect(await screen.findByText('동기화가 완료됐어요')).toBeInTheDocument();
+  expect(await screen.findByText('일정 연결이 완료됐어요')).toBeInTheDocument();
   const syncRequest = requests.find((request) =>
-    new URL(request.url).pathname === '/api/ecampus/sync'
+    new URL(request.url).pathname === '/api/ecampus/schedules/connect'
     && request.method === 'POST');
   expect(syncRequest).toBeDefined();
   await expect(syncRequest!.clone().json()).resolves.toEqual({
@@ -711,6 +715,31 @@ it('runs one-shot eCampus sync and refreshes calendar data', async () => {
     password: 'secret-password',
   });
   await waitFor(() => expect(calendarReads()).toBeGreaterThan(readsBeforeSync));
+  await waitFor(() => expect(subscriptionReads()).toBeGreaterThan(subscriptionReadsBeforeSync));
+});
+
+it('imports eCampus documents without reloading calendar data', async () => {
+  render(<DashboardPage />);
+  await screen.findByRole('heading', { name: '세린더' });
+  const calendarReads = () => requests.filter((request) =>
+    new URL(request.url).pathname === '/api/calendar-items'
+    && request.method === 'GET').length;
+  const readsBeforeSync = calendarReads();
+
+  fireEvent.click(screen.getByRole('button', { name: '검색 자료 가져오기' }));
+  fireEvent.change(screen.getByLabelText('세종대학교 학번'), {
+    target: { value: '22010000' },
+  });
+  fireEvent.change(screen.getByLabelText('세종대학교 비밀번호'), {
+    target: { value: 'secret-password' },
+  });
+  fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: '검색 자료 가져오기' }));
+
+  expect(await screen.findByText('검색 자료를 가져왔어요')).toBeInTheDocument();
+  expect(requests.some((request) =>
+    new URL(request.url).pathname === '/api/ecampus/documents/sync'
+    && request.method === 'POST')).toBe(true);
+  expect(calendarReads()).toBe(readsBeforeSync);
 });
 
 it('opens an ephemeral Serinder AI panel without changing calendar state', async () => {
@@ -781,8 +810,11 @@ async function handleFetch(input: RequestInfo | URL, init?: RequestInit) {
   if (pathname === '/api/calendar-imports' && request.method === 'POST') {
     return json({ created: 1, updated: 0, archived: 0, restored: 0, skipped: 0, skippedEvents: [] });
   }
-  if (pathname === '/api/ecampus/sync' && request.method === 'POST') {
-    return json({ scheduleCount: 9, documentCount: 0, partial: false });
+  if (pathname === '/api/ecampus/schedules/connect' && request.method === 'POST') {
+    return json({ scheduleCount: 9, autoRefreshEnabled: true });
+  }
+  if (pathname === '/api/ecampus/documents/sync' && request.method === 'POST') {
+    return json({ documentCount: 22, partial: false });
   }
   if (pathname === '/api/ai/questions' && request.method === 'POST') {
     return json({

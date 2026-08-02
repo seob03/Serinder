@@ -49,7 +49,7 @@ export function DashboardPage({ userEmail, onLogout }: DashboardPageProps = {}) 
   const [subscription, setSubscription] = useState<CalendarSubscription>({ configured: false });
   const [dataRevision, setDataRevision] = useState(0);
   const [integrationOpen, setIntegrationOpen] = useState(false);
-  const [ecampusSyncOpen, setEcampusSyncOpen] = useState(false);
+  const [ecampusSyncMode, setEcampusSyncMode] = useState<'schedules' | 'documents' | null>(null);
   const [aiOpen, setAiOpen] = useState(false);
   const [view, setView] = useState<'all' | 'remaining'>('all');
   const [leftPanelOpen, setLeftPanelOpen] = useState(true);
@@ -596,17 +596,22 @@ export function DashboardPage({ userEmail, onLogout }: DashboardPageProps = {}) 
         onSelectTodo={selectItem}
         onOpenAi={() => {
           setAiOpen(true);
-          setEcampusSyncOpen(false);
+          setEcampusSyncMode(null);
           setIntegrationOpen(false);
         }}
-        onOpenEcampusSync={() => {
+        onOpenEcampusSchedules={() => {
           setAiOpen(false);
-          setEcampusSyncOpen(true);
+          setEcampusSyncMode('schedules');
+          setIntegrationOpen(false);
+        }}
+        onOpenEcampusDocuments={() => {
+          setAiOpen(false);
+          setEcampusSyncMode('documents');
           setIntegrationOpen(false);
         }}
         onOpenIntegration={() => {
           setAiOpen(false);
-          setEcampusSyncOpen(false);
+          setEcampusSyncMode(null);
           setIntegrationOpen(true);
         }}
         userEmail={userEmail} onLogout={onLogout} onTodoContextMenu={showContextMenu} /></div>
@@ -686,9 +691,9 @@ export function DashboardPage({ userEmail, onLogout }: DashboardPageProps = {}) 
     onClose={() => setIntegrationOpen(false)} onImported={reloadCalendarData}
     onSaveSubscription={saveSubscription} onRefreshSubscription={refreshSubscription}
     onDeleteSubscription={removeSubscription} />
-  <EcampusSyncDialog open={ecampusSyncOpen}
-    onClose={() => setEcampusSyncOpen(false)}
-    onSynced={reloadCalendarData} />
+  <EcampusSyncDialog open={ecampusSyncMode !== null} mode={ecampusSyncMode ?? 'schedules'}
+    onClose={() => setEcampusSyncMode(null)}
+    onSynced={(mode) => { if (mode === 'schedules') reloadCalendarData(); }} />
   {aiOpen && <SerinderAiPanel onClose={() => setAiOpen(false)} />}
   {contextMenu && <ItemContextMenu {...contextMenu} onClose={() => setContextMenu(null)}
     onArchive={(item) => void archiveItem(item)}

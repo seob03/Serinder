@@ -1,16 +1,31 @@
 import { apiRequest } from './client';
 
-export interface EcampusSyncResult {
+export interface EcampusScheduleConnectionResult {
   scheduleCount: number;
+  autoRefreshEnabled: boolean;
+  lastRefreshedAt?: string;
+}
+
+export interface EcampusDocumentSyncResult {
   documentCount: number;
   partial: boolean;
 }
 
-export function syncEcampus(
+export function connectEcampusSchedules(
   studentId: string,
   password: string,
-): Promise<EcampusSyncResult> {
-  return apiRequest<EcampusSyncResult>('/api/ecampus/sync', {
+): Promise<EcampusScheduleConnectionResult> {
+  return apiRequest<EcampusScheduleConnectionResult>('/api/ecampus/schedules/connect', {
+    method: 'POST',
+    body: JSON.stringify({ studentId, password }),
+  });
+}
+
+export function syncEcampusDocuments(
+  studentId: string,
+  password: string,
+): Promise<EcampusDocumentSyncResult> {
+  return apiRequest<EcampusDocumentSyncResult>('/api/ecampus/documents/sync', {
     method: 'POST',
     body: JSON.stringify({ studentId, password }),
   });
