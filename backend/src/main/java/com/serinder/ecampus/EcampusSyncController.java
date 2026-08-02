@@ -14,19 +14,34 @@ import org.springframework.web.bind.annotation.RestController;
 @RestController
 @RequestMapping("/api/ecampus")
 class EcampusSyncController {
-    private final EcampusSyncService syncService;
+    private final EcampusScheduleConnectionService scheduleConnections;
+    private final EcampusDocumentSyncService documentSync;
     private final UserRepository users;
 
-    EcampusSyncController(EcampusSyncService syncService, UserRepository users) {
-        this.syncService = syncService;
+    EcampusSyncController(
+            EcampusScheduleConnectionService scheduleConnections,
+            EcampusDocumentSyncService documentSync,
+            UserRepository users) {
+        this.scheduleConnections = scheduleConnections;
+        this.documentSync = documentSync;
         this.users = users;
     }
 
-    @PostMapping("/sync")
-    EcampusSyncResponse sync(
+    @PostMapping("/schedules/connect")
+    EcampusScheduleConnectionResponse connectSchedule(
             @Valid @RequestBody EcampusSyncRequest request,
             Authentication authentication) {
-        return syncService.sync(
+        return scheduleConnections.connect(
+                userId(authentication),
+                request.getStudentId(),
+                request.getPassword());
+    }
+
+    @PostMapping("/documents/sync")
+    EcampusDocumentSyncResponse syncDocuments(
+            @Valid @RequestBody EcampusSyncRequest request,
+            Authentication authentication) {
+        return documentSync.sync(
                 userId(authentication),
                 request.getStudentId(),
                 request.getPassword());
