@@ -17,7 +17,7 @@ async function createTodo(page: import('@playwright/test').Page, title: string) 
   await expect(page.getByRole('listitem', { name: `${title} 일정`, exact: true })).toBeVisible();
 }
 
-async function moveThirdTodoBetweenFourthAndFifth(
+async function moveThirdTodoAfterFifth(
   page: import('@playwright/test').Page,
   cards: import('@playwright/test').Locator,
 ) {
@@ -66,7 +66,7 @@ async function moveThirdTodoBetweenFourthAndFifth(
   await expect(cards).toHaveCount(5);
   await expect.poll(async () => cards.evaluateAll((elements) =>
     elements.map((element) => element.getAttribute('aria-label'))))
-    .toEqual([before[0], before[1], before[3], sourceLabel, before[4]]);
+    .toEqual([before[0], before[1], before[3], before[4], sourceLabel]);
   await expect(page.locator('.today-drop-slot[data-gap-open="true"]')).toHaveCount(0);
   await expect(page.locator('.today-item[data-drag-source="true"]')).toHaveCount(0);
   await expect.poll(async () => cards.evaluateAll((elements) =>
@@ -83,6 +83,7 @@ async function moveThirdTodoImmediatelyUpOneRow(
     elements.map((element) => element.getAttribute('aria-label')));
   const source = cards.nth(2);
   const target = cards.nth(1);
+  await source.scrollIntoViewIfNeeded();
   const sourceBounds = await source.boundingBox();
   const targetBounds = await target.boundingBox();
   expect(sourceBounds).not.toBeNull();
@@ -116,21 +117,21 @@ async function moveThirdTodoImmediatelyUpOneRow(
     .toEqual([before[0], before[2], before[1], before[3], before[4]]);
 }
 
-test('opens a live gap and moves the third Todo between fourth and fifth in month view', async ({ page }) => {
+test('opens a live gap and moves the third Todo after the fifth in month view', async ({ page }) => {
   await signUp(page);
   for (let index = 1; index <= 5; index += 1) await createTodo(page, `다섯 항목 ${index}`);
   await page.waitForTimeout(500);
 
-  await moveThirdTodoBetweenFourthAndFifth(page, page.locator('.today-panel .today-item'));
+  await moveThirdTodoAfterFifth(page, page.locator('.today-panel .today-item'));
 });
 
-test('opens a live gap and moves the third Todo between fourth and fifth in week view', async ({ page }) => {
+test('opens a live gap and moves the third Todo after the fifth in week view', async ({ page }) => {
   await signUp(page);
   for (let index = 1; index <= 5; index += 1) await createTodo(page, `주간 항목 ${index}`);
   await page.waitForTimeout(500);
 
   await page.getByRole('button', { name: '주간 확대' }).click();
-  await moveThirdTodoBetweenFourthAndFifth(page, page.locator('.week-todo-column .today-item'));
+  await moveThirdTodoAfterFifth(page, page.locator('.week-todo-column .today-item'));
 });
 
 test('immediately inserts the Todo one row upward in month view', async ({ page }) => {
@@ -230,9 +231,10 @@ test('adds a custom Todo color and keeps it in the user palette', async ({ page 
   await createTodo(page, '색상 검증');
   await page.getByRole('button', { name: '색상 검증 일정 열기' }).click();
 
-  await page.getByRole('button', { name: '커스텀 색상 추가' }).click();
+  await page.getByRole('button', { name: '색상 추가' }).click();
+  await page.getByLabel('색상 이름').fill('집중 학습');
   await page.getByLabel('HEX 색상').fill('#7C3AED');
-  await page.getByRole('button', { name: '색상 추가', exact: true }).click();
+  await page.getByRole('button', { name: '추가 완료' }).click();
 
-  await expect(page.getByRole('radio', { name: '#7C3AED 색상' })).toBeVisible();
+  await expect(page.getByRole('radio', { name: '집중 학습 색상' })).toBeVisible();
 });

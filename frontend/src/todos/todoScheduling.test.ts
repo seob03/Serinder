@@ -6,7 +6,7 @@ function todo(overrides: Partial<CalendarItem> = {}): CalendarItem {
   return {
     type: 'PERSONAL_TODO', id: 'todo-1', title: '발표 준비', startsAt: '2026-07-14T01:30:00Z',
     endsAt: '2026-07-14T03:00:00Z', allDay: false, completed: false, completedAt: null,
-    note: null, color: '#2563EB', courseId: null, courseName: null, important: false,
+ color: '#2563EB', courseId: null, courseName: null, important: false,
     folderId: null, folderName: null, displayOrder: 0, displayOrderByDate: {}, ...overrides,
   };
 }

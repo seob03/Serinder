@@ -34,7 +34,6 @@ public class TodoService {
             UUID userId,
             String title,
             String subject,
-            String note,
             String dueAt,
             String endsAt,
             boolean allDay,
@@ -53,7 +52,7 @@ public class TodoService {
         validateRange(parsedDueAt, parsedEndsAt);
         int displayOrder = todos.findNextDisplayOrderByUserId(userId);
         PersonalTodo todo = todos.saveAndFlush(new PersonalTodo(
-                UUID.randomUUID(), userId, title, normalizeSubject(subject), note, parsedDueAt, parsedEndsAt, allDay,
+                UUID.randomUUID(), userId, title, normalizeSubject(subject), parsedDueAt, parsedEndsAt, allDay,
                 false, null, TodoColorPalette.require(color), important, folderId, displayOrder, now));
         return CalendarItemService.todo(todo, folder);
     }
@@ -61,7 +60,6 @@ public class TodoService {
     @Transactional
     public CalendarItemResponse update(
             UUID userId, UUID todoId, String title, String subject, boolean subjectPresent,
-            String note, boolean notePresent,
             String dueAt, String endsAt, boolean endsAtPresent, Boolean allDay, Boolean completed,
             String color, Boolean important, UUID folderId, boolean folderPresent) {
         PersonalTodo todo = require(userId, todoId);
@@ -80,11 +78,11 @@ public class TodoService {
         validateRange(resultingDueAt, resultingEndsAt);
         boolean normalizeAllDay = targetAllDay;
         if (todo.getRecurringScheduleId() != null
-                && (title != null || subjectPresent || notePresent || dueAt != null || endsAtPresent || allDay != null
+                && (title != null || subjectPresent || dueAt != null || endsAtPresent || allDay != null
                 || color != null || important != null || folderPresent)) {
             todo.markDetached(Instant.now());
         }
-        todo.update(title, normalizeSubject(subject), subjectPresent, note, notePresent,
+        todo.update(title, normalizeSubject(subject), subjectPresent,
                 normalizeAllDay ? resultingDueAt : parsedDueAt,
                 normalizeAllDay ? resultingEndsAt : parsedEndsAt, endsAtPresent || (normalizeAllDay && resultingEndsAt != null),
                 allDay, completed, normalizedColor, important, folderId, folderPresent, Instant.now());

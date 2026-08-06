@@ -56,7 +56,7 @@ public class RecurringScheduleService {
                 UUID.randomUUID(), userId, command.baseTitle(), command.registrationStartDate(),
                 command.registrationEndDate(), command.weekday(), command.deadlineMode(),
                 command.fixedDeadline(), command.relativeAmount(), TodoColorPalette.require(command.color()),
-                command.important(), command.note(), now));
+                command.important(), now));
         generateMissing(schedule, Set.of(), now);
         return response(schedule);
     }
@@ -77,7 +77,7 @@ public class RecurringScheduleService {
         }
         schedule.update(command.baseTitle(), command.registrationStartDate(), command.registrationEndDate(),
                 command.weekday(), command.deadlineMode(), command.fixedDeadline(), command.relativeAmount(),
-                TodoColorPalette.require(command.color()), command.important(), command.note(), now);
+                TodoColorPalette.require(command.color()), command.important(), now);
         schedules.saveAndFlush(schedule);
         generateMissing(schedule, protectedNumbers, now);
         return response(schedule);
@@ -118,7 +118,7 @@ public class RecurringScheduleService {
             LocalDate deadline = schedule.deadlineFor(date);
             PersonalTodo todo = new PersonalTodo(
                     UUID.randomUUID(), schedule.getUserId(), schedule.getBaseTitle() + " " + number + "회차",
-                    schedule.getNote(), atStart(date), atStart(deadline.plusDays(1)), true,
+                    atStart(date), atStart(deadline.plusDays(1)), true,
                     false, null, schedule.getColor(), schedule.isImportant(), null, 0, now);
             todo.attachToRecurring(schedule.getId(), number, now);
             todos.saveAndFlush(todo);
@@ -148,7 +148,7 @@ public class RecurringScheduleService {
                 schedule.getId(), schedule.getBaseTitle(), schedule.getRegistrationStartDate(),
                 schedule.getRepeatUntil(), schedule.getWeekday(), schedule.getDeadlineMode(),
                 schedule.getFixedDeadline(), schedule.getRelativeAmount(), schedule.getColor(),
-                schedule.isImportant(), schedule.getNote(), occurrences);
+                schedule.isImportant(), occurrences);
     }
 
     private RecurringSchedule require(UUID userId, UUID id) {
@@ -173,7 +173,6 @@ public class RecurringScheduleService {
         } else if (command.fixedDeadline() != null || command.relativeAmount() != null) {
             invalid();
         }
-        if (command.note() != null && command.note().length() > 2000) invalid();
     }
 
     private LocalDate lastOccurrence(Command command) {
@@ -208,8 +207,7 @@ public class RecurringScheduleService {
             LocalDate fixedDeadline,
             Integer relativeAmount,
             String color,
-            boolean important,
-            String note) {}
+            boolean important) {}
 
     public record Response(
             UUID id,
@@ -222,6 +220,5 @@ public class RecurringScheduleService {
             Integer relativeAmount,
             String color,
             boolean important,
-            String note,
             List<CalendarItemResponse> occurrences) {}
 }

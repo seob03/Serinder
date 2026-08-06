@@ -183,15 +183,12 @@ it('keeps native drag sources and list layout boxes fixed during a drag', () => 
   expect(parseFloat(getComputedStyle(document.querySelector('.today-list')!).marginBottom)).toBe(0);
 });
 
-it('keeps the important badge inside the card and outlines editable colors', () => {
-  document.body.innerHTML = `
-    <li class="today-item"><span class="important-badge"></span></li>
-    <span class="todo-palette-entry"><span class="palette-edit-swatch"></span></span>`;
+it('keeps the important badge inside the card', () => {
+  document.body.innerHTML = '<li class="today-item"><span class="important-badge"></span></li>';
 
   const badge = getComputedStyle(document.querySelector('.important-badge')!);
   expect(parseFloat(badge.top)).toBeGreaterThanOrEqual(0);
   expect(parseFloat(badge.right)).toBeGreaterThanOrEqual(0);
-  expect(getComputedStyle(document.querySelector('.palette-edit-swatch')!).borderStyle).toBe('dashed');
 });
 
 it('opens a dedicated folder insertion slot without changing folder margins', () => {
@@ -200,4 +197,35 @@ it('opens a dedicated folder insertion slot without changing folder margins', ()
     <section class="todo-folder"></section>`;
   expect(getComputedStyle(document.querySelector('.todo-folder')!).marginTop).toBe('0px');
   expect(parseFloat(getComputedStyle(document.querySelector('.folder-drop-slot')!).minHeight)).toBeGreaterThan(0);
+});
+
+it('lays out the global rail, contextual panel, and workspace as separate layers', () => {
+  document.body.innerHTML = `
+    <div class="serinder-shell">
+      <aside class="app-rail"><nav class="app-rail-navigation"></nav></aside>
+      <div class="serinder-workspace">
+        <div class="workspace-layout notices-workspace">
+          <aside class="workspace-context-panel"></aside>
+          <main class="workspace-main"><div class="notice-content-grid"></div></main>
+        </div>
+      </div>
+    </div>`;
+
+  expect(getComputedStyle(document.querySelector('.serinder-shell')!).display).toBe('grid');
+  expect(getComputedStyle(document.querySelector('.serinder-shell')!).gridTemplateColumns)
+    .toBe('4.75rem minmax(0, 1fr)');
+  expect(getComputedStyle(document.querySelector('.app-rail')!).position).toBe('sticky');
+  expect(getComputedStyle(document.querySelector('.app-rail')!).height).toBe('100vh');
+  expect(getComputedStyle(document.querySelector('.workspace-layout')!).gridTemplateColumns)
+    .toBe('16rem minmax(0, 1fr)');
+  expect(getComputedStyle(document.querySelector('.notice-content-grid')!).display).toBe('grid');
+});
+
+it('gives the extracted RAG chat a full-height column surface', () => {
+  document.body.innerHTML = `
+    <section class="agent-rag-surface"><div class="serinder-ai-chat"></div></section>`;
+
+  expect(getComputedStyle(document.querySelector('.agent-rag-surface')!).display).toBe('flex');
+  expect(getComputedStyle(document.querySelector('.serinder-ai-chat')!).display).toBe('flex');
+  expect(getComputedStyle(document.querySelector('.serinder-ai-chat')!).flexDirection).toBe('column');
 });

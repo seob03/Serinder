@@ -19,11 +19,8 @@ class TodoColor {
     @Column(nullable = false, length = 7)
     private String color;
 
-    @Column(length = 100)
+    @Column(nullable = false, length = 100)
     private String label;
-
-    @Column(name = "built_in", nullable = false)
-    private boolean builtIn;
 
     @Column(name = "display_order", nullable = false)
     private int displayOrder;
@@ -36,19 +33,19 @@ class TodoColor {
 
     protected TodoColor() {}
 
-    TodoColor(UUID id, UUID userId, String color, String label, boolean builtIn, int displayOrder, Instant now) {
+    TodoColor(UUID id, UUID userId, String color, String label, int displayOrder, Instant now) {
         this.id = id;
         this.userId = userId;
         this.color = color;
         this.label = label;
-        this.builtIn = builtIn;
         this.displayOrder = displayOrder;
         this.createdAt = now;
         this.updatedAt = now;
     }
 
-    void reorder(int displayOrder, Instant now) {
-        this.displayOrder = displayOrder;
+    void update(String label, String color, Instant now) {
+        this.label = label;
+        this.color = color;
         this.updatedAt = now;
     }
 
@@ -56,7 +53,6 @@ class TodoColor {
     UUID getUserId() { return userId; }
     String getColor() { return color; }
     String getLabel() { return label; }
-    boolean isBuiltIn() { return builtIn; }
     int getDisplayOrder() { return displayOrder; }
     Instant getCreatedAt() { return createdAt; }
     Instant getUpdatedAt() { return updatedAt; }

@@ -30,9 +30,12 @@ it('shows a loading state while restoring the session', () => {
 
 it('restores an authenticated session through /api/auth/me', async () => {
   handler = (request) => {
-    expect(new URL(request.url).pathname).toBe('/api/auth/me');
-    expect(request.credentials).toBe('include');
-    return json({ id: 'user-1', email: 'student@example.com' });
+    const path = new URL(request.url).pathname;
+    if (path === '/api/auth/me') {
+      expect(request.credentials).toBe('include');
+      return json({ id: 'user-1', email: 'student@example.com' });
+    }
+    return dashboardReadResponse(path);
   };
 
   render(<App />);
@@ -50,14 +53,16 @@ it('signs in with a CSRF token and opens the authenticated app', async () => {
       document.cookie = 'XSRF-TOKEN=csrf-token; Path=/';
       return json({ token: 'csrf-token' });
     }
-    expect(path).toBe('/api/auth/login');
-    expect(request.headers.get('X-XSRF-TOKEN')).toBe('csrf-token');
-    expect(request.headers.get('Content-Type')).toBe('application/json');
-    expect(await request.json()).toEqual({
-      email: 'student@example.com',
-      password: 'strong-pass-123',
-    });
-    return json({ id: 'user-1', email: 'student@example.com' });
+    if (path === '/api/auth/login') {
+      expect(request.headers.get('X-XSRF-TOKEN')).toBe('csrf-token');
+      expect(request.headers.get('Content-Type')).toBe('application/json');
+      expect(await request.json()).toEqual({
+        email: 'student@example.com',
+        password: 'strong-pass-123',
+      });
+      return json({ id: 'user-1', email: 'student@example.com' });
+    }
+    return dashboardReadResponse(path);
   };
 
   render(<App />);
@@ -131,9 +136,11 @@ it('logs out with CSRF and returns to the login form', async () => {
       document.cookie = 'XSRF-TOKEN=csrf-token; Path=/';
       return json({ token: 'csrf-token' });
     }
-    expect(path).toBe('/api/auth/logout');
-    expect(request.headers.get('X-XSRF-TOKEN')).toBe('csrf-token');
-    return new Response(null, { status: 204 });
+    if (path === '/api/auth/logout') {
+      expect(request.headers.get('X-XSRF-TOKEN')).toBe('csrf-token');
+      return new Response(null, { status: 204 });
+    }
+    return dashboardReadResponse(path);
   };
 
   render(<App />);
@@ -160,4 +167,16 @@ function json(body: unknown, status = 200) {
 
 function jsonError(code: string, status: number) {
   return json({ code, message: code, fieldErrors: {}, traceId: 'trace-1' }, status);
+}
+
+function dashboardReadResponse(path: string) {
+  if ([
+    '/api/courses',
+    '/api/todo-colors',
+    '/api/todo-folders',
+    '/api/recurring-schedules',
+    '/api/calendar-items/library',
+    '/api/calendar-items',
+  ].includes(path)) return json([]);
+  return jsonError('NOT_FOUND', 404);
 }

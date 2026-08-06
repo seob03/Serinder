@@ -22,9 +22,6 @@ public class PersonalTodo {
     @Column(length = 200)
     private String subject;
 
-    @Column(columnDefinition = "text")
-    private String note;
-
     @Column(name = "due_at", nullable = false)
     private Instant dueAt;
 
@@ -76,13 +73,12 @@ public class PersonalTodo {
             UUID id,
             UUID userId,
             String title,
-            String note,
             Instant dueAt,
             boolean allDay,
             boolean completed,
             Instant completedAt,
             Instant now) {
-        this(id, userId, title, note, dueAt, null, allDay, completed, completedAt,
+        this(id, userId, title, dueAt, null, allDay, completed, completedAt,
                 TodoColorPalette.DEFAULT, false, null, 0, now);
     }
 
@@ -90,7 +86,6 @@ public class PersonalTodo {
             UUID id,
             UUID userId,
             String title,
-            String note,
             Instant dueAt,
             Instant endsAt,
             boolean allDay,
@@ -101,7 +96,7 @@ public class PersonalTodo {
             UUID folderId,
             int displayOrder,
             Instant now) {
-        this(id, userId, title, null, note, dueAt, endsAt, allDay, completed, completedAt,
+        this(id, userId, title, null, dueAt, endsAt, allDay, completed, completedAt,
                 color, important, folderId, displayOrder, now);
     }
 
@@ -110,7 +105,6 @@ public class PersonalTodo {
             UUID userId,
             String title,
             String subject,
-            String note,
             Instant dueAt,
             Instant endsAt,
             boolean allDay,
@@ -125,7 +119,6 @@ public class PersonalTodo {
         this.userId = userId;
         this.title = title;
         this.subject = subject;
-        this.note = note;
         this.dueAt = dueAt;
         this.endsAt = endsAt;
         this.allDay = allDay;
@@ -167,8 +160,6 @@ public class PersonalTodo {
             String title,
             String subject,
             boolean updateSubject,
-            String note,
-            boolean updateNote,
             Instant dueAt,
             Instant endsAt,
             boolean updateEndsAt,
@@ -181,7 +172,6 @@ public class PersonalTodo {
             Instant now) {
         if (title != null) this.title = title;
         if (updateSubject) this.subject = subject;
-        if (updateNote) this.note = note;
         if (dueAt != null) this.dueAt = dueAt;
         if (updateEndsAt) this.endsAt = endsAt;
         if (allDay != null) this.allDay = allDay;
@@ -200,7 +190,6 @@ public class PersonalTodo {
     public UUID getUserId() { return userId; }
     public String getTitle() { return title; }
     public String getSubject() { return subject; }
-    public String getNote() { return note; }
     public Instant getDueAt() { return dueAt; }
     public Instant getEndsAt() { return endsAt; }
     public boolean isAllDay() { return allDay; }

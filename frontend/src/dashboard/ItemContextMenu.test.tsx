@@ -5,7 +5,7 @@ import { ItemContextMenu } from './ItemContextMenu';
 
 const item: CalendarItem = {
   type: 'PERSONAL_TODO', id: 'todo-1', title: '시험 준비', startsAt: '2026-07-23T00:00:00Z',
-  endsAt: null, allDay: false, completed: false, completedAt: null, note: null, color: '#2563EB',
+  endsAt: null, allDay: false, completed: false, completedAt: null, color: '#2563EB',
   courseId: null, courseName: null, important: false, folderId: null, folderName: null,
   displayOrder: 0, displayOrderByDate: {},
 };

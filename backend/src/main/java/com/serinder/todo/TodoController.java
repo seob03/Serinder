@@ -51,7 +51,7 @@ class TodoController {
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
     CalendarItemResponse create(@Valid @RequestBody CreateRequest request, Authentication authentication) {
-        return service.create(userId(authentication), request.title(), request.subject(), request.note(), request.dueAt(),
+        return service.create(userId(authentication), request.title(), request.subject(), request.dueAt(),
                 request.endsAt(), request.allDay(), request.color(), Boolean.TRUE.equals(request.important()),
                 request.folderId());
     }
@@ -66,7 +66,7 @@ class TodoController {
                 ? LocalDate.now(ZoneId.of("Asia/Seoul")).toString()
                 : request.dueAt();
         CalendarItemResponse created = service.create(
-                userId, request.title(), request.subject(), request.note(),
+                userId, request.title(), request.subject(),
                 dueAt, request.endsAt(), allDay,
                 request.color(), Boolean.TRUE.equals(request.important()), request.folderId());
         placementService.move(
@@ -81,8 +81,7 @@ class TodoController {
             @PathVariable UUID todoId, @Valid @RequestBody UpdateRequest request, Authentication authentication) {
         UUID userId = userId(authentication);
         service.update(userId, todoId, request.getTitle(), request.getSubject(), request.isSubjectPresent(),
-                request.getNote(),
-                request.isNotePresent(), request.getDueAt(), request.getEndsAt(), request.isEndsAtPresent(),
+                request.getDueAt(), request.getEndsAt(), request.isEndsAtPresent(),
                 request.getAllDay(), request.getCompleted(), request.getColor(), request.getImportant(),
                 request.getFolderId(), request.isFolderIdPresent());
         return calendarItems.item(userId, CalendarItemOrderOverride.ItemType.PERSONAL_TODO, todoId);
@@ -107,7 +106,6 @@ class TodoController {
     record CreateRequest(
             @NotBlank @Size(max = 200) String title,
             @Size(max = 200) String subject,
-            @Size(max = 2000) String note,
             @NotBlank String dueAt,
             String endsAt,
             @NotNull Boolean allDay,
@@ -118,7 +116,6 @@ class TodoController {
     record LibraryCreateRequest(
             @NotBlank @Size(max = 200) String title,
             @Size(max = 200) String subject,
-            @Size(max = 2000) String note,
             String dueAt,
             String endsAt,
             Boolean allDay,
@@ -130,8 +127,6 @@ class TodoController {
         private String title;
         private String subject;
         private boolean subjectPresent;
-        private String note;
-        private boolean notePresent;
         private String dueAt;
         private String endsAt;
         private boolean endsAtPresent;
@@ -152,12 +147,6 @@ class TodoController {
         @JsonSetter("subject")
         public void setSubject(String subject) { this.subject = subject; this.subjectPresent = true; }
         public boolean isSubjectPresent() { return subjectPresent; }
-
-        @Size(max = 2000)
-        public String getNote() { return note; }
-        @JsonSetter("note")
-        public void setNote(String note) { this.note = note; this.notePresent = true; }
-        public boolean isNotePresent() { return notePresent; }
 
         public String getDueAt() { return dueAt; }
         public void setDueAt(String dueAt) { this.dueAt = dueAt; }

@@ -10,36 +10,33 @@ interface TodoEditorProps {
   selectedDate: string;
   courses?: Course[];
   palette?: TodoColor[];
-  onAddColor?(color: string): Promise<void> | void;
+  onAddColor?(label: string, color: string): Promise<void> | void;
+  onUpdateColor?(id: string, label: string, color: string): Promise<void> | void;
   onDeleteColor?(id: string): Promise<void> | void;
-  onReorderColors?(ids: string[]): Promise<void> | void;
   onSave(input: TodoInput): Promise<void>;
   onDelete?(): Promise<void>;
   onClose(): void;
 }
 
 export const TODO_COLORS = [
-  { value: '#DB2777', label: '분홍색' },
-  { value: '#CA8A04', label: '노란색' },
-  { value: '#16A34A', label: '초록색' },
-  { value: '#2563EB', label: '파란색' },
+  { value: '#7B2336', label: '기본 색상 1' },
+  { value: '#2563EB', label: '기본 색상 2' },
 ] as const;
 
 export const DEFAULT_TODO_PALETTE: TodoColor[] = TODO_COLORS.map((entry, index) => ({
-  id: `default-${index}`, color: entry.value, builtIn: true, displayOrder: index,
+  id: `default-${index}`, label: entry.label, color: entry.value, displayOrder: index,
 }));
 
 export const DEFAULT_TODO_SUBJECT = '미분류•기타';
 
 export function TodoEditor({
   item, selectedDate, courses = [], palette = DEFAULT_TODO_PALETTE,
-  onAddColor, onDeleteColor, onReorderColors, onSave, onDelete, onClose,
+  onAddColor, onUpdateColor, onDeleteColor, onSave, onDelete, onClose,
 }: TodoEditorProps) {
   const [title, setTitle] = useState(item?.title ?? '');
   const [subject, setSubject] = useState(
     item?.courseName === DEFAULT_TODO_SUBJECT ? '' : item?.courseName ?? '',
   );
-  const [note, setNote] = useState(item?.note ?? '');
   const initialStartDate = item ? seoulDateKey(item.startsAt) : selectedDate;
   const initialEndDate = item?.endsAt
     ? (item.allDay ? addDaysToDateKey(seoulDateKey(item.endsAt), -1) : seoulDateKey(item.endsAt))
@@ -71,7 +68,7 @@ export function TodoEditor({
         return;
       }
       await onSave({
-        title, subject: subject.trim() || null, note: note || null, dueAt: dueValue, endsAt: endsValue, allDay,
+        title, subject: subject.trim() || null, dueAt: dueValue, endsAt: endsValue, allDay,
         color, important, folderId: null,
       });
     } catch {
@@ -119,14 +116,13 @@ export function TodoEditor({
       </div>}
       <fieldset className="todo-palette"><legend>할 일 색상</legend>
         <TodoColorPalette palette={palette} value={color} name="todo-color" onChange={setColor}
-          onAddColor={onAddColor} onDeleteColor={onDeleteColor} onReorderColors={onReorderColors} />
+          onAddColor={onAddColor} onUpdateColor={onUpdateColor} onDeleteColor={onDeleteColor} />
       </fieldset>
       <label className="important-toggle"><input aria-label="중요한 할 일" type="checkbox" checked={important}
         onChange={(event) => setImportant(event.target.checked)} />
         <span className="important-toggle-icon" aria-hidden="true"><StarIcon filled={important} /></span>
         <span><strong>중요 일정</strong><small>카드 모서리에 별로 표시해요.</small></span>
       </label>
-      <label>메모<textarea aria-label="메모" maxLength={2000} value={note} onChange={(event) => setNote(event.target.value)} /></label>
       {error && <p className="form-error" role="alert">{error}</p>}
       <button className="primary-button" type="submit" disabled={pending}>{item ? '변경 저장' : '할 일 저장'}</button>
     </form>

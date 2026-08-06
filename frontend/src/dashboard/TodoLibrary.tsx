@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom';
 import type { CalendarItem, TodoFolder } from '../api/calendar';
 import { CALENDAR_DRAG_TYPE, calendarItemKey } from '../todos/todoScheduling';
 import { useCardAsDragPreview } from './dragPreview';
-import { ChevronIcon, EditIcon, FolderIcon, TrashIcon } from './Icons';
+import { ArchiveIcon, ChevronIcon, FolderIcon } from './Icons';
 import { OverflowTitle } from './OverflowTitle';
 import { deadlineLabel } from './deadline';
 import { seoulDateKey } from './CalendarBoard';
@@ -26,12 +26,16 @@ interface TodoLibraryProps {
 }
 
 const FOLDER_DRAG_TYPE = 'application/x-serinder-folder';
+const LIBRARY_EXPANDED_KEY = 'serinder.todo-library-expanded';
 
 export function TodoLibrary({
   folders, items, onCreateTodo, onCreateFolder, onUpdateFolder, onDeleteFolder, onSelectItem, onMove,
   onReorderFolders, onContextMenu, interactionResetKey,
 }: TodoLibraryProps) {
   const libraryRef = useRef<HTMLElement>(null);
+  const [expanded, setExpanded] = useState(() => localStorage.getItem(LIBRARY_EXPANDED_KEY) !== 'false');
+  const [createMenuOpen, setCreateMenuOpen] = useState(false);
+  const [folderMenuId, setFolderMenuId] = useState<string | null>(null);
   const [creatingFolder, setCreatingFolder] = useState(false);
   const [folderName, setFolderName] = useState('');
   const [renamingId, setRenamingId] = useState<string | null>(null);
@@ -49,6 +53,14 @@ export function TodoLibrary({
   function closeForms() {
     setCreatingFolder(false);
     setRenamingId(null);
+    setCreateMenuOpen(false);
+    setFolderMenuId(null);
+  }
+
+  function toggleExpanded() {
+    const next = !expanded;
+    setExpanded(next);
+    localStorage.setItem(LIBRARY_EXPANDED_KEY, String(next));
   }
 
   useEffect(closeForms, [interactionResetKey]);
@@ -129,22 +141,31 @@ export function TodoLibrary({
 
   return <section ref={libraryRef} className="todo-library" aria-labelledby="todo-library-title">
     <div className="sidebar-section-title">
-      <h2 id="todo-library-title">Todo 보관함</h2>
-      <div className="todo-library-actions">
-        <button type="button" aria-label="새 Todo" title="새 Todo"
-          onClick={() => { closeForms(); onCreateTodo(); }}>＋ Todo</button>
-        <button type="button" aria-label="새 Todo 폴더" title="새 Todo 폴더"
-          onClick={() => setCreatingFolder((value) => !value)}>＋ 폴더</button>
+      <button className="library-section-toggle" type="button" onClick={toggleExpanded}
+        aria-expanded={expanded} aria-label={`보관함 ${expanded ? '접기' : '펼치기'}`}>
+        <ArchiveIcon /><h2 id="todo-library-title">보관함</h2>
+        <ChevronIcon direction={expanded ? 'down' : 'right'} />
+      </button>
+      {expanded && <div className="todo-library-actions">
+        <button type="button" aria-label="보관함에 추가" aria-expanded={createMenuOpen}
+          onClick={() => setCreateMenuOpen((value) => !value)}>＋</button>
+        {createMenuOpen && <div className="library-create-menu" role="menu">
+          <button type="button" onClick={() => { closeForms(); onCreateTodo(); }}>일정 생성하기</button>
+          <button type="button" onClick={() => {
+            setCreateMenuOpen(false); setCreatingFolder(true); setRenamingId(null);
+          }}>폴더 생성하기</button>
+        </div>}
       </div>
+      }
     </div>
 
-    {creatingFolder && <form className="library-create-form" onSubmit={submitFolder}>
+    {expanded && creatingFolder && <form className="library-create-form" onSubmit={submitFolder}>
       <input autoFocus aria-label="새 폴더 이름" maxLength={200} value={folderName}
         placeholder="폴더명" onChange={(event) => setFolderName(event.target.value)} />
       <button type="submit">만들기</button>
     </form>}
 
-    <div className="todo-library-folders">
+    {expanded && <><div className="todo-library-folders">
       {folders.map((folder, folderIndex) => {
         const folderItems = sorted(items.filter((item) => item.folderId === folder.id));
         const remaining = folderItems.filter((item) => !item.completed).length;
@@ -152,7 +173,11 @@ export function TodoLibrary({
         return <Fragment key={folder.id}>
           <FolderDropSlot folderName={folder.name} insertionIndex={folderIndex}
             draggedFolderId={draggedFolderId} activeInsertion={activeFolderInsertion}
-            onActivate={setActiveFolderInsertion} onDrop={dropFolder} />
+            onActivate={(insertionIndex) => {
+              const sourceIndex = folders.findIndex((candidate) => candidate.id === draggedFolderId);
+              setActiveFolderInsertion(sourceIndex >= 0
+                && (insertionIndex === sourceIndex || insertionIndex === sourceIndex + 1) ? null : insertionIndex);
+            }} onDrop={dropFolder} />
           <section className={`todo-folder${folderIsSource ? ' is-drag-source' : ''}`}
           aria-label={`${folder.name} 폴더에 놓기`}
           data-drop-active={activeDrop === folder.id}
@@ -169,9 +194,10 @@ export function TodoLibrary({
             if (movingFolder && movingFolder !== folder.id) {
               const bounds = event.currentTarget.querySelector<HTMLElement>('.todo-folder-header')
                 ?.getBoundingClientRect() ?? event.currentTarget.getBoundingClientRect();
-              setActiveFolderInsertion(
-                folderIndex + (event.clientY >= bounds.top + bounds.height / 2 ? 1 : 0),
-              );
+              const insertionIndex = folderIndex + (event.clientY >= bounds.top + bounds.height / 2 ? 1 : 0);
+              const sourceIndex = folders.findIndex((candidate) => candidate.id === movingFolder);
+              setActiveFolderInsertion(sourceIndex >= 0
+                && (insertionIndex === sourceIndex || insertionIndex === sourceIndex + 1) ? null : insertionIndex);
             }
           }}
           onDragLeave={(event) => {
@@ -179,7 +205,14 @@ export function TodoLibrary({
           }}
           onDrop={(event) => {
             if (folders.some((candidate) => candidate.id === event.dataTransfer.getData(FOLDER_DRAG_TYPE))) {
-              dropFolder(event, activeFolderInsertion ?? folderIndex);
+              if (activeFolderInsertion === null) {
+                event.preventDefault();
+                event.stopPropagation();
+                setActiveDrop(null);
+                setDraggedFolderId(null);
+                return;
+              }
+              dropFolder(event, activeFolderInsertion);
             }
             else dropInto(event, folder.id, folderItems.length);
           }}>
@@ -204,13 +237,20 @@ export function TodoLibrary({
             </button>
             {folder.collapsed && <span className="folder-count"
               aria-label={`${folder.name} 미완료 ${remaining}개`}>{remaining}</span>}
-            <button type="button" aria-label={`${folder.name} 폴더 이름 변경`}
-              title="이름 변경" onClick={() => { setRenamingId(folder.id); setRename(folder.name); }}><EditIcon /></button>
-            <button type="button" aria-label={`${folder.name} 폴더 삭제`}
-              title="폴더 삭제" onClick={() => setFolderDeleteRequest({
-                folder,
-                hasImportedItems: folderItems.some((item) => item.type === 'IMPORTED_EVENT'),
-              })}><TrashIcon /></button>
+            <div className="folder-overflow-actions">
+              <button type="button" aria-label={`${folder.name} 폴더 옵션`} aria-expanded={folderMenuId === folder.id}
+                onClick={() => setFolderMenuId((current) => current === folder.id ? null : folder.id)}>•••</button>
+              {folderMenuId === folder.id && <div className="folder-overflow-menu" role="menu">
+                <button type="button" onClick={() => {
+                  setFolderMenuId(null); setRenamingId(folder.id); setRename(folder.name);
+                }}>수정</button>
+                <button type="button" onClick={() => {
+                  setFolderMenuId(null); setFolderDeleteRequest({
+                    folder, hasImportedItems: folderItems.some((item) => item.type === 'IMPORTED_EVENT'),
+                  });
+                }}>삭제</button>
+              </div>}
+            </div>
           </div>
           {renamingId === folder.id && <form className="library-create-form"
             onSubmit={(event) => submitRename(event, folder)}>
@@ -227,7 +267,11 @@ export function TodoLibrary({
           </section>
           {folderIndex === folders.length - 1 && <FolderDropSlot folderName={folder.name}
             insertionIndex={folders.length} after draggedFolderId={draggedFolderId}
-            activeInsertion={activeFolderInsertion} onActivate={setActiveFolderInsertion}
+            activeInsertion={activeFolderInsertion} onActivate={(insertionIndex) => {
+              const sourceIndex = folders.findIndex((candidate) => candidate.id === draggedFolderId);
+              setActiveFolderInsertion(sourceIndex >= 0
+                && (insertionIndex === sourceIndex || insertionIndex === sourceIndex + 1) ? null : insertionIndex);
+            }}
             onDrop={dropFolder} />}
         </Fragment>;
       })}
@@ -249,7 +293,7 @@ export function TodoLibrary({
           <span>나중에 정할 Todo를</span>
           <span>여기에 보관해 보세요.</span>
         </p>}
-    </div>
+    </div></>}
     {folderDeleteRequest && createPortal(<FolderDeleteDialog
       folder={folderDeleteRequest.folder}
       hasImportedItems={folderDeleteRequest.hasImportedItems}
@@ -368,6 +412,12 @@ function TodoCards({
     const bounds = event.currentTarget.getBoundingClientRect();
     const insertionIndex = targetIndex
       + (event.clientY < bounds.top + bounds.height / 2 ? 0 : 1);
+    const sourceIndex = items.findIndex((item) => calendarItemKey(item) === source);
+    if (sourceIndex >= 0 && (insertionIndex === sourceIndex || insertionIndex === sourceIndex + 1)) {
+      activeInsertionRef.current = null;
+      onActiveGapChange(null);
+      return;
+    }
     activeInsertionRef.current = insertionIndex;
     onActiveGapChange(`${folderId ?? 'root'}:${insertionIndex}`);
   }
@@ -381,6 +431,12 @@ function TodoCards({
         <LibraryDropGap folderId={folderId} index={index} label={`${item.title} Todo 앞에 놓기`}
           draggedItemKey={draggedItemKey} activeGap={activeGap}
           onActiveGapChange={(gap) => {
+            const sourceIndex = items.findIndex((candidate) => calendarItemKey(candidate) === draggedItemKey);
+            if (sourceIndex >= 0 && (index === sourceIndex || index === sourceIndex + 1)) {
+              activeInsertionRef.current = null;
+              onActiveGapChange(null);
+              return;
+            }
             activeInsertionRef.current = index;
             onActiveGapChange(gap);
           }} onDrop={dropAt} />
@@ -424,6 +480,12 @@ function TodoCards({
         {index === items.length - 1 && <LibraryDropGap folderId={folderId} index={items.length}
           label={`${item.title} Todo 뒤에 놓기`} draggedItemKey={draggedItemKey}
           activeGap={activeGap} onActiveGapChange={(gap) => {
+            const sourceIndex = items.findIndex((candidate) => calendarItemKey(candidate) === draggedItemKey);
+            if (sourceIndex === items.length - 1) {
+              activeInsertionRef.current = null;
+              onActiveGapChange(null);
+              return;
+            }
             activeInsertionRef.current = items.length;
             onActiveGapChange(gap);
           }} onDrop={dropAt} />}

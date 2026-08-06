@@ -32,7 +32,6 @@ public class RecurringSchedule {
     @Column(name = "relative_unit", length = 8) private String relativeUnit;
     @Column(nullable = false, length = 7) private String color;
     @Column(nullable = false) private boolean important;
-    @Column(columnDefinition = "text") private String note;
     @Column(name = "created_at", nullable = false) private Instant createdAt;
     @Column(name = "updated_at", nullable = false) private Instant updatedAt;
 
@@ -41,19 +40,18 @@ public class RecurringSchedule {
     public RecurringSchedule(
             UUID id, UUID userId, String baseTitle, LocalDate registrationStartDate,
             LocalDate repeatUntil, DayOfWeek weekday, DeadlineMode deadlineMode, LocalDate fixedDeadline,
-            Integer relativeAmount, String color, boolean important,
-            String note, Instant now) {
+            Integer relativeAmount, String color, boolean important, Instant now) {
         this.id = id;
         this.userId = userId;
         update(baseTitle, registrationStartDate, repeatUntil, weekday, deadlineMode, fixedDeadline,
-                relativeAmount, color, important, note, now);
+                relativeAmount, color, important, now);
         this.createdAt = now;
     }
 
     public void update(
             String baseTitle, LocalDate registrationStartDate, LocalDate repeatUntil, DayOfWeek weekday,
             DeadlineMode deadlineMode, LocalDate fixedDeadline, Integer relativeAmount,
-            String color, boolean important, String note, Instant now) {
+            String color, boolean important, Instant now) {
         this.baseTitle = baseTitle;
         this.registrationStartDate = registrationStartDate;
         this.weekday = weekday;
@@ -66,7 +64,6 @@ public class RecurringSchedule {
         this.relativeUnit = deadlineMode == DeadlineMode.RELATIVE ? "DAY" : null;
         this.color = color;
         this.important = important;
-        this.note = note;
         this.updatedAt = now;
     }
 
@@ -98,5 +95,4 @@ public class RecurringSchedule {
     public Integer getRelativeAmount() { return relativeAmount; }
     public String getColor() { return color; }
     public boolean isImportant() { return important; }
-    public String getNote() { return note; }
 }

@@ -5,7 +5,7 @@ import { DayTodoList } from './DayTodoList';
 
 const item = (id: string, title: string): CalendarItem => ({
   type: 'PERSONAL_TODO', id, title, startsAt: '2026-07-14T00:00:00Z', endsAt: null,
-  allDay: true, completed: false, completedAt: null, note: null, color: '#2563EB',
+  allDay: true, completed: false, completedAt: null, color: '#2563EB',
   courseId: null, courseName: null, important: false, folderId: null, folderName: null, displayOrder: 0,
   displayOrderByDate: { '2026-07-14': 0 },
 });

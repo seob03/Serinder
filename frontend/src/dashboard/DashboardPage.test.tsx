@@ -8,14 +8,9 @@ let todoLibrary: CalendarItem[];
 let courses: Course[];
 let folders: TodoFolder[];
 let palette: TodoColor[];
-let subscription: Record<string, unknown>;
 let failCompletion = false;
 let expireTodoSession = false;
 let resetPositionOnCompletion = false;
-let deferPaletteReorderResponses = false;
-let deferredPaletteReorders: Array<{ ids: string[]; resolve(): void }>;
-let deferPaletteDeleteFailure = false;
-let resolvePaletteDeleteFailure: (() => void) | null;
 const requests: Request[] = [];
 
 beforeEach(() => {
@@ -26,10 +21,6 @@ beforeEach(() => {
   failCompletion = false;
   expireTodoSession = false;
   resetPositionOnCompletion = false;
-  deferPaletteReorderResponses = false;
-  deferredPaletteReorders = [];
-  deferPaletteDeleteFailure = false;
-  resolvePaletteDeleteFailure = null;
   requests.length = 0;
   courses = [
     { id: 'course-ds', name: '자료구조', color: '#2563EB' },
@@ -37,12 +28,9 @@ beforeEach(() => {
   ];
   folders = [{ id: 'folder-study', name: '학업', collapsed: false, displayOrder: 0 }];
   palette = [
-    { id: 'pink', color: '#DB2777', builtIn: true, displayOrder: 0 },
-    { id: 'yellow', color: '#CA8A04', builtIn: true, displayOrder: 1 },
-    { id: 'green', color: '#16A34A', builtIn: true, displayOrder: 2 },
-    { id: 'blue', color: '#2563EB', builtIn: true, displayOrder: 3 },
+    { id: 'burgundy', label: '기본 색상 1', color: '#7B2336', displayOrder: 0 },
+    { id: 'blue', label: '기본 색상 2', color: '#2563EB', displayOrder: 1 },
   ];
-  subscription = { configured: false };
   items = [
     imported('event-ds', '3주차 퀴즈 제출', '2026-07-14T01:00:00Z', courses[0]),
     imported('event-os', '운영체제 강의', '2026-07-14T03:00:00Z', courses[1]),
@@ -72,17 +60,17 @@ it('keeps courses out of the sidebar and completes an imported item', async () =
 
 it('collapses only the left panel and keeps the selected-day panel visible', async () => {
   render(<DashboardPage />);
-  expect(await screen.findByRole('heading', { name: '세린더' })).toBeInTheDocument();
+  expect(await screen.findByRole('heading', { name: '내 캘린더' })).toBeInTheDocument();
   expect(screen.getByRole('heading', { name: '7월 14일 일정' })).toBeInTheDocument();
 
   fireEvent.click(screen.getByRole('button', { name: '왼쪽 패널 닫기' }));
-  expect(screen.queryByRole('heading', { name: '세린더' })).not.toBeInTheDocument();
+  expect(screen.queryByRole('heading', { name: '내 캘린더' })).not.toBeInTheDocument();
   expect(screen.getByRole('button', { name: '왼쪽 패널 열기' })).toBeInTheDocument();
   expect(screen.getByRole('heading', { name: '7월 14일 일정' })).toBeInTheDocument();
   expect(screen.queryByRole('button', { name: /오른쪽 패널/ })).not.toBeInTheDocument();
 
   fireEvent.click(screen.getByRole('button', { name: '왼쪽 패널 열기' }));
-  expect(screen.getByRole('heading', { name: '세린더' })).toBeInTheDocument();
+  expect(screen.getByRole('heading', { name: '내 캘린더' })).toBeInTheDocument();
   expect(screen.getByRole('heading', { name: '7월 14일 일정' })).toBeInTheDocument();
 });
 
@@ -111,27 +99,23 @@ it('does not restore stale prefetched state after completing an item and returni
   expect(screen.getByRole('checkbox', { name: '운영체제 강의 완료' })).toBeChecked();
 });
 
-it('keeps separate monthly and weekly sidebar states and shows profile only with the sidebar', async () => {
-  render(<DashboardPage userEmail="student@sejong.ac.kr" onLogout={vi.fn()} />);
-  await screen.findByRole('heading', { name: '세린더' });
-  expect(screen.getByRole('button', { name: '내정보 열기' })).toBeInTheDocument();
+it('shares the contextual sidebar state between monthly and weekly views', async () => {
+  render(<DashboardPage />);
+  await screen.findByRole('heading', { name: '내 캘린더' });
   fireEvent.click(screen.getByRole('button', { name: '왼쪽 패널 닫기' }));
   fireEvent.click(screen.getByRole('button', { name: '주간 확대' }));
 
-  expect(screen.queryByRole('heading', { name: '세린더' })).not.toBeInTheDocument();
+  expect(screen.queryByRole('heading', { name: '내 캘린더' })).not.toBeInTheDocument();
   expect(screen.queryByLabelText('선택 날짜 패널')).not.toBeInTheDocument();
   expect(screen.getByRole('button', { name: '왼쪽 패널 열기' })).toHaveClass('panel-bookmark');
-  expect(screen.queryByRole('button', { name: '내정보 열기' })).not.toBeInTheDocument();
   expect(screen.queryByRole('button', { name: /오른쪽 패널/ })).not.toBeInTheDocument();
 
   fireEvent.click(screen.getByRole('button', { name: '왼쪽 패널 열기' }));
-  expect(screen.getByRole('heading', { name: '세린더' })).toBeInTheDocument();
-  expect(screen.getByRole('button', { name: '내정보 열기' })).toBeInTheDocument();
+  expect(screen.getByRole('heading', { name: '내 캘린더' })).toBeInTheDocument();
 
   fireEvent.click(screen.getByRole('button', { name: '월간 보기' }));
-  expect(screen.queryByRole('heading', { name: '세린더' })).not.toBeInTheDocument();
+  expect(screen.getByRole('heading', { name: '내 캘린더' })).toBeInTheDocument();
   expect(screen.getByRole('heading', { name: '7월 14일 일정' })).toBeInTheDocument();
-  expect(screen.queryByRole('button', { name: '내정보 열기' })).not.toBeInTheDocument();
 });
 
 it('uses the full weekly board for seven checkable day columns with compact add actions', async () => {
@@ -297,7 +281,7 @@ it('shows a range item once in week with its course on the compact card', async 
   fireEvent.click(within(dateColumn).getByRole('button', { name: '여름 집중 세미나 일정 열기' }));
   expect(screen.getByRole('dialog', { name: '주간 일정 편집' })).toBeInTheDocument();
   expect(screen.getByRole('heading', { name: '가져온 일정 상세' })).toBeInTheDocument();
-  fireEvent.click(screen.getByRole('button', { name: '닫기' }));
+  fireEvent.click(screen.getByRole('button', { name: '확인' }));
   expect(screen.queryByRole('dialog', { name: '주간 일정 편집' })).not.toBeInTheDocument();
   expect(within(dateColumn).getByText('여름 집중 세미나')).toBeInTheDocument();
   expect(within(dateColumn).getByText('자료구조').closest('.overflow-title')).toHaveClass('course-name');
@@ -306,7 +290,7 @@ it('shows a range item once in week with its course on the compact card', async 
 it('updates a course color from the shared user palette', async () => {
   render(<DashboardPage />);
   fireEvent.click((await screen.findAllByText('3주차 퀴즈 제출'))[0]);
-  const color = screen.getByRole('radio', { name: '#DB2777 색상' });
+  const color = screen.getByRole('radio', { name: '기본 색상 1 색상' });
   fireEvent.click(color);
 
   await waitFor(() => expect(requests.some((request) =>
@@ -318,97 +302,17 @@ it('adds a custom color to the signed-in user palette and reuses it in the todo 
   render(<DashboardPage />);
   await screen.findAllByText('3주차 퀴즈 제출');
   fireEvent.click(screen.getByRole('button', { name: '새 할 일' }));
-  fireEvent.click(screen.getByRole('button', { name: '커스텀 색상 추가' }));
-
-  const dialog = screen.getByRole('dialog', { name: '커스텀 색상 추가' });
-  fireEvent.change(within(dialog).getByLabelText('HEX 색상'), { target: { value: '#654321' } });
-  fireEvent.click(within(dialog).getByRole('button', { name: '색상 추가' }));
+  fireEvent.click(screen.getByRole('button', { name: '색상 추가' }));
+  fireEvent.change(screen.getByLabelText('색상 이름'), { target: { value: '운영체제' } });
+  fireEvent.change(screen.getByLabelText('HEX 색상'), { target: { value: '#654321' } });
+  fireEvent.click(screen.getByRole('button', { name: '추가 완료' }));
 
   await waitFor(() => expect(requests.some((request) =>
     new URL(request.url).pathname === '/api/todo-colors' && request.method === 'POST')).toBe(true));
-  expect(await screen.findByRole('radio', { name: '#654321 색상' })).toBeInTheDocument();
+  expect(await screen.findByRole('radio', { name: '운영체제 색상' })).toBeInTheDocument();
 });
 
-it('keeps the latest palette order when earlier network responses arrive late', async () => {
-  deferPaletteReorderResponses = true;
-  render(<DashboardPage />);
-  await screen.findAllByText('3주차 퀴즈 제출');
-  fireEvent.click(screen.getByRole('button', { name: '새 할 일' }));
-  fireEvent.click(screen.getByRole('button', { name: '색상 편집' }));
-
-  dragPaletteColor('#DB2777 색상 이동', '#CA8A04 색상 이동');
-  await waitFor(() => expect(paletteOrder()[0]).toBe('#CA8A04'));
-  dragPaletteColor('#2563EB 색상 이동', '#CA8A04 색상 이동');
-  await waitFor(() => expect(deferredPaletteReorders).toHaveLength(2));
-  expect(paletteOrder()[0]).toBe('#2563EB');
-
-  deferredPaletteReorders[1].resolve();
-  await waitFor(() => expect(paletteOrder()[0]).toBe('#2563EB'));
-  deferredPaletteReorders[0].resolve();
-  await waitFor(() => expect(paletteOrder()[0]).toBe('#2563EB'));
-});
-
-it('does not restore a deleted custom color from an older reorder response', async () => {
-  palette = [...palette, {
-    id: 'custom-delete', color: '#654321', builtIn: false, displayOrder: palette.length,
-  }];
-  deferPaletteReorderResponses = true;
-  render(<DashboardPage />);
-  await screen.findAllByText('3주차 퀴즈 제출');
-  fireEvent.click(screen.getByRole('button', { name: '새 할 일' }));
-  fireEvent.click(screen.getByRole('button', { name: '색상 편집' }));
-
-  dragPaletteColor('#654321 색상 이동', '#DB2777 색상 이동');
-  await waitFor(() => expect(deferredPaletteReorders).toHaveLength(1));
-  fireEvent.click(screen.getByRole('button', { name: '#654321 색상 삭제' }));
-  await waitFor(() =>
-    expect(screen.queryByRole('radio', { name: '#654321 색상' })).not.toBeInTheDocument());
-
-  deferredPaletteReorders[0].resolve();
-  await waitFor(() =>
-    expect(screen.queryByRole('radio', { name: '#654321 색상' })).not.toBeInTheDocument());
-});
-
-it('restores only the failed deletion without removing a color added meanwhile', async () => {
-  palette = [...palette, {
-    id: 'custom-failing-delete', color: '#654321', builtIn: false, displayOrder: palette.length,
-  }];
-  deferPaletteDeleteFailure = true;
-  render(<DashboardPage />);
-  await screen.findAllByText('3주차 퀴즈 제출');
-  fireEvent.click(screen.getByRole('button', { name: '새 할 일' }));
-  fireEvent.click(screen.getByRole('button', { name: '색상 편집' }));
-  fireEvent.click(screen.getByRole('button', { name: '#654321 색상 삭제' }));
-  await waitFor(() => expect(resolvePaletteDeleteFailure).not.toBeNull());
-
-  fireEvent.click(screen.getByRole('button', { name: '커스텀 색상 추가' }));
-  const dialog = screen.getByRole('dialog', { name: '커스텀 색상 추가' });
-  fireEvent.change(within(dialog).getByLabelText('HEX 색상'), { target: { value: '#ABCDEF' } });
-  fireEvent.click(within(dialog).getByRole('button', { name: '색상 추가' }));
-  expect(await screen.findByRole('radio', { name: '#ABCDEF 색상' })).toBeInTheDocument();
-
-  resolvePaletteDeleteFailure?.();
-  expect(await screen.findByRole('radio', { name: '#654321 색상' })).toBeInTheDocument();
-  expect(screen.getByRole('radio', { name: '#ABCDEF 색상' })).toBeInTheDocument();
-});
-
-it('refetches courses after import and shows a newly imported course event', async () => {
-  render(<DashboardPage />);
-  await screen.findAllByText('3주차 퀴즈 제출');
-  const newCourse = { id: 'course-new', name: '컴퓨터구조', color: '#AA3377' };
-  courses = [...courses, newCourse];
-  items = [...items, imported('event-new', '파이프라인 과제', '2026-07-14T06:00:00Z', newCourse)];
-
-  fireEvent.click(screen.getByRole('button', { name: 'ICS 연동하기' }));
-  fireEvent.change(screen.getByLabelText('ICS 파일'), {
-    target: { files: [new File(['BEGIN:VCALENDAR\nEND:VCALENDAR'], 'new-course.ics', { type: 'text/calendar' })] },
-  });
-  fireEvent.click(screen.getByRole('button', { name: '일정 가져오기' }));
-
-  expect((await screen.findAllByText('파이프라인 과제')).length).toBeGreaterThan(0);
-});
-
-it('keeps imported source fields read-only and saves a note', async () => {
+it('keeps imported source fields read-only and closes with confirmation', async () => {
   render(<DashboardPage />);
   fireEvent.click((await screen.findAllByText('3주차 퀴즈 제출'))[0]);
 
@@ -420,28 +324,9 @@ it('keeps imported source fields read-only and saves a note', async () => {
   expect(important.closest('label')).toHaveTextContent('중요 일정');
   fireEvent.click(important);
   await waitFor(() => expect(items.find((item) => item.id === 'event-ds')?.important).toBe(true));
-  fireEvent.change(screen.getByLabelText('메모'), { target: { value: '복습하기' } });
-  fireEvent.click(screen.getByRole('button', { name: '메모 저장' }));
-
-  await waitFor(() => expect(items.find((item) => item.id === 'event-ds')?.note).toBe('복습하기'));
-});
-
-it('preserves an imported note when completing and completion when saving a note', async () => {
-  items = items.map((item) => item.id === 'event-os' ? { ...item, note: '기존 메모' } : item);
-  render(<DashboardPage />);
-  await screen.findAllByText('운영체제 강의');
-  fireEvent.click(screen.getByLabelText('운영체제 강의 완료'));
-  await waitFor(() => expect(items.find((item) => item.id === 'event-os')).toMatchObject({
-    completed: true, note: '기존 메모',
-  }));
-
-  fireEvent.click(screen.getAllByText('운영체제 강의')[0]);
-  fireEvent.change(screen.getByLabelText('메모'), { target: { value: '새 메모' } });
-  fireEvent.click(screen.getByRole('button', { name: '메모 저장' }));
-
-  await waitFor(() => expect(items.find((item) => item.id === 'event-os')).toMatchObject({
-    completed: true, note: '새 메모',
-  }));
+  expect(screen.queryByLabelText('메모')).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: '확인' }));
+  expect(screen.getByRole('heading', { name: '7월 14일 일정' })).toBeInTheDocument();
 });
 
 it('creates, edits, and deletes a personal todo', async () => {
@@ -468,17 +353,18 @@ it('creates, edits, and deletes a personal todo', async () => {
 
 it('creates a fully detailed todo from the library action in a centered dialog', async () => {
   render(<DashboardPage />);
-  await screen.findByRole('heading', { name: '세린더' });
-  fireEvent.click(screen.getByRole('button', { name: '새 Todo' }));
+  await screen.findByRole('heading', { name: '내 캘린더' });
+  fireEvent.click(screen.getByRole('button', { name: '보관함에 추가' }));
+  fireEvent.click(screen.getByRole('button', { name: '일정 생성하기' }));
 
-  const dialog = screen.getByRole('dialog', { name: 'Todo 보관함 새 할 일' });
+  const dialog = screen.getByRole('dialog', { name: '보관함 새 할 일' });
   fireEvent.change(within(dialog).getByLabelText('할 일 제목'), { target: { value: '읽을 논문' } });
   fireEvent.change(within(dialog).getByLabelText('부가 설명 또는 과목명'), { target: { value: '운영체제' } });
   fireEvent.change(within(dialog).getByLabelText('종료 날짜'), { target: { value: '2026-07-18' } });
   fireEvent.click(within(dialog).getByRole('button', { name: '할 일 저장' }));
 
   expect(await screen.findByRole('button', { name: '읽을 논문 할 일 열기' })).toBeInTheDocument();
-  expect(screen.queryByRole('dialog', { name: 'Todo 보관함 새 할 일' })).not.toBeInTheDocument();
+  expect(screen.queryByRole('dialog', { name: '보관함 새 할 일' })).not.toBeInTheDocument();
   const createRequest = requests.find((request) =>
     new URL(request.url).pathname === '/api/todos/library' && request.method === 'POST')!;
   await expect(createRequest.clone().json()).resolves.toMatchObject({
@@ -528,12 +414,14 @@ it('loads, collapses, creates, and renames todo folders', async () => {
   fireEvent.click(screen.getByRole('button', { name: '학업 폴더 접기' }));
   expect(await screen.findByLabelText('학업 미완료 1개')).toBeInTheDocument();
 
-  fireEvent.click(screen.getByRole('button', { name: '새 Todo 폴더' }));
+  fireEvent.click(screen.getByRole('button', { name: '보관함에 추가' }));
+  fireEvent.click(screen.getByRole('button', { name: '폴더 생성하기' }));
   fireEvent.change(screen.getByLabelText('새 폴더 이름'), { target: { value: '개인' } });
   fireEvent.submit(screen.getByLabelText('새 폴더 이름').closest('form')!);
   expect(await screen.findByRole('button', { name: '개인 폴더 접기' })).toBeInTheDocument();
 
-  fireEvent.click(screen.getByRole('button', { name: '개인 폴더 이름 변경' }));
+  fireEvent.click(screen.getByRole('button', { name: '개인 폴더 옵션' }));
+  fireEvent.click(screen.getByRole('button', { name: '수정' }));
   fireEvent.change(screen.getByLabelText('개인 폴더 이름'), { target: { value: '생활' } });
   fireEvent.submit(screen.getByLabelText('개인 폴더 이름').closest('form')!);
   expect(await screen.findByRole('button', { name: '생활 폴더 접기' })).toBeInTheDocument();
@@ -642,138 +530,6 @@ it('loads the full todo library independently from the visible calendar range', 
   expect(requests.some((request) => new URL(request.url).pathname === '/api/calendar-items/library')).toBe(true);
 });
 
-it('manages a masked ICS subscription and refreshes calendar data', async () => {
-  render(<DashboardPage />);
-  await screen.findByRole('heading', { name: '세린더' });
-  const calendarReads = () => requests.filter((request) =>
-    new URL(request.url).pathname === '/api/calendar-items' && request.method === 'GET').length;
-  let previousReads = calendarReads();
-  expect(screen.queryByLabelText('ICS 구독 URL')).not.toBeInTheDocument();
-  fireEvent.click(screen.getByRole('button', { name: 'ICS 연동하기' }));
-  fireEvent.click(screen.getByRole('tab', { name: 'URL 자동 구독' }));
-  const url = screen.getByLabelText('ICS 구독 URL');
-  fireEvent.change(url, { target: { value: 'https://example.com/private.ics' } });
-  fireEvent.click(screen.getByRole('button', { name: '자동 구독 시작' }));
-  expect(await screen.findByText('https://••••••')).toBeInTheDocument();
-  await waitFor(() => expect(calendarReads()).toBeGreaterThan(previousReads));
-  previousReads = calendarReads();
-  fireEvent.click(screen.getByRole('button', { name: '지금 새로고침' }));
-  await waitFor(() => expect(requests.some((request) =>
-    new URL(request.url).pathname === '/api/calendar-subscriptions/refresh' && request.method === 'POST')).toBe(true));
-  await waitFor(() => expect(calendarReads()).toBeGreaterThan(previousReads));
-  previousReads = calendarReads();
-  fireEvent.click(screen.getByRole('button', { name: '구독 삭제' }));
-  expect(await screen.findByLabelText('ICS 구독 URL')).toBeInTheDocument();
-  await waitFor(() => expect(calendarReads()).toBeGreaterThan(previousReads));
-});
-
-it('reloads calendar data after importing a file from the integration dialog', async () => {
-  render(<DashboardPage />);
-  await screen.findAllByText('3주차 퀴즈 제출');
-  const readsBeforeImport = requests.filter((request) =>
-    new URL(request.url).pathname === '/api/calendar-items' && request.method === 'GET').length;
-
-  fireEvent.click(screen.getByRole('button', { name: 'ICS 연동하기' }));
-  fireEvent.change(screen.getByLabelText('ICS 파일'), {
-    target: { files: [new File(['BEGIN:VCALENDAR\nEND:VCALENDAR'], 'new.ics', { type: 'text/calendar' })] },
-  });
-  fireEvent.click(screen.getByRole('button', { name: '일정 가져오기' }));
-
-  await screen.findByText('가져오기가 완료되었습니다.');
-  await waitFor(() => expect(requests.filter((request) =>
-    new URL(request.url).pathname === '/api/calendar-items' && request.method === 'GET').length).toBeGreaterThan(readsBeforeImport));
-});
-
-it('connects eCampus schedules and refreshes calendar and subscription data', async () => {
-  render(<DashboardPage />);
-  await screen.findByRole('heading', { name: '세린더' });
-  const calendarReads = () => requests.filter((request) =>
-    new URL(request.url).pathname === '/api/calendar-items'
-    && request.method === 'GET').length;
-  const readsBeforeSync = calendarReads();
-  const subscriptionReads = () => requests.filter((request) =>
-    new URL(request.url).pathname === '/api/calendar-subscriptions'
-    && request.method === 'GET').length;
-  const subscriptionReadsBeforeSync = subscriptionReads();
-
-  fireEvent.click(screen.getByRole('button', { name: 'eCampus 일정 연결' }));
-  fireEvent.change(screen.getByLabelText('세종대학교 학번'), {
-    target: { value: '22010000' },
-  });
-  fireEvent.change(screen.getByLabelText('세종대학교 비밀번호'), {
-    target: { value: 'secret-password' },
-  });
-  fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'eCampus 일정 연결' }));
-
-  expect(await screen.findByText('일정 연결이 완료됐어요')).toBeInTheDocument();
-  const syncRequest = requests.find((request) =>
-    new URL(request.url).pathname === '/api/ecampus/schedules/connect'
-    && request.method === 'POST');
-  expect(syncRequest).toBeDefined();
-  await expect(syncRequest!.clone().json()).resolves.toEqual({
-    studentId: '22010000',
-    password: 'secret-password',
-  });
-  await waitFor(() => expect(calendarReads()).toBeGreaterThan(readsBeforeSync));
-  await waitFor(() => expect(subscriptionReads()).toBeGreaterThan(subscriptionReadsBeforeSync));
-});
-
-it('imports eCampus documents without reloading calendar data', async () => {
-  render(<DashboardPage />);
-  await screen.findByRole('heading', { name: '세린더' });
-  const calendarReads = () => requests.filter((request) =>
-    new URL(request.url).pathname === '/api/calendar-items'
-    && request.method === 'GET').length;
-  const readsBeforeSync = calendarReads();
-
-  fireEvent.click(screen.getByRole('button', { name: '검색 자료 가져오기' }));
-  fireEvent.change(screen.getByLabelText('세종대학교 학번'), {
-    target: { value: '22010000' },
-  });
-  fireEvent.change(screen.getByLabelText('세종대학교 비밀번호'), {
-    target: { value: 'secret-password' },
-  });
-  fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: '검색 자료 가져오기' }));
-
-  expect(await screen.findByText('검색 자료를 가져왔어요')).toBeInTheDocument();
-  expect(requests.some((request) =>
-    new URL(request.url).pathname === '/api/ecampus/documents/sync'
-    && request.method === 'POST')).toBe(true);
-  expect(calendarReads()).toBe(readsBeforeSync);
-});
-
-it('opens an ephemeral Serinder AI panel without changing calendar state', async () => {
-  render(<DashboardPage />);
-  await screen.findAllByText('3주차 퀴즈 제출');
-  const calendarReadsBefore = requests.filter((request) =>
-    new URL(request.url).pathname === '/api/calendar-items').length;
-
-  fireEvent.click(screen.getByRole('button', { name: 'Serinder AI' }));
-  expect(screen.getByRole('dialog', { name: 'Serinder AI' })).toBeInTheDocument();
-  fireEvent.change(screen.getByLabelText('Serinder AI 질문'), {
-    target: { value: '과제 제출 형식이 뭐야?' },
-  });
-  fireEvent.click(screen.getByRole('button', { name: '질문 보내기' }));
-
-  expect(await screen.findByText('PDF와 소스 코드를 제출해야 해요.')).toBeInTheDocument();
-  const aiRequest = requests.find((request) =>
-    new URL(request.url).pathname === '/api/ai/questions'
-    && request.method === 'POST');
-  expect(aiRequest).toBeDefined();
-  await expect(aiRequest!.clone().json()).resolves.toEqual({
-    question: '과제 제출 형식이 뭐야?',
-  });
-  expect(requests.filter((request) =>
-    new URL(request.url).pathname === '/api/calendar-items').length)
-    .toBe(calendarReadsBefore);
-
-  fireEvent.click(screen.getByRole('button', { name: 'Serinder AI 닫기' }));
-  expect(screen.queryByRole('dialog', { name: 'Serinder AI' })).not.toBeInTheDocument();
-  fireEvent.click(screen.getByRole('button', { name: 'Serinder AI' }));
-  expect(screen.getByLabelText('Serinder AI 질문')).toHaveValue('');
-  expect(screen.queryByText('PDF와 소스 코드를 제출해야 해요.')).not.toBeInTheDocument();
-});
-
 it('rolls an optimistic completion back when the API fails', async () => {
   failCompletion = true;
   render(<DashboardPage />);
@@ -793,7 +549,6 @@ it('shows an empty date without persisting a todo draft after session expiry', a
   expect(screen.getByText('일정이 없습니다.')).toBeInTheDocument();
   fireEvent.click(screen.getByRole('button', { name: '새 할 일' }));
   fireEvent.change(screen.getByLabelText('할 일 제목'), { target: { value: '로그인 뒤 이어쓰기' } });
-  fireEvent.change(screen.getByLabelText('메모'), { target: { value: '임시 메모' } });
   expireTodoSession = true;
   fireEvent.click(screen.getByRole('button', { name: '할 일 저장' }));
 
@@ -810,70 +565,27 @@ async function handleFetch(input: RequestInfo | URL, init?: RequestInit) {
   if (pathname === '/api/calendar-imports' && request.method === 'POST') {
     return json({ created: 1, updated: 0, archived: 0, restored: 0, skipped: 0, skippedEvents: [] });
   }
-  if (pathname === '/api/ecampus/schedules/connect' && request.method === 'POST') {
-    return json({ scheduleCount: 9, autoRefreshEnabled: true });
-  }
-  if (pathname === '/api/ecampus/documents/sync' && request.method === 'POST') {
-    return json({ documentCount: 22, partial: false });
-  }
-  if (pathname === '/api/ai/questions' && request.method === 'POST') {
-    return json({
-      answer: 'PDF와 소스 코드를 제출해야 해요.',
-      sources: [{
-        courseName: '운영체제',
-        title: '과제 2 안내',
-        url: 'https://ecampus.sejong.ac.kr/mod/assign/view.php?id=123',
-      }],
-    });
-  }
   if (pathname === '/api/courses' && request.method === 'GET') return json(courses);
   if (pathname === '/api/todo-colors' && request.method === 'GET') return json(palette);
   if (pathname === '/api/todo-colors' && request.method === 'POST') {
-    const body = await request.json() as { color: string };
-    const created = { id: `custom-${palette.length}`, color: body.color, builtIn: false, displayOrder: palette.length };
+    const body = await request.json() as { label: string; color: string };
+    const created = { id: `custom-${palette.length}`, label: body.label, color: body.color, displayOrder: palette.length };
     palette = [...palette, created];
     return json(created, 201);
   }
-  if (pathname === '/api/todo-colors/reorder' && request.method === 'PUT') {
-    const body = await request.json() as { ids: string[] };
-    const byId = new Map(palette.map((entry) => [entry.id, entry]));
-    const reordered = body.ids.map((id, displayOrder) => ({ ...byId.get(id)!, displayOrder }));
-    palette = reordered;
-    if (deferPaletteReorderResponses) {
-      return new Promise<Response>((resolve) => {
-        deferredPaletteReorders.push({
-          ids: body.ids,
-          resolve: () => resolve(json(reordered)),
-        });
-      });
-    }
-    return json(reordered);
+  if (/^\/api\/todo-colors\/[^/]+$/.test(pathname) && request.method === 'PATCH') {
+    const id = pathname.split('/').at(-1)!;
+    const body = await request.json() as { label: string; color: string };
+    palette = palette.map((entry) => entry.id === id ? { ...entry, ...body } : entry);
+    return json(palette.find((entry) => entry.id === id));
   }
   if (pathname.startsWith('/api/todo-colors/') && request.method === 'DELETE') {
     const id = pathname.split('/').at(-1)!;
-    if (deferPaletteDeleteFailure) {
-      return new Promise<Response>((resolve) => {
-        resolvePaletteDeleteFailure = () => resolve(jsonError(500));
-      });
-    }
     palette = palette.filter((entry) => entry.id !== id);
     return new Response(null, { status: 204 });
   }
   if (pathname === '/api/recurring-schedules' && request.method === 'GET') return json([]);
   if (pathname === '/api/calendar-items/library' && request.method === 'GET') return json(todoLibrary);
-  if (pathname === '/api/calendar-subscriptions' && request.method === 'GET') return json(subscription);
-  if (pathname === '/api/calendar-subscriptions' && request.method === 'PUT') {
-    subscription = { configured: true, maskedUrl: 'https://••••••', active: true };
-    return json(subscription);
-  }
-  if (pathname === '/api/calendar-subscriptions/refresh' && request.method === 'POST') {
-    subscription = { ...subscription, lastRefreshedAt: '2026-07-18T00:00:00Z', created: 1, updated: 0 };
-    return json(subscription);
-  }
-  if (pathname === '/api/calendar-subscriptions' && request.method === 'DELETE') {
-    subscription = { configured: false };
-    return new Response(null, { status: 204 });
-  }
   if (pathname === '/api/todo-folders' && request.method === 'GET') return json(folders);
   if (pathname === '/api/todo-folders' && request.method === 'POST') {
     const body = await request.json() as { name: string };
@@ -937,10 +649,10 @@ async function handleFetch(input: RequestInfo | URL, init?: RequestInit) {
   }
   if (pathname === '/api/todos' && request.method === 'POST') {
     if (expireTodoSession) return json({ code: 'UNAUTHORIZED', message: 'expired', fieldErrors: {}, traceId: 'trace-auth' }, 401);
-    const body = await request.json() as { title: string; subject: string | null; note: string; dueAt: string; endsAt: string | null; allDay: boolean;
+    const body = await request.json() as { title: string; subject: string | null; dueAt: string; endsAt: string | null; allDay: boolean;
       color: string; important: boolean; folderId: string | null };
     const created: CalendarItem = {
-      type: 'PERSONAL_TODO', id: 'todo-new', title: body.title, note: body.note,
+      type: 'PERSONAL_TODO', id: 'todo-new', title: body.title,
       startsAt: body.allDay ? `${body.dueAt}T00:00:00Z` : body.dueAt, endsAt: body.endsAt, allDay: body.allDay,
       completed: false, completedAt: null, color: body.color, courseId: null, courseName: body.subject ?? '미분류•기타',
       important: body.important, folderId: body.folderId,
@@ -951,10 +663,10 @@ async function handleFetch(input: RequestInfo | URL, init?: RequestInit) {
     return json(created, 201);
   }
   if (pathname === '/api/todos/library' && request.method === 'POST') {
-    const body = await request.json() as { title: string; subject: string | null; note: string; dueAt: string;
+    const body = await request.json() as { title: string; subject: string | null; dueAt: string;
       endsAt: string | null; allDay: boolean; color: string; important: boolean; folderId: string | null };
     const created: CalendarItem = {
-      type: 'PERSONAL_TODO', id: 'todo-library-new', title: body.title, note: body.note,
+      type: 'PERSONAL_TODO', id: 'todo-library-new', title: body.title,
       startsAt: body.allDay ? `${body.dueAt}T00:00:00Z` : body.dueAt, endsAt: body.endsAt,
       allDay: body.allDay, completed: false, completedAt: null, color: body.color,
       courseId: null, courseName: body.subject ?? '미분류•기타', important: body.important,
@@ -993,14 +705,14 @@ async function handleFetch(input: RequestInfo | URL, init?: RequestInit) {
 
 function imported(id: string, title: string, startsAt: string, course: Course): CalendarItem {
   return { type: 'IMPORTED_EVENT', id, title, startsAt, endsAt: null, allDay: false,
-    completed: false, completedAt: null, note: null, color: course.color,
+    completed: false, completedAt: null, color: course.color,
     courseId: course.id, courseName: course.name, important: false, folderId: null,
     folderName: null, displayOrder: 0, displayOrderByDate: {} };
 }
 
 function personal(id: string, title: string, startsAt: string, overrides: Partial<CalendarItem> = {}): CalendarItem {
   return { type: 'PERSONAL_TODO', id, title, startsAt, endsAt: null, allDay: false,
-    completed: false, completedAt: null, note: null, color: '#7B2336',
+    completed: false, completedAt: null, color: '#7B2336',
     courseId: null, courseName: null, important: false, folderId: null,
     folderName: null, displayOrder: 0, displayOrderByDate: {}, ...overrides };
 }
@@ -1011,29 +723,4 @@ function json(body: unknown, status = 200) {
 
 function jsonError(status: number) {
   return json({ code: 'REQUEST_FAILED', message: 'failed', fieldErrors: {}, traceId: 'trace-dashboard' }, status);
-}
-
-function dragPaletteColor(sourceLabel: string, targetLabel: string) {
-  const data = new Map<string, string>();
-  const dataTransfer = {
-    setData: vi.fn((type: string, value: string) => data.set(type, value)),
-    getData: vi.fn((type: string) => data.get(type) ?? ''),
-    effectAllowed: '', dropEffect: '',
-  };
-  const source = screen.getByLabelText(sourceLabel);
-  const target = screen.getByLabelText(targetLabel);
-  const swatches = screen.getAllByLabelText(/ 색상 이동$/);
-  const sourceIndex = swatches.indexOf(source);
-  const targetIndex = swatches.indexOf(target);
-  const insertionIndex = sourceIndex < targetIndex ? targetIndex + 1 : targetIndex;
-  fireEvent.dragStart(source, { dataTransfer });
-  const slot = screen.getByLabelText(`${insertionIndex + 1}번째 색상 위치`);
-  fireEvent.dragEnter(slot, { dataTransfer });
-  fireEvent.drop(slot, { dataTransfer });
-}
-
-function paletteOrder() {
-  return Array.from(document.querySelectorAll<HTMLInputElement>(
-    '.todo-palette-swatches input[type="radio"]',
-  )).map((input) => input.value);
 }

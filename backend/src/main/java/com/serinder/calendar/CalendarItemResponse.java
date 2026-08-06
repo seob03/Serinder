@@ -15,7 +15,6 @@ public record CalendarItemResponse(
         boolean allDay,
         boolean completed,
         Instant completedAt,
-        String note,
         String color,
         UUID courseId,
         String courseName,

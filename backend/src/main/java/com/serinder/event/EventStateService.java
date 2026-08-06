@@ -30,12 +30,12 @@ public class EventStateService {
 
     @Transactional
     public CalendarItemResponse update(
-            UUID userId, UUID eventId, Boolean completed, String note, boolean notePresent, Boolean important) {
+            UUID userId, UUID eventId, Boolean completed, Boolean important) {
         ImportedEvent event = requireEvent(userId, eventId);
         Instant now = Instant.now();
         EventState state = states.findByUserIdAndEventId(userId, eventId)
-                .orElseGet(() -> new EventState(UUID.randomUUID(), userId, eventId, false, null, null, now));
-        state.update(completed, note, notePresent, important, now);
+                .orElseGet(() -> new EventState(UUID.randomUUID(), userId, eventId, false, null, now));
+        state.update(completed, important, now);
         states.saveAndFlush(state);
         return response(userId, event);
     }

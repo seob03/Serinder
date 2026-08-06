@@ -72,11 +72,11 @@ class CalendarImportServiceTest {
     }
 
     @Test
-    void reimportUpdatesSourceButPreservesCompletionAndNote() {
+    void reimportUpdatesSourceButPreservesCompletion() {
         service.importCalendar(userId, file("initial.ics", calendar("Original title", "20260720T010000Z")));
         ImportedEvent first = events.findByUserIdAndSourceUid(userId, "event-1").orElseThrow();
         states.saveAndFlush(new EventState(
-                UUID.randomUUID(), userId, first.getId(), true, Instant.now(), "시험 전에 복습", Instant.now()));
+                UUID.randomUUID(), userId, first.getId(), true, Instant.now(), Instant.now()));
         OffsetDateTime now = OffsetDateTime.now(ZoneOffset.UTC);
         jdbc.update("""
                 insert into calendar_item_placements
@@ -98,7 +98,6 @@ class CalendarImportServiceTest {
         assertThat(result.updated()).isEqualTo(1);
         assertThat(event.getSummary()).isEqualTo("변경된 학교 제목");
         assertThat(state.isCompleted()).isTrue();
-        assertThat(state.getNote()).isEqualTo("시험 전에 복습");
         assertThat(jdbc.queryForObject("""
                 select scheduled_date from calendar_item_placements
                 where user_id = ? and item_type = 'IMPORTED_EVENT' and item_id = ?

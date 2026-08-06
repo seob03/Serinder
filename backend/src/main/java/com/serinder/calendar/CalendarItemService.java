@@ -165,7 +165,7 @@ public class CalendarItemService {
                 "IMPORTED_EVENT", event.getId(), event.getSummary(), event.getStartsAt(), event.getStartsAt(),
                 event.getEndsAt(),
                 event.isAllDay(), state != null && state.isCompleted(), state == null ? null : state.getCompletedAt(),
-                state == null ? null : state.getNote(), course.getColor(), course.getId(), course.getName(),
+                course.getColor(), course.getId(), course.getName(),
                 state != null && state.isImportant(), null, null, baselineOrder,
                 baselineOrderForStart(event.getStartsAt(), baselineOrder), seoulDate(event.getStartsAt()), false, false);
     }
@@ -174,7 +174,7 @@ public class CalendarItemService {
         return new CalendarItemResponse(
                 "PERSONAL_TODO", todo.getId(), todo.getTitle(), todo.getDueAt(), todo.getDueAt(),
                 todo.getEndsAt(), todo.isAllDay(),
-                todo.isCompleted(), todo.getCompletedAt(), todo.getNote(), todo.getColor(), null, todoSubject(todo),
+                todo.isCompleted(), todo.getCompletedAt(), todo.getColor(), null, todoSubject(todo),
                 todo.isImportant(), todo.getFolderId(), folder == null ? null : folder.getName(),
                 todo.getDisplayOrder(), baselineOrderForStart(todo.getDueAt(), todo.getDisplayOrder()),
                 seoulDate(todo.getDueAt()), false, false);
@@ -203,7 +203,7 @@ public class CalendarItemService {
                 "IMPORTED_EVENT", event.getId(), event.getSummary(), effectiveStart, event.getStartsAt(),
                 event.getEndsAt(),
                 event.isAllDay(), state != null && state.isCompleted(), state == null ? null : state.getCompletedAt(),
-                state == null ? null : state.getNote(), course.getColor(), course.getId(), course.getName(),
+                course.getColor(), course.getId(), course.getName(),
                 state != null && state.isImportant(), placement == null ? null : placement.getFolderId(),
                 folder == null ? null : folder.getName(), effectiveOrder, orders,
                 placement == null ? seoulDate(event.getStartsAt()) : placement.getScheduledDate(),
@@ -229,7 +229,7 @@ public class CalendarItemService {
         return new CalendarItemResponse(
                 "PERSONAL_TODO", todo.getId(), todo.getTitle(), effectiveStart, todo.getDueAt(),
                 todo.getEndsAt(), todo.isAllDay(),
-                todo.isCompleted(), todo.getCompletedAt(), todo.getNote(), todo.getColor(), null, todoSubject(todo),
+                todo.isCompleted(), todo.getCompletedAt(), todo.getColor(), null, todoSubject(todo),
                 todo.isImportant(), folderId, folder == null ? null : folder.getName(), effectiveOrder, orders,
                 placement == null ? seoulDate(todo.getDueAt()) : placement.getScheduledDate(),
                 placement != null && placement.getScheduledDate() == null,

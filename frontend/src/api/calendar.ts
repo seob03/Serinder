@@ -32,7 +32,6 @@ export interface CalendarItem {
   allDay: boolean;
   completed: boolean;
   completedAt: string | null;
-  note: string | null;
   color: string;
   courseId: string | null;
   courseName: string | null;
@@ -49,7 +48,6 @@ export interface CalendarItem {
 export interface TodoInput {
   title: string;
   subject: string | null;
-  note: string | null;
   dueAt: string;
   endsAt: string | null;
   allDay: boolean;
@@ -67,8 +65,8 @@ export interface TodoFolder {
 
 export interface TodoColor {
   id: string;
+  label: string;
   color: string;
-  builtIn: boolean;
   displayOrder: number;
 }
 
@@ -82,7 +80,6 @@ export interface RecurringScheduleInput {
   relativeAmount: number | null;
   color: string;
   important: boolean;
-  note: string | null;
 }
 
 export interface RecurringSchedule extends RecurringScheduleInput {
@@ -111,7 +108,6 @@ export function updateCourseColor(id: string, color: string) {
 
 export function updateImportedEvent(id: string, patch: {
   completed?: boolean;
-  note?: string | null;
   important?: boolean;
 }) {
   return apiRequest<CalendarItem>(`/api/events/${id}/state`, { method: 'PATCH', body: JSON.stringify(patch) });
@@ -133,15 +129,15 @@ export function getTodoColors() {
   return apiRequest<TodoColor[]>('/api/todo-colors');
 }
 
-export function createTodoColor(color: string) {
+export function createTodoColor(label: string, color: string) {
   return apiRequest<TodoColor>('/api/todo-colors', {
-    method: 'POST', body: JSON.stringify({ color }),
+    method: 'POST', body: JSON.stringify({ label, color }),
   });
 }
 
-export function reorderTodoColors(ids: string[]) {
-  return apiRequest<TodoColor[]>('/api/todo-colors/reorder', {
-    method: 'PUT', body: JSON.stringify({ ids }),
+export function updateTodoColor(id: string, label: string, color: string) {
+  return apiRequest<TodoColor>(`/api/todo-colors/${id}`, {
+    method: 'PATCH', body: JSON.stringify({ label, color }),
   });
 }
 

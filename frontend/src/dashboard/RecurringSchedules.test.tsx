@@ -37,7 +37,7 @@ it('edits and deletes a fixed-deadline schedule', async () => {
     id: 'repeat-1', baseTitle: '경제학', registrationStartDate: '2026-09-01',
     registrationEndDate: '2026-10-01', weekday: 'TUESDAY' as const, deadlineMode: 'FIXED_DATE' as const,
     fixedDeadline: '2026-10-10', relativeAmount: null,
-    color: '#2563EB', important: false, note: null, occurrences: [],
+    color: '#2563EB', important: false, occurrences: [],
   };
   localStorage.setItem('serinder.recurring-schedules-expanded', 'true');
   const onUpdate = vi.fn().mockResolvedValue(undefined);

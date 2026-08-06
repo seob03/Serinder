@@ -69,8 +69,7 @@ class RecurringScheduleIntegrationTest {
                                   "deadlineMode":"RELATIVE",
                                   "relativeAmount":3,
                                   "color":"#7C3AED",
-                                  "important":true,
-                                  "note":"매주 수강"
+                                  "important":true
                                 }
                                 """))
                 .andExpect(status().isCreated())

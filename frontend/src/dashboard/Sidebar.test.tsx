@@ -6,7 +6,7 @@ import { Sidebar } from './Sidebar';
 const folder: TodoFolder = { id: 'folder-study', name: '학업', collapsed: false, displayOrder: 0 };
 const todo = (id: string, title: string, completed = false): CalendarItem => ({
   type: 'PERSONAL_TODO', id, title, startsAt: '2026-07-14T00:00:00Z', endsAt: null,
-  allDay: true, completed, completedAt: null, note: null, color: '#2563EB',
+  allDay: true, completed, completedAt: null, color: '#2563EB',
   courseId: null, courseName: null, important: false, folderId: folder.id,
   folderName: folder.name, displayOrder: 0, displayOrderByDate: { '2026-07-14': 0 },
 });
@@ -31,12 +31,14 @@ it('creates and renames a top-level todo folder', () => {
   render(<Sidebar view="all" onView={vi.fn()} folders={[folder]} todos={[]}
     onCreateFolder={onCreateFolder} onUpdateFolder={onUpdateFolder} onDeleteFolder={vi.fn()} />);
 
-  fireEvent.click(screen.getByRole('button', { name: '새 Todo 폴더' }));
+  fireEvent.click(screen.getByRole('button', { name: '보관함에 추가' }));
+  fireEvent.click(screen.getByRole('button', { name: '폴더 생성하기' }));
   fireEvent.change(screen.getByLabelText('새 폴더 이름'), { target: { value: '개인' } });
   fireEvent.submit(screen.getByLabelText('새 폴더 이름').closest('form')!);
   expect(onCreateFolder).toHaveBeenCalledWith('개인');
 
-  fireEvent.click(screen.getByRole('button', { name: '학업 폴더 이름 변경' }));
+  fireEvent.click(screen.getByRole('button', { name: '학업 폴더 옵션' }));
+  fireEvent.click(screen.getByRole('button', { name: '수정' }));
   fireEvent.change(screen.getByLabelText('학업 폴더 이름'), { target: { value: '전공' } });
   fireEvent.submit(screen.getByLabelText('학업 폴더 이름').closest('form')!);
   expect(onUpdateFolder).toHaveBeenCalledWith(folder.id, { name: '전공' });
@@ -48,47 +50,12 @@ it('does not mix course filters or course colors into the todo library sidebar',
   expect(document.querySelector('.course-palette')).not.toBeInTheDocument();
 });
 
-it('opens calendar integration from the sidebar footer', () => {
-  const onOpenIntegration = vi.fn();
-  render(<Sidebar view="all" onView={vi.fn()} onOpenIntegration={onOpenIntegration} />);
+it('keeps only calendar-specific controls in the contextual sidebar', () => {
+  render(<Sidebar view="all" onView={vi.fn()} />);
 
-  const button = screen.getByRole('button', { name: 'ICS 연동하기' });
-  expect(button.closest('footer')).toHaveClass('sidebar-footer');
-  fireEvent.click(button);
-  expect(onOpenIntegration).toHaveBeenCalledTimes(1);
-});
-
-it('opens separate schedule and document actions above the ICS integration launcher', () => {
-  const onOpenEcampusSchedules = vi.fn();
-  const onOpenEcampusDocuments = vi.fn();
-  render(<Sidebar view="all" onView={vi.fn()}
-    onOpenEcampusSchedules={onOpenEcampusSchedules}
-    onOpenEcampusDocuments={onOpenEcampusDocuments} onOpenIntegration={vi.fn()} />);
-
-  const schedules = screen.getByRole('button', { name: 'eCampus 일정 연결' });
-  const documents = screen.getByRole('button', { name: '검색 자료 가져오기' });
-  const ics = screen.getByRole('button', { name: 'ICS 연동하기' });
-  expect(schedules.compareDocumentPosition(documents) & Node.DOCUMENT_POSITION_FOLLOWING)
-    .toBeTruthy();
-  expect(documents.compareDocumentPosition(ics) & Node.DOCUMENT_POSITION_FOLLOWING)
-    .toBeTruthy();
-  expect(screen.getByText('ICS 일정 · 1시간 자동 갱신')).toBeInTheDocument();
-  expect(screen.getByText('공지 · 과제 · 퀴즈 · 온라인 강의')).toBeInTheDocument();
-
-  fireEvent.click(schedules);
-  fireEvent.click(documents);
-  expect(onOpenEcampusSchedules).toHaveBeenCalledTimes(1);
-  expect(onOpenEcampusDocuments).toHaveBeenCalledTimes(1);
-});
-
-it('opens Serinder AI from the sidebar footer', () => {
-  const onOpenAi = vi.fn();
-  render(<Sidebar view="all" onView={vi.fn()} onOpenAi={onOpenAi} />);
-
-  const button = screen.getByRole('button', { name: 'Serinder AI' });
-  expect(button.closest('footer')).toHaveClass('sidebar-footer');
-  expect(screen.getByText('동기화한 학습 자료에 질문하기')).toBeInTheDocument();
-
-  fireEvent.click(button);
-  expect(onOpenAi).toHaveBeenCalledTimes(1);
+  expect(screen.getByRole('heading', { name: '내 캘린더' })).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Serinder AI' })).not.toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'eCampus 일정 연결' })).not.toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: '검색 자료 가져오기' })).not.toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'ICS 연동하기' })).not.toBeInTheDocument();
 });

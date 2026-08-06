@@ -5,8 +5,6 @@ import com.serinder.calendar.CalendarItemOrderOverride;
 import com.serinder.calendar.CalendarItemResponse;
 import com.serinder.calendar.CalendarItemService;
 import jakarta.validation.Valid;
-import com.fasterxml.jackson.annotation.JsonSetter;
-import jakarta.validation.constraints.Size;
 import java.util.Locale;
 import java.util.UUID;
 import org.springframework.security.core.Authentication;
@@ -44,8 +42,7 @@ class EventController {
     CalendarItemResponse update(
             @PathVariable UUID eventId, @Valid @RequestBody StateRequest request, Authentication authentication) {
         UUID userId = userId(authentication);
-        service.update(userId, eventId, request.completed(), request.note(),
-                request.notePresent(), request.important());
+        service.update(userId, eventId, request.completed(), request.important());
         return calendarItems.item(
                 userId, CalendarItemOrderOverride.ItemType.IMPORTED_EVENT, eventId);
     }
@@ -57,18 +54,10 @@ class EventController {
 
     static final class StateRequest {
         private Boolean completed;
-        @Size(max = 2000)
-        private String note;
-        private boolean notePresent;
         private Boolean important;
 
         public Boolean completed() { return completed; }
         public void setCompleted(Boolean completed) { this.completed = completed; }
-
-        public String note() { return note; }
-        @JsonSetter("note")
-        public void setNote(String note) { this.note = note; this.notePresent = true; }
-        public boolean notePresent() { return notePresent; }
 
         public Boolean important() { return important; }
         public void setImportant(Boolean important) { this.important = important; }

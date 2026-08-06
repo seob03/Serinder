@@ -4,23 +4,17 @@ import com.serinder.auth.UserRepository;
 import com.serinder.common.RequestValidationException;
 import com.serinder.common.ResourceNotFoundException;
 import java.time.Instant;
-import java.util.HashSet;
 import java.util.List;
 import java.util.UUID;
-import java.util.stream.Collectors;
 import org.springframework.dao.DataIntegrityViolationException;
-import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-import org.springframework.web.server.ResponseStatusException;
 
 @Service
 class TodoColorService {
-    private static final List<BuiltInColor> BUILT_INS = List.of(
-            new BuiltInColor("#DB2777", "Pink"),
-            new BuiltInColor("#CA8A04", "Yellow"),
-            new BuiltInColor("#16A34A", "Green"),
-            new BuiltInColor("#2563EB", "Blue"));
+    private static final List<DefaultColor> DEFAULTS = List.of(
+            new DefaultColor("#7B2336", "기본 색상 1"),
+            new DefaultColor("#2563EB", "기본 색상 2"));
 
     private final TodoColorRepository colors;
     private final UserRepository users;
@@ -33,14 +27,15 @@ class TodoColorService {
     @Transactional
     public List<Response> all(UUID userId) {
         lockUser(userId);
-        ensureBuiltIns(userId);
+        ensureDefaults(userId);
         return responses(colors.findAllByUserIdOrderByDisplayOrderAscIdAsc(userId));
     }
 
     @Transactional
-    public Response create(UUID userId, String color) {
+    public Response create(UUID userId, String label, String color) {
         lockUser(userId);
-        ensureBuiltIns(userId);
+        ensureDefaults(userId);
+        String normalizedLabel = requireLabel(label);
         String normalized = TodoColorPalette.require(color);
         if (colors.existsByUserIdAndColor(userId, normalized)) {
             throw new TodoColorAlreadyExistsException();
@@ -48,7 +43,7 @@ class TodoColorService {
         List<TodoColor> existing = colors.findAllByUserIdOrderByDisplayOrderAscIdAsc(userId);
         int displayOrder = existing.stream().mapToInt(TodoColor::getDisplayOrder).max().orElse(-1) + 1;
         TodoColor created = new TodoColor(
-                UUID.randomUUID(), userId, normalized, null, false, displayOrder, Instant.now());
+                UUID.randomUUID(), userId, normalized, normalizedLabel, displayOrder, Instant.now());
         try {
             return Response.from(colors.saveAndFlush(created));
         } catch (DataIntegrityViolationException exception) {
@@ -57,46 +52,49 @@ class TodoColorService {
     }
 
     @Transactional
-    public List<Response> reorder(UUID userId, List<UUID> ids) {
+    public Response update(UUID userId, UUID colorId, String label, String color) {
         lockUser(userId);
-        ensureBuiltIns(userId);
-        List<TodoColor> owned = colors.findAllByUserIdOrderByDisplayOrderAscIdAsc(userId);
-        if (ids.size() != owned.size() || new HashSet<>(ids).size() != ids.size()
-                || !new HashSet<>(ids).equals(owned.stream().map(TodoColor::getId).collect(Collectors.toSet()))) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
-                    "Color order must contain every owned color once");
+        TodoColor owned = colors.findByIdAndUserId(colorId, userId)
+                .orElseThrow(ResourceNotFoundException::new);
+        String normalized = TodoColorPalette.require(color);
+        if (!owned.getColor().equals(normalized) && colors.existsByUserIdAndColor(userId, normalized)) {
+            throw new TodoColorAlreadyExistsException();
         }
-        var byId = owned.stream().collect(Collectors.toMap(TodoColor::getId, color -> color));
-        Instant now = Instant.now();
-        for (int index = 0; index < ids.size(); index++) {
-            byId.get(ids.get(index)).reorder(index, now);
+        owned.update(requireLabel(label), normalized, Instant.now());
+        try {
+            return Response.from(colors.saveAndFlush(owned));
+        } catch (DataIntegrityViolationException exception) {
+            throw new TodoColorAlreadyExistsException();
         }
-        return responses(colors.saveAllAndFlush(ids.stream().map(byId::get).toList()));
     }
 
     @Transactional
     public void delete(UUID userId, UUID colorId) {
         lockUser(userId);
         TodoColor color = colors.findByIdAndUserId(colorId, userId).orElseThrow(ResourceNotFoundException::new);
-        if (color.isBuiltIn()) {
-            throw new RequestValidationException("BUILT_IN_TODO_COLOR", "Built-in todo colors cannot be deleted");
+        if (colors.findAllByUserIdOrderByDisplayOrderAscIdAsc(userId).size() <= 1) {
+            throw new RequestValidationException("MINIMUM_TODO_COLOR", "At least one todo color is required");
         }
         colors.deleteByIdAndUserId(colorId, userId);
     }
 
-    private void ensureBuiltIns(UUID userId) {
+    private void ensureDefaults(UUID userId) {
         List<TodoColor> existing = colors.findAllByUserIdOrderByDisplayOrderAscIdAsc(userId);
-        var colorsByValue = existing.stream().collect(Collectors.toMap(TodoColor::getColor, color -> color));
-        if (BUILT_INS.stream().allMatch(color -> colorsByValue.containsKey(color.color()))) return;
+        if (!existing.isEmpty()) return;
 
         Instant now = Instant.now();
-        for (int index = 0; index < BUILT_INS.size(); index++) {
-            BuiltInColor builtIn = BUILT_INS.get(index);
-            if (!colorsByValue.containsKey(builtIn.color())) {
-                colors.saveAndFlush(new TodoColor(
-                        UUID.randomUUID(), userId, builtIn.color(), builtIn.label(), true, index, now));
-            }
+        for (int index = 0; index < DEFAULTS.size(); index++) {
+            DefaultColor color = DEFAULTS.get(index);
+            colors.saveAndFlush(new TodoColor(
+                    UUID.randomUUID(), userId, color.color(), color.label(), index, now));
         }
+    }
+
+    private String requireLabel(String label) {
+        if (label == null || label.isBlank() || label.trim().length() > 100) {
+            throw new RequestValidationException("VALIDATION_ERROR", "Color label is required");
+        }
+        return label.trim();
     }
 
     private void lockUser(UUID userId) {
@@ -107,13 +105,13 @@ class TodoColorService {
         return colors.stream().map(Response::from).toList();
     }
 
-    private record BuiltInColor(String color, String label) {}
+    private record DefaultColor(String color, String label) {}
 
     record Response(
-            UUID id, String color, String label, boolean builtIn, int displayOrder,
+            UUID id, String color, String label, int displayOrder,
             Instant createdAt, Instant updatedAt) {
         static Response from(TodoColor color) {
-            return new Response(color.getId(), color.getColor(), color.getLabel(), color.isBuiltIn(),
+            return new Response(color.getId(), color.getColor(), color.getLabel(),
                     color.getDisplayOrder(), color.getCreatedAt(), color.getUpdatedAt());
         }
     }

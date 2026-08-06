@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom';
 import type { RecurringSchedule, RecurringScheduleInput, TodoColor } from '../api/calendar';
 import { DEFAULT_TODO_PALETTE, TODO_COLORS } from '../todos/TodoEditor';
 import { TodoColorPalette } from '../todos/TodoColorPalette';
-import { ChevronIcon, CloseIcon, StarIcon, TrashIcon } from './Icons';
+import { ChevronIcon, CloseIcon, RepeatIcon, StarIcon, TrashIcon } from './Icons';
 
 interface RecurringSchedulesProps {
   schedules: RecurringSchedule[];
@@ -11,9 +11,9 @@ interface RecurringSchedulesProps {
   onUpdate(id: string, input: RecurringScheduleInput): Promise<void> | void;
   onDelete(id: string): Promise<void> | void;
   palette?: TodoColor[];
-  onAddColor?(color: string): Promise<void> | void;
+  onAddColor?(label: string, color: string): Promise<void> | void;
+  onUpdateColor?(id: string, label: string, color: string): Promise<void> | void;
   onDeleteColor?(id: string): Promise<void> | void;
-  onReorderColors?(ids: string[]): Promise<void> | void;
 }
 
 const EXPANDED_KEY = 'serinder.recurring-schedules-expanded';
@@ -44,7 +44,7 @@ function lastOccurrenceDate(start: string, end: string, weekday: RecurringSchedu
 
 export function RecurringSchedules({
   schedules, onCreate, onUpdate, onDelete, palette = DEFAULT_TODO_PALETTE,
-  onAddColor, onDeleteColor, onReorderColors,
+  onAddColor, onUpdateColor, onDeleteColor,
 }: RecurringSchedulesProps) {
   const [expanded, setExpanded] = useState(() => localStorage.getItem(EXPANDED_KEY) === 'true');
   const [editing, setEditing] = useState<RecurringSchedule | 'new' | null>(null);
@@ -60,14 +60,15 @@ export function RecurringSchedules({
     <div className="sidebar-section-title">
       <button className="recurring-section-toggle" type="button" onClick={toggle}
         aria-expanded={expanded} aria-label={`반복 일정 ${expanded ? '접기' : '펼치기'}`}>
-        <ChevronIcon direction={expanded ? 'down' : 'right'} />
+        <RepeatIcon />
         <h2 id="recurring-schedules-title">반복 일정</h2>
         {schedules.length > 0 && <span className="recurring-count">{schedules.length}</span>}
+        <ChevronIcon direction={expanded ? 'down' : 'right'} />
       </button>
       {expanded && <button type="button" aria-label="새 반복 일정" onClick={() => setEditing('new')}>＋</button>}
     </div>
     {expanded && <>
-      {schedules.length === 0 && <p className="empty-folder">매주 올라오는 강의를 미리 등록해 보세요.</p>}
+      <p className="recurring-helper">매주 올라오는 강의를 미리 등록해 보세요.</p>
       <ul className="recurring-list">
         {schedules.map((schedule) => <li key={schedule.id}>
           <span className="recurring-color" style={{ '--item-color': schedule.color } as React.CSSProperties} />
@@ -88,8 +89,7 @@ export function RecurringSchedules({
       </ul>
     </>}
     {editing && createPortal(<RecurringScheduleForm schedule={editing === 'new' ? undefined : editing}
-      palette={palette} onAddColor={onAddColor} onDeleteColor={onDeleteColor}
-      onReorderColors={onReorderColors}
+      palette={palette} onAddColor={onAddColor} onUpdateColor={onUpdateColor} onDeleteColor={onDeleteColor}
       onCancel={() => setEditing(null)}
       onSubmit={async (input) => {
         if (editing === 'new') await onCreate(input);
@@ -100,13 +100,13 @@ export function RecurringSchedules({
 }
 
 function RecurringScheduleForm({
-  schedule, palette, onAddColor, onDeleteColor, onReorderColors, onSubmit, onCancel,
+  schedule, palette, onAddColor, onUpdateColor, onDeleteColor, onSubmit, onCancel,
 }: {
   schedule?: RecurringSchedule;
   palette: TodoColor[];
-  onAddColor?(color: string): Promise<void> | void;
+  onAddColor?(label: string, color: string): Promise<void> | void;
+  onUpdateColor?(id: string, label: string, color: string): Promise<void> | void;
   onDeleteColor?(id: string): Promise<void> | void;
-  onReorderColors?(ids: string[]): Promise<void> | void;
   onSubmit(input: RecurringScheduleInput): Promise<void> | void;
   onCancel(): void;
 }) {
@@ -124,7 +124,6 @@ function RecurringScheduleForm({
   const [relativeAmount, setRelativeAmount] = useState(schedule?.relativeAmount ?? 1);
   const [color, setColor] = useState(schedule?.color ?? TODO_COLORS[0].value);
   const [important, setImportant] = useState(schedule?.important ?? false);
-  const [note, setNote] = useState(schedule?.note ?? '');
   const [pending, setPending] = useState(false);
   const [error, setError] = useState('');
   const lastOccurrence = lastOccurrenceDate(registrationStartDate, registrationEndDate, weekday);
@@ -150,7 +149,7 @@ function RecurringScheduleForm({
         baseTitle, registrationStartDate, registrationEndDate, weekday, deadlineMode,
         fixedDeadline: deadlineMode === 'FIXED_DATE' ? fixedDeadline : null,
         relativeAmount: deadlineMode === 'RELATIVE' ? relativeAmount : null,
-        color, important, note: note || null,
+        color, important,
       });
     } catch {
       setError('반복 일정을 저장하지 못했습니다.');
@@ -200,15 +199,13 @@ function RecurringScheduleForm({
         onChange={(event) => setFixedDeadline(event.target.value)} /></label> : null}
       <fieldset className="todo-palette recurring-palette"><legend>색상</legend>
         <TodoColorPalette palette={palette} value={color} name="recurring-color" onChange={setColor}
-          onAddColor={onAddColor} onDeleteColor={onDeleteColor} onReorderColors={onReorderColors} />
+          onAddColor={onAddColor} onUpdateColor={onUpdateColor} onDeleteColor={onDeleteColor} />
       </fieldset>
       <label className="important-toggle"><input type="checkbox" checked={important}
         onChange={(event) => setImportant(event.target.checked)} />
         <span className="important-toggle-icon" aria-hidden="true"><StarIcon filled={important} /></span>
         <span><strong>중요 일정</strong><small>카드 모서리에 별로 표시해요.</small></span>
       </label>
-      <label>메모<textarea aria-label="반복 일정 메모" maxLength={2000} value={note}
-        onChange={(event) => setNote(event.target.value)} /></label>
       {error && <p className="form-error" role="alert">{error}</p>}
       <div className="recurring-form-actions">
         <button className="quiet-button" type="button" onClick={onCancel}>취소</button>

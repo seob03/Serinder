@@ -101,12 +101,12 @@ class UserIsolationRepositoryTest {
     void eventStateIsUniquePerUserAndEvent() {
         ImportedEvent event = events.saveAndFlush(event(userA, courseA, importA, "state-uid"));
         EventState first = eventStates.saveAndFlush(new EventState(
-                UUID.randomUUID(), userA, event.getId(), false, null, null, Instant.now()));
+                UUID.randomUUID(), userA, event.getId(), false, null, Instant.now()));
 
         assertThat(eventStates.findByIdAndUserId(first.getId(), userB)).isEmpty();
         assertThat(eventStates.findByUserIdAndEventId(userA, event.getId())).contains(first);
         assertThatThrownBy(() -> eventStates.saveAndFlush(new EventState(
-                UUID.randomUUID(), userA, event.getId(), true, Instant.now(), "done", Instant.now())))
+                UUID.randomUUID(), userA, event.getId(), true, Instant.now(), Instant.now())))
                 .isInstanceOf(DataIntegrityViolationException.class);
     }
 
@@ -116,9 +116,9 @@ class UserIsolationRepositoryTest {
         ImportedEvent eventA = events.save(event(userA, courseA, importA, "range-a", startsAt));
         events.save(event(userB, courseB, importB, "range-b", startsAt));
         PersonalTodo todoA = todos.save(new PersonalTodo(
-                UUID.randomUUID(), userA, "Read chapter", null, startsAt, false, false, null, Instant.now()));
+                UUID.randomUUID(), userA, "Read chapter", startsAt, false, false, null, Instant.now()));
         todos.save(new PersonalTodo(
-                UUID.randomUUID(), userB, "Private task", null, startsAt, false, false, null, Instant.now()));
+                UUID.randomUUID(), userB, "Private task", startsAt, false, false, null, Instant.now()));
 
         Instant from = Instant.parse("2026-07-01T00:00:00Z");
         Instant to = Instant.parse("2026-08-01T00:00:00Z");
@@ -154,7 +154,7 @@ class UserIsolationRepositoryTest {
         ImportedEvent event = events.saveAndFlush(event(userA, courseA, importA, "cross-owner-state"));
 
         assertThatThrownBy(() -> eventStates.saveAndFlush(new EventState(
-                UUID.randomUUID(), userB, event.getId(), false, null, null, Instant.now())))
+                UUID.randomUUID(), userB, event.getId(), false, null, Instant.now())))
                 .isInstanceOf(DataIntegrityViolationException.class);
     }
 

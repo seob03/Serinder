@@ -1,227 +1,175 @@
-import { Fragment, useMemo, useRef, useState, type DragEvent } from 'react';
-import { createPortal } from 'react-dom';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type { TodoColor } from '../api/calendar';
-import { reorderAtInsertionIndex } from '../dashboard/reorderPreview';
 
 interface TodoColorPaletteProps {
   palette: TodoColor[];
   value: string;
   name: string;
   onChange(color: string): void;
-  onAddColor?(color: string): Promise<void> | void;
+  onAddColor?(label: string, color: string): Promise<void> | void;
+  onUpdateColor?(id: string, label: string, color: string): Promise<void> | void;
   onDeleteColor?(id: string): Promise<void> | void;
-  onReorderColors?(ids: string[]): Promise<void> | void;
 }
 
 const HEX_PATTERN = /^#[0-9A-F]{6}$/;
 
 export function TodoColorPalette({
-  palette, value, name, onChange, onAddColor, onDeleteColor, onReorderColors,
+  palette, value, name, onChange, onAddColor, onUpdateColor, onDeleteColor,
 }: TodoColorPaletteProps) {
-  const [draggedId, setDraggedId] = useState<string | null>(null);
-  const [activeInsertion, setActiveInsertion] = useState<number | null>(null);
   const colors = useMemo(() => {
     if (!value || palette.some((entry) => entry.color.toUpperCase() === value.toUpperCase())) return palette;
     return [...palette, {
-      id: `current-${value}`, color: value.toUpperCase(), builtIn: true, displayOrder: palette.length,
+      id: `current-${value}`, label: '현재 색상', color: value.toUpperCase(), displayOrder: palette.length,
     }];
   }, [palette, value]);
-  const [adding, setAdding] = useState(false);
-  const [editing, setEditing] = useState(false);
+  const [editingId, setEditingId] = useState<string | 'new' | null>(null);
+  const [openMenuId, setOpenMenuId] = useState<string | null>(null);
+  const [label, setLabel] = useState('');
   const [hex, setHex] = useState('#7B2336');
   const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
   const [pending, setPending] = useState(false);
-  const swatchesRef = useRef<HTMLDivElement>(null);
-  const dragCenters = useRef<Array<{ id: string; centerX: number; centerY: number }>>([]);
+  const noticeTimer = useRef<number | null>(null);
 
-  async function submitColor() {
-    const normalized = hex.trim().toUpperCase();
-    if (!HEX_PATTERN.test(normalized)) {
+  useEffect(() => () => {
+    if (noticeTimer.current !== null) window.clearTimeout(noticeTimer.current);
+  }, []);
+
+  function beginAdd() {
+    setEditingId('new');
+    setOpenMenuId(null);
+    setLabel('');
+    setHex('#7B2336');
+    setError('');
+  }
+
+  function beginEdit(color: TodoColor) {
+    setEditingId(color.id);
+    setOpenMenuId(null);
+    setLabel(color.label);
+    setHex(color.color);
+    setError('');
+  }
+
+  function showMinimumNotice() {
+    setNotice('색상은 최소 1개가 있어야 해요.');
+    if (noticeTimer.current !== null) window.clearTimeout(noticeTimer.current);
+    noticeTimer.current = window.setTimeout(() => setNotice(''), 2200);
+  }
+
+  async function remove(color: TodoColor) {
+    setOpenMenuId(null);
+    if (palette.length <= 1) {
+      showMinimumNotice();
+      return;
+    }
+    try {
+      await onDeleteColor?.(color.id);
+    } catch {
+      setError('색상을 삭제하지 못했습니다. 다시 시도해 주세요.');
+    }
+  }
+
+  async function submit() {
+    const normalizedLabel = label.trim();
+    const normalizedHex = hex.trim().toUpperCase();
+    if (!normalizedLabel) {
+      setError('색상 이름을 입력해 주세요.');
+      return;
+    }
+    if (!HEX_PATTERN.test(normalizedHex)) {
       setError('#RRGGBB 형식으로 입력해 주세요.');
       return;
     }
-    if (palette.some((entry) => entry.color.toUpperCase() === normalized)) {
+    if (palette.some((entry) => entry.id !== editingId
+      && entry.color.toUpperCase() === normalizedHex)) {
       setError('이미 추가한 색상입니다.');
       return;
     }
     setPending(true);
+    setError('');
     try {
-      await onAddColor?.(normalized);
-      setAdding(false);
-      setError('');
+      if (editingId === 'new') {
+        await onAddColor?.(normalizedLabel, normalizedHex);
+      } else if (editingId) {
+        const previous = palette.find((entry) => entry.id === editingId);
+        await onUpdateColor?.(editingId, normalizedLabel, normalizedHex);
+        if (previous?.color.toUpperCase() === value.toUpperCase()) onChange(normalizedHex);
+      }
+      setEditingId(null);
     } catch {
-      setError('색상을 추가하지 못했습니다. 다시 시도해 주세요.');
+      setError('색상을 저장하지 못했습니다. 다시 시도해 주세요.');
     } finally {
       setPending(false);
     }
   }
 
-  function captureCenters(sourceId: string) {
-    dragCenters.current = Array.from(
-      swatchesRef.current?.querySelectorAll<HTMLElement>('[data-color-id]') ?? [],
-    ).filter((entry) => entry.dataset.colorId !== sourceId)
-      .map((entry) => {
-        const bounds = entry.getBoundingClientRect();
-        return {
-          id: entry.dataset.colorId!,
-          centerX: bounds.left + bounds.width / 2,
-          centerY: bounds.top + bounds.height / 2,
-        };
-      });
-  }
-
-  function insertionFromPointer(clientX: number, clientY: number) {
-    if (!draggedId) return null;
-    const rows = dragCenters.current.reduce<Array<{
-      centerY: number;
-      startIndex: number;
-      entries: typeof dragCenters.current;
-    }>>((result, entry, index) => {
-      const row = result.at(-1);
-      if (!row || Math.abs(row.centerY - entry.centerY) > 4) {
-        result.push({ centerY: entry.centerY, startIndex: index, entries: [entry] });
-      } else {
-        row.entries.push(entry);
-      }
-      return result;
-    }, []);
-    const row = rows.reduce((nearest, candidate) =>
-      !nearest || Math.abs(candidate.centerY - clientY) < Math.abs(nearest.centerY - clientY)
-        ? candidate : nearest, rows[0]);
-    if (!row) return null;
-    const withinRow = row.entries.findIndex((entry) => clientX < entry.centerX);
-    const finalIndex = row.startIndex + (withinRow < 0 ? row.entries.length : withinRow);
-    const sourceIndex = colors.findIndex((entry) => entry.id === draggedId);
-    return finalIndex + (sourceIndex < finalIndex ? 1 : 0);
-  }
-
-  function finishReorder(renderedInsertionIndex = activeInsertion) {
-    if (!draggedId || !onReorderColors) return;
-    const sourceIndex = palette.findIndex((entry) => entry.id === draggedId);
-    if (sourceIndex < 0) return;
-    const ids = reorderAtInsertionIndex(
-      palette, draggedId, renderedInsertionIndex ?? sourceIndex,
-    ).map((entry) => entry.id);
-    void onReorderColors(ids);
-    setActiveInsertion(null);
-    setDraggedId(null);
-  }
-
-  function useColorDragPreview(event: DragEvent, color: string) {
-    const preview = document.createElement('span');
-    preview.className = 'palette-drag-preview';
-    preview.style.background = color;
-    document.body.appendChild(preview);
-    event.dataTransfer.setDragImage?.(preview, 14, 14);
-    requestAnimationFrame(() => preview.remove());
-  }
-
-  return <>
-    <div className="todo-palette-toolbar">
-      <div ref={swatchesRef} className="todo-palette-swatches"
-        onDragOver={(event) => {
-          if (!draggedId) return;
-          event.preventDefault();
-          const insertionIndex = insertionFromPointer(event.clientX, event.clientY);
-          if (insertionIndex !== null) setActiveInsertion(insertionIndex);
-        }}
-        onDrop={(event) => {
-          if (!draggedId) return;
-          event.preventDefault();
-          finishReorder();
-        }}>
-        {colors.map((option, index) => <Fragment key={option.id}>
-          {editing && <ColorDropSlot insertionIndex={index} activeInsertion={activeInsertion}
-            draggedId={draggedId} onActivate={setActiveInsertion} onDrop={finishReorder} />}
-          <span className={`todo-palette-entry${draggedId === option.id ? ' is-drag-source' : ''}`}
-            data-color-id={option.id}>
-          <label title={option.color}>
-            <input type="radio" name={name} aria-label={`${option.color} 색상`} value={option.color}
+  return <div className="named-color-palette">
+    <div className="named-color-list">
+      {colors.map((option) => <div className="named-color-item" key={option.id}>
+        {editingId === option.id ? <ColorEditor label={label} hex={hex} pending={pending}
+          submitLabel="수정 완료" error={error}
+          onLabel={setLabel} onHex={setHex} onCancel={() => setEditingId(null)} onSubmit={submit} /> : <>
+          <label className="named-color-choice">
+            <input type="radio" name={name} aria-label={`${option.label} 색상`} value={option.color}
               checked={value.toUpperCase() === option.color.toUpperCase()}
               onChange={() => onChange(option.color)} />
-            <span style={{ '--todo-color': option.color } as React.CSSProperties} />
+            <span className="named-color-swatch" style={{ background: option.color }} aria-hidden="true" />
+            <span className="named-color-label">{option.label}</span>
+            <span className="named-color-hex">{option.color}</span>
           </label>
-          {editing && !option.id.startsWith('current-') && <span
-            className="palette-edit-swatch" draggable
-            aria-label={`${option.color} 색상 이동`}
-            onDragStart={(event: DragEvent) => {
-              setDraggedId(option.id);
-              setActiveInsertion(index);
-              captureCenters(option.id);
-              useColorDragPreview(event, option.color);
-              event.dataTransfer.setData('text/plain', option.id);
-              event.dataTransfer.effectAllowed = 'move';
-            }}
-            onDragEnd={() => {
-              setDraggedId(null);
-              setActiveInsertion(null);
-            }}>
-            {!option.builtIn && <button type="button" aria-label={`${option.color} 색상 삭제`}
-              onClick={() => void onDeleteColor?.(option.id)}>×</button>}
-          </span>}
-          </span>
-          {editing && index === colors.length - 1 && <ColorDropSlot insertionIndex={colors.length}
-            activeInsertion={activeInsertion} draggedId={draggedId}
-            onActivate={setActiveInsertion} onDrop={finishReorder} />}
-        </Fragment>)}
-        <button className="palette-add-button" type="button" aria-label="커스텀 색상 추가"
-          onClick={() => { setHex('#7B2336'); setError(''); setAdding(true); }}>+</button>
-      </div>
-      <button className={`quiet-button palette-edit-button${editing ? ' active' : ''}`} type="button"
-        onClick={() => setEditing((current) => !current)}>색상 편집</button>
+          {!option.id.startsWith('current-') && <div className="named-color-actions">
+            <button className="icon-button named-color-menu-button" type="button"
+              aria-label={`${option.label} 옵션`} aria-expanded={openMenuId === option.id}
+              onClick={() => setOpenMenuId((current) => current === option.id ? null : option.id)}>•••</button>
+            {openMenuId === option.id && <div className="named-color-menu" role="menu">
+              <button type="button" onClick={() => beginEdit(option)}>수정</button>
+              <button type="button" onClick={() => void remove(option)}>삭제</button>
+            </div>}
+          </div>}
+        </>}
+      </div>)}
     </div>
-    {adding && createPortal(
-      <div className="confirm-backdrop">
-        <section className="confirm-dialog color-dialog" role="dialog" aria-modal="true"
-          aria-label="커스텀 색상 추가">
-          <h2>커스텀 색상 추가</h2>
-          <div className="custom-color-inputs">
-            <input aria-label="색상 선택" type="color" value={HEX_PATTERN.test(hex.toUpperCase()) ? hex : '#7B2336'}
-              onChange={(event) => { setHex(event.target.value.toUpperCase()); setError(''); }} />
-            <label>HEX 색상<input aria-label="HEX 색상" value={hex}
-              onChange={(event) => { setHex(event.target.value.toUpperCase()); setError(''); }} /></label>
-          </div>
-          {error && <p className="form-error" role="alert">{error}</p>}
-          <div className="confirm-dialog-actions">
-            <button className="quiet-button" type="button" disabled={pending}
-              onClick={() => setAdding(false)}>취소</button>
-            <button className="primary-button" type="button" disabled={pending}
-              onClick={() => void submitColor()}>{pending ? '추가 중…' : '색상 추가'}</button>
-          </div>
-        </section>
-      </div>,
-      document.body,
-    )}
-  </>;
+    {editingId === 'new' ? <ColorEditor label={label} hex={hex} pending={pending}
+      submitLabel="추가 완료" error={error}
+      onLabel={setLabel} onHex={setHex} onCancel={() => setEditingId(null)} onSubmit={submit} />
+      : <button className="named-color-add" type="button" aria-label="색상 추가" onClick={beginAdd}>＋</button>}
+    {notice && <div className="palette-toast" role="status">{notice}</div>}
+    {editingId === null && error && <p className="form-error" role="alert">{error}</p>}
+  </div>;
 }
 
-function ColorDropSlot({
-  insertionIndex, activeInsertion, draggedId, onActivate, onDrop,
+function ColorEditor({
+  label, hex, pending, submitLabel, error, onLabel, onHex, onCancel, onSubmit,
 }: {
-  insertionIndex: number;
-  activeInsertion: number | null;
-  draggedId: string | null;
-  onActivate(insertionIndex: number): void;
-  onDrop(insertionIndex: number): void;
+  label: string;
+  hex: string;
+  pending: boolean;
+  submitLabel: string;
+  error: string;
+  onLabel(value: string): void;
+  onHex(value: string): void;
+  onCancel(): void;
+  onSubmit(): void;
 }) {
-  const active = activeInsertion === insertionIndex;
-  return <span className={`palette-drop-slot${active ? ' is-drop-gap' : ''}`}
-    aria-label={`${insertionIndex + 1}번째 색상 위치`}
-    data-visible={Boolean(draggedId)} data-gap-open={active}
-    onDragEnter={(event) => {
-      if (!draggedId) return;
-      event.preventDefault();
-      event.stopPropagation();
-      onActivate(insertionIndex);
-    }}
-    onDragOver={(event) => {
-      event.preventDefault();
-      event.stopPropagation();
-      event.dataTransfer.dropEffect = 'move';
-    }}
-    onDrop={(event) => {
-      event.preventDefault();
-      event.stopPropagation();
-      onDrop(activeInsertion ?? insertionIndex);
-    }} />;
+  return <div className="named-color-editor">
+    <label className="named-color-name">색상 이름
+      <input aria-label="색상 이름" maxLength={100} placeholder="예: 운영체제, 시험 준비"
+        value={label} onChange={(event) => onLabel(event.target.value)} autoFocus />
+    </label>
+    <label className="named-color-picker">색상 선택
+      <input aria-label="색상 선택" type="color"
+        value={HEX_PATTERN.test(hex.toUpperCase()) ? hex : '#7B2336'}
+        onChange={(event) => onHex(event.target.value.toUpperCase())} />
+    </label>
+    <label className="named-color-hex-input">HEX 색상
+      <input aria-label="HEX 색상" value={hex}
+        onChange={(event) => onHex(event.target.value.toUpperCase())} />
+    </label>
+    <div className="named-color-editor-actions">
+      <button className="quiet-button" type="button" disabled={pending} onClick={onCancel}>취소</button>
+      <button className="primary-button" type="button" disabled={pending} onClick={onSubmit}>{submitLabel}</button>
+    </div>
+    {error && <p className="form-error" role="alert">{error}</p>}
+  </div>;
 }

@@ -118,7 +118,7 @@ class CalendarSubscriptionControllerTest {
 
         ImportedEvent original = events.findByUserIdAndSourceUid(userId, "event-1").orElseThrow();
         states.saveAndFlush(new EventState(
-                UUID.randomUUID(), userId, original.getId(), true, Instant.now(), "keep this note", Instant.now()));
+                UUID.randomUUID(), userId, original.getId(), true, Instant.now(), Instant.now()));
         jdbc.update("update event_states set important = true, display_order = 7 where user_id = ? and event_id = ?",
                 userId, original.getId());
 
@@ -135,7 +135,6 @@ class CalendarSubscriptionControllerTest {
         assertThat(changed.getId()).isEqualTo(original.getId());
         assertThat(changed.getSummary()).isEqualTo("Changed title");
         assertThat(state.isCompleted()).isTrue();
-        assertThat(state.getNote()).isEqualTo("keep this note");
         assertThat(jdbc.queryForObject(
                 "select important from event_states where user_id = ? and event_id = ?",
                 Boolean.class, userId, changed.getId())).isTrue();

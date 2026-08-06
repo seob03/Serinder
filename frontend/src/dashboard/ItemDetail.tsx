@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import type { CalendarItem, TodoColor } from '../api/calendar';
 import { DEFAULT_TODO_PALETTE } from '../todos/TodoEditor';
 import { TodoColorPalette } from '../todos/TodoColorPalette';
@@ -8,31 +8,20 @@ import { StarIcon } from './Icons';
 
 interface ItemDetailProps {
   item: CalendarItem;
-  onSaveNote(item: CalendarItem, note: string): Promise<void>;
   onToggleImportant(item: CalendarItem, important: boolean): Promise<void>;
   onChangeCourseColor?(courseId: string, color: string): Promise<void> | void;
   palette?: TodoColor[];
-  onAddColor?(color: string): Promise<void> | void;
+  onAddColor?(label: string, color: string): Promise<void> | void;
+  onUpdateColor?(id: string, label: string, color: string): Promise<void> | void;
   onDeleteColor?(id: string): Promise<void> | void;
-  onReorderColors?(ids: string[]): Promise<void> | void;
   onClose(): void;
 }
 
 export function ItemDetail({
-  item, onSaveNote, onToggleImportant, onChangeCourseColor,
-  palette = DEFAULT_TODO_PALETTE, onAddColor, onDeleteColor, onReorderColors, onClose,
+  item, onToggleImportant, onChangeCourseColor,
+  palette = DEFAULT_TODO_PALETTE, onAddColor, onUpdateColor, onDeleteColor, onClose,
 }: ItemDetailProps) {
-  const [note, setNote] = useState(item.note ?? '');
-  const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
-  useEffect(() => setNote(item.note ?? ''), [item.id]);
-  async function save() {
-    setSaving(true);
-    setError('');
-    try { await onSaveNote(item, note); }
-    catch { setError('메모를 저장하지 못했습니다. 다시 시도해 주세요.'); }
-    finally { setSaving(false); }
-  }
   async function toggleImportant(important: boolean) {
     setError('');
     try { await onToggleImportant(item, important); }
@@ -41,8 +30,7 @@ export function ItemDetail({
   const originalStart = item.originalStartsAt ?? item.startsAt;
   const deadline = deadlineLabel(item.endsAt, seoulDateKey(new Date().toISOString()), item.allDay);
   return <section className="item-detail" aria-labelledby="item-detail-title">
-    <header><h2 id="item-detail-title">가져온 일정 상세</h2>
-      <button className="quiet-button todo-editor-close" type="button" onClick={onClose}>닫기</button></header>
+    <header><h2 id="item-detail-title">가져온 일정 상세</h2></header>
     <label className="readonly-field">일정 제목
       <input aria-label="일정 제목" value={item.title} disabled /></label>
     <dl className="item-date-summary">
@@ -57,16 +45,15 @@ export function ItemDetail({
       <legend>강좌 색상</legend>
       <TodoColorPalette palette={palette} value={item.color} name={`detail-course-color-${item.courseId}`}
         onChange={(color) => void onChangeCourseColor?.(item.courseId!, color)}
-        onAddColor={onAddColor} onDeleteColor={onDeleteColor} onReorderColors={onReorderColors} />
+        onAddColor={onAddColor} onUpdateColor={onUpdateColor} onDeleteColor={onDeleteColor} />
     </fieldset>}
     <label className="important-toggle"><input aria-label="중요 일정" type="checkbox" checked={item.important}
       onChange={(event) => void toggleImportant(event.target.checked)} />
       <span className="important-toggle-icon" aria-hidden="true"><StarIcon filled={item.important} /></span>
       <span><strong>중요 일정</strong><small>카드 모서리에 별로 표시해요.</small></span>
     </label>
-    <label>메모<textarea aria-label="메모" value={note} onChange={(event) => setNote(event.target.value)} maxLength={2000} /></label>
     {error && <p className="form-error" role="alert">{error}</p>}
-    <button className="primary-button" type="button" disabled={saving} onClick={() => void save()}>메모 저장</button>
+    <button className="primary-button" type="button" onClick={onClose}>확인</button>
   </section>;
 }
 

@@ -174,28 +174,19 @@ class CalendarApiIntegrationTest {
         mvc.perform(patch("/api/events/" + eventA.getId() + "/state")
                         .with(user("a@example.com")).with(csrf())
                         .contentType(APPLICATION_JSON)
-                        .content("{\"completed\":true,\"note\":\"Review\"}"))
+                        .content("{\"completed\":true}"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.title").value("Lecture"))
                 .andExpect(jsonPath("$.completed").value(true))
                 .andExpect(jsonPath("$.completedAt").isNotEmpty())
-                .andExpect(jsonPath("$.note").value("Review"));
-
-        mvc.perform(patch("/api/events/" + eventA.getId() + "/state")
-                        .with(user("a@example.com")).with(csrf())
-                        .contentType(APPLICATION_JSON)
-                        .content("{\"note\":\"Revised\"}"))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.completed").value(true))
-                .andExpect(jsonPath("$.note").value("Revised"));
+                .andExpect(jsonPath("$.note").doesNotExist());
 
         mvc.perform(patch("/api/events/" + eventA.getId() + "/state")
                         .with(user("a@example.com")).with(csrf())
                         .contentType(APPLICATION_JSON)
                         .content("{\"completed\":false}"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.completed").value(false))
-                .andExpect(jsonPath("$.note").value("Revised"));
+                .andExpect(jsonPath("$.completed").value(false));
 
         mvc.perform(patch("/api/events/" + eventA.getId() + "/state")
                         .with(user("a@example.com")).with(csrf())
@@ -252,19 +243,12 @@ class CalendarApiIntegrationTest {
     }
 
     @Test
-    void otherUsersEventLooksMissingAndLongNoteIsRejected() throws Exception {
+    void otherUsersEventLooksMissing() throws Exception {
         mvc.perform(patch("/api/events/" + eventB.getId() + "/state")
                         .with(user("a@example.com")).with(csrf())
                         .contentType(APPLICATION_JSON)
                         .content("{\"completed\":true,\"note\":\"x\"}"))
                 .andExpect(status().isNotFound());
-
-        mvc.perform(patch("/api/events/" + eventA.getId() + "/state")
-                        .with(user("a@example.com")).with(csrf())
-                        .contentType(APPLICATION_JSON)
-                        .content("{\"completed\":true,\"note\":\"" + "x".repeat(2001) + "\"}"))
-                .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.code").value("VALIDATION_ERROR"));
     }
 
     @Test
@@ -329,7 +313,7 @@ class CalendarApiIntegrationTest {
     }
 
     @Test
-    void todoPatchOmittedNotePreservesItAndExplicitNullClearsIt() throws Exception {
+    void todoResponsesDoNotExposeRemovedNotes() throws Exception {
         String response = mvc.perform(post("/api/todos").with(user("a@example.com")).with(csrf())
                         .contentType(APPLICATION_JSON)
                         .content("{\"title\":\"With note\",\"note\":\"keep me\",\"dueAt\":\"2026-07-20T03:00:00Z\",\"allDay\":false}"))
@@ -339,7 +323,7 @@ class CalendarApiIntegrationTest {
         mvc.perform(patch("/api/todos/" + todoId).with(user("a@example.com")).with(csrf())
                         .contentType(APPLICATION_JSON).content("{\"completed\":true}"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.note").value("keep me"));
+                .andExpect(jsonPath("$.note").doesNotExist());
         mvc.perform(patch("/api/todos/" + todoId).with(user("a@example.com")).with(csrf())
                         .contentType(APPLICATION_JSON).content("{\"note\":null}"))
                 .andExpect(status().isOk())
@@ -502,10 +486,10 @@ class CalendarApiIntegrationTest {
     @Test
     void todoLibraryReturnsAllOwnedTodosWithoutCalendarRangeLimits() throws Exception {
         PersonalTodo outsideCalendarRange = todos.saveAndFlush(new PersonalTodo(
-                UUID.randomUUID(), userA, "Someday", null, Instant.parse("2035-01-01T00:00:00Z"),
+                UUID.randomUUID(), userA, "Someday", Instant.parse("2035-01-01T00:00:00Z"),
                 false, false, null, Instant.now()));
         todos.saveAndFlush(new PersonalTodo(
-                UUID.randomUUID(), userB, "Private someday", null, Instant.parse("2035-01-01T00:00:00Z"),
+                UUID.randomUUID(), userB, "Private someday", Instant.parse("2035-01-01T00:00:00Z"),
                 false, false, null, Instant.now()));
 
         mvc.perform(get("/api/todos/library").with(user("a@example.com")))

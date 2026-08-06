@@ -8,7 +8,6 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -61,74 +60,73 @@ class TodoColorPaletteIntegrationTest {
     }
 
     @Test
-    void initializesBuiltInsCreatesCustomColorsAndKeepsPaletteUserScoped() throws Exception {
+    void initializesNamedDefaultsCreatesCustomColorsAndKeepsPaletteUserScoped() throws Exception {
         mvc.perform(get("/api/todo-colors").with(user("palette-a@example.com")))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$[*].color").value(contains("#DB2777", "#CA8A04", "#16A34A", "#2563EB")))
-                .andExpect(jsonPath("$[*].builtIn").value(contains(true, true, true, true)))
-                .andExpect(jsonPath("$[*].displayOrder").value(contains(0, 1, 2, 3)));
+                .andExpect(jsonPath("$[*].label").value(contains("기본 색상 1", "기본 색상 2")))
+                .andExpect(jsonPath("$[*].color").value(contains("#7B2336", "#2563EB")))
+                .andExpect(jsonPath("$[*].displayOrder").value(contains(0, 1)))
+                .andExpect(jsonPath("$[0].builtIn").doesNotExist());
 
         String created = mvc.perform(post("/api/todo-colors")
                         .with(user("palette-a@example.com")).with(csrf())
-                        .contentType(APPLICATION_JSON).content("{\"color\":\"#a1b2c3\"}"))
+                        .contentType(APPLICATION_JSON)
+                        .content("{\"label\":\"운영체제\",\"color\":\"#a1b2c3\"}"))
                 .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.label").value("운영체제"))
                 .andExpect(jsonPath("$.color").value("#A1B2C3"))
-                .andExpect(jsonPath("$.builtIn").value(false))
-                .andExpect(jsonPath("$.displayOrder").value(4))
+                .andExpect(jsonPath("$.displayOrder").value(2))
                 .andReturn().getResponse().getContentAsString();
         String customId = json.readTree(created).get("id").asText();
 
         mvc.perform(post("/api/todo-colors").with(user("palette-a@example.com")).with(csrf())
-                        .contentType(APPLICATION_JSON).content("{\"color\":\"#A1B2C3\"}"))
+                        .contentType(APPLICATION_JSON)
+                        .content("{\"label\":\"중복\",\"color\":\"#A1B2C3\"}"))
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.code").value("TODO_COLOR_ALREADY_EXISTS"));
         mvc.perform(post("/api/todo-colors").with(user("palette-a@example.com")).with(csrf())
-                        .contentType(APPLICATION_JSON).content("{\"color\":\"#fff\"}"))
+                        .contentType(APPLICATION_JSON)
+                        .content("{\"label\":\"잘못된 색\",\"color\":\"#fff\"}"))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value("VALIDATION_ERROR"));
 
         mvc.perform(get("/api/todo-colors").with(user("palette-b@example.com")))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$[4]").doesNotExist());
+                .andExpect(jsonPath("$[2]").doesNotExist());
         mvc.perform(delete("/api/todo-colors/" + customId)
                         .with(user("palette-b@example.com")).with(csrf()))
                 .andExpect(status().isNotFound());
     }
 
     @Test
-    void reordersAllEntriesAndOnlyAllowsCustomColorsToBeDeleted() throws Exception {
+    void updatesNamedColorsAndPreventsDeletingTheLastOne() throws Exception {
         String initial = mvc.perform(get("/api/todo-colors").with(user("palette-a@example.com")))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
         JsonNode colors = json.readTree(initial);
-        String pinkId = colors.get(0).get("id").asText();
-        String blueId = colors.get(3).get("id").asText();
-        String created = mvc.perform(post("/api/todo-colors")
+        String firstId = colors.get(0).get("id").asText();
+        String secondId = colors.get(1).get("id").asText();
+
+        mvc.perform(patch("/api/todo-colors/" + firstId)
                         .with(user("palette-a@example.com")).with(csrf())
-                        .contentType(APPLICATION_JSON).content("{\"color\":\"#123456\"}"))
-                .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString();
-        String customId = json.readTree(created).get("id").asText();
-
-        mvc.perform(put("/api/todo-colors/reorder").with(user("palette-a@example.com")).with(csrf())
                         .contentType(APPLICATION_JSON)
-                        .content("{\"ids\":[\"" + customId + "\",\"" + blueId + "\",\""
-                                + colors.get(1).get("id").asText() + "\",\""
-                                + colors.get(2).get("id").asText() + "\",\"" + pinkId + "\"]}"))
+                        .content("{\"label\":\"시험 준비\",\"color\":\"#445566\"}"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$[0].id").value(customId))
-                .andExpect(jsonPath("$[0].displayOrder").value(0));
+                .andExpect(jsonPath("$.label").value("시험 준비"))
+                .andExpect(jsonPath("$.color").value("#445566"));
 
-        mvc.perform(delete("/api/todo-colors/" + pinkId).with(user("palette-a@example.com")).with(csrf()))
-                .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.code").value("BUILT_IN_TODO_COLOR"));
-        mvc.perform(delete("/api/todo-colors/" + customId).with(user("palette-a@example.com")).with(csrf()))
+        mvc.perform(delete("/api/todo-colors/" + firstId).with(user("palette-a@example.com")).with(csrf()))
                 .andExpect(status().isNoContent());
+        mvc.perform(delete("/api/todo-colors/" + secondId).with(user("palette-a@example.com")).with(csrf()))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("MINIMUM_TODO_COLOR"));
     }
 
     @Test
     void removingAPaletteColorDoesNotInvalidateExistingTodosWithThatColor() throws Exception {
         String created = mvc.perform(post("/api/todo-colors")
                         .with(user("palette-a@example.com")).with(csrf())
-                        .contentType(APPLICATION_JSON).content("{\"color\":\"#123456\"}"))
+                        .contentType(APPLICATION_JSON)
+                        .content("{\"label\":\"기존 Todo 색\",\"color\":\"#123456\"}"))
                 .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString();
         String colorId = json.readTree(created).get("id").asText();
         String todo = mvc.perform(post("/api/todos").with(user("palette-a@example.com")).with(csrf())
@@ -162,7 +160,7 @@ class TodoColorPaletteIntegrationTest {
             List<Callable<TodoColorService.Response>> requests = customColors.stream()
                     .<Callable<TodoColorService.Response>>map(color -> () -> {
                         start.await();
-                        return service.create(userId, color);
+                        return service.create(userId, "색상 " + color, color);
                     })
                     .toList();
             var futures = requests.stream().map(executor::submit).toList();
@@ -176,7 +174,7 @@ class TodoColorPaletteIntegrationTest {
                 .map(TodoColorService.Response::displayOrder)
                 .toList();
         org.assertj.core.api.Assertions.assertThat(orders)
-                .containsExactly(0, 1, 2, 3, 4, 5, 6, 7);
+                .containsExactly(0, 1, 2, 3, 4, 5);
     }
 
     private void insertUser(String email) {

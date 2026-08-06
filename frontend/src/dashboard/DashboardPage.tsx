@@ -3,16 +3,14 @@ import {
   createLibraryTodo, createRecurringSchedule, createTodo, createTodoColor, createTodoFolder,
   deleteRecurringSchedule, deleteTodo, deleteTodoColor,
   deleteTodoFolder, getCalendarItems, getCourses, getRecurringSchedules, getTodoFolders,
-  getTodoColors, getTodoLibrary, getCalendarSubscription, reorderCalendarItems, refreshCalendarSubscription,
-  reorderTodoColors, reorderTodoFolders,
-  saveCalendarSubscription, deleteCalendarSubscription, moveCalendarItem, updateCourseColor, updateImportedEvent,
-  updateRecurringSchedule, updateTodo, updateTodoFolder,
-  type CalendarItem, type CalendarSubscription, type Course, type RecurringSchedule,
+  getTodoColors, getTodoLibrary, reorderCalendarItems,
+  reorderTodoFolders,
+  moveCalendarItem, updateCourseColor, updateImportedEvent,
+  updateRecurringSchedule, updateTodo, updateTodoColor, updateTodoFolder,
+  type CalendarItem, type Course, type RecurringSchedule,
   type RecurringScheduleInput, type TodoColor, type TodoFolder, type TodoInput,
 } from '../api/calendar';
 import { TodoEditor } from '../todos/TodoEditor';
-import { CalendarIntegrationDialog } from '../import/CalendarIntegrationDialog';
-import { EcampusSyncDialog } from '../import/EcampusSyncDialog';
 import { reorderForDateAt, sortItemsForDate } from '../todos/todoScheduling';
 import {
   addDaysToDateKey, CalendarBoard, itemsForDate, localDateKey, seoulDateKey,
@@ -26,14 +24,8 @@ import { WeeklyItemDialog } from './WeeklyItemDialog';
 import { ItemContextMenu } from './ItemContextMenu';
 import { ChevronIcon } from './Icons';
 import { ConfirmDialog } from './ConfirmDialog';
-import { SerinderAiPanel } from '../ai/SerinderAiPanel';
 
-interface DashboardPageProps {
-  userEmail?: string;
-  onLogout?(): Promise<void> | void;
-}
-
-export function DashboardPage({ userEmail, onLogout }: DashboardPageProps = {}) {
+export function DashboardPage() {
   const today = useMemo(() => new Date(), []);
   const todayKey = useMemo(() => seoulDateKey(today.toISOString()), [today]);
   const [month, setMonth] = useState(() => dateFromKey(`${todayKey.slice(0, 7)}-01`));
@@ -46,14 +38,9 @@ export function DashboardPage({ userEmail, onLogout }: DashboardPageProps = {}) 
   const [items, setItems] = useState<CalendarItem[]>([]);
   const [todoLibrary, setTodoLibrary] = useState<CalendarItem[]>([]);
   const [recurringSchedules, setRecurringSchedules] = useState<RecurringSchedule[]>([]);
-  const [subscription, setSubscription] = useState<CalendarSubscription>({ configured: false });
   const [dataRevision, setDataRevision] = useState(0);
-  const [integrationOpen, setIntegrationOpen] = useState(false);
-  const [ecampusSyncMode, setEcampusSyncMode] = useState<'schedules' | 'documents' | null>(null);
-  const [aiOpen, setAiOpen] = useState(false);
   const [view, setView] = useState<'all' | 'remaining'>('all');
   const [leftPanelOpen, setLeftPanelOpen] = useState(true);
-  const [weekLeftPanelOpen, setWeekLeftPanelOpen] = useState(false);
   const [selectedItem, setSelectedItem] = useState<CalendarItem | null>(null);
   const [creating, setCreating] = useState(false);
   const [libraryCreating, setLibraryCreating] = useState(false);
@@ -62,7 +49,6 @@ export function DashboardPage({ userEmail, onLogout }: DashboardPageProps = {}) 
   const [error, setError] = useState('');
   const weeklyDialogWasOpen = useRef(false);
   const placementSequence = useRef(new Map<string, number>());
-  const paletteReorderSequence = useRef(0);
   const calendarCache = useRef(new Map<string, CalendarItem[]>());
   const calendarCacheGeneration = useRef(0);
 
@@ -89,13 +75,6 @@ export function DashboardPage({ userEmail, onLogout }: DashboardPageProps = {}) 
       if (!active) return;
       setCourses(loaded);
     }).catch(() => { if (active) setError('강좌 정보를 불러오지 못했습니다.'); });
-    return () => { active = false; };
-  }, [dataRevision]);
-
-  useEffect(() => {
-    let active = true;
-    getCalendarSubscription().then((loaded) => { if (active) setSubscription(loaded); })
-      .catch(() => { if (active) setError('ICS 구독 정보를 불러오지 못했습니다.'); });
     return () => { active = false; };
   }, [dataRevision]);
 
@@ -144,7 +123,7 @@ export function DashboardPage({ userEmail, onLogout }: DashboardPageProps = {}) 
 
   const visibleItems = items.filter((item) => view === 'all' || !item.completed);
   const dayItems = itemsForDate(visibleItems, selectedDate);
-  const leftPanelVisible = calendarView === 'month' ? leftPanelOpen : weekLeftPanelOpen;
+  const leftPanelVisible = leftPanelOpen;
 
   function invalidateCalendarCache() {
     calendarCacheGeneration.current += 1;
@@ -182,11 +161,6 @@ export function DashboardPage({ userEmail, onLogout }: DashboardPageProps = {}) 
       replaceItemPreservingPosition(item);
       setError('완료 상태를 저장하지 못했습니다. 다시 시도해 주세요.');
     }
-  }
-
-  async function saveNote(item: CalendarItem, note: string) {
-    const updated = await updateImportedEvent(item.id, { note: note || null });
-    replaceItemPreservingPosition(updated);
   }
 
   async function saveTodo(input: TodoInput) {
@@ -444,14 +418,25 @@ export function DashboardPage({ userEmail, onLogout }: DashboardPageProps = {}) 
     }
   }
 
-  async function addPaletteColor(color: string) {
-    paletteReorderSequence.current += 1;
-    const created = await createTodoColor(color);
+  async function addPaletteColor(label: string, color: string) {
+    const created = await createTodoColor(label, color);
     setPalette((current) => [...current, created].sort((a, b) => a.displayOrder - b.displayOrder));
   }
 
+  async function changePaletteColor(id: string, label: string, color: string) {
+    const before = palette;
+    setPalette((current) => current.map((entry) => entry.id === id ? { ...entry, label, color } : entry));
+    try {
+      const updated = await updateTodoColor(id, label, color);
+      setPalette((current) => current.map((entry) => entry.id === id ? updated : entry));
+    } catch {
+      setPalette(before);
+      setError('색상을 수정하지 못했습니다.');
+      throw new Error('color update failed');
+    }
+  }
+
   async function removePaletteColor(id: string) {
-    paletteReorderSequence.current += 1;
     const removed = palette.find((entry) => entry.id === id);
     setPalette((current) => current.filter((entry) => entry.id !== id));
     try {
@@ -469,41 +454,6 @@ export function DashboardPage({ userEmail, onLogout }: DashboardPageProps = {}) 
     }
   }
 
-  async function reorderPalette(ids: string[]) {
-    const sequence = ++paletteReorderSequence.current;
-    const before = palette;
-    const byId = new Map(palette.map((entry) => [entry.id, entry]));
-    setPalette(ids.map((id, displayOrder) => ({ ...byId.get(id)!, displayOrder })));
-    try {
-      const reordered = await reorderTodoColors(ids);
-      if (paletteReorderSequence.current === sequence) setPalette(reordered);
-    }
-    catch {
-      if (paletteReorderSequence.current === sequence) {
-        setPalette(before);
-        setError('색상 순서를 저장하지 못했습니다.');
-      }
-    }
-  }
-
-  async function saveSubscription(url: string) {
-    const saved = await saveCalendarSubscription(url);
-    setSubscription(saved);
-    reloadCalendarData();
-  }
-
-  async function refreshSubscription() {
-    const refreshed = await refreshCalendarSubscription();
-    setSubscription(refreshed);
-    reloadCalendarData();
-  }
-
-  async function removeSubscription() {
-    await deleteCalendarSubscription();
-    setSubscription({ configured: false });
-    reloadCalendarData();
-  }
-
   function reloadCalendarData() {
     invalidateCalendarCache();
     setDataRevision((current) => current + 1);
@@ -519,7 +469,6 @@ export function DashboardPage({ userEmail, onLogout }: DashboardPageProps = {}) 
   function showMonth() {
     setMonth(dateFromKey(`${weekStart.slice(0, 7)}-01`));
     setCalendarView('month');
-    setAiOpen(false);
     clearTransientPanels();
   }
 
@@ -572,7 +521,7 @@ export function DashboardPage({ userEmail, onLogout }: DashboardPageProps = {}) 
   }
 
   function setLeftPanelVisible(open: boolean) {
-    (calendarView === 'month' ? setLeftPanelOpen : setWeekLeftPanelOpen)(open);
+    setLeftPanelOpen(open);
   }
 
   const layoutClass = `dashboard-layout ${leftPanelVisible ? 'left-panel-open' : 'left-panel-closed'} ${
@@ -591,30 +540,9 @@ export function DashboardPage({ userEmail, onLogout }: DashboardPageProps = {}) 
         interactionResetKey={calendarView}
         recurringSchedules={recurringSchedules} onCreateRecurring={addRecurring}
         onUpdateRecurring={changeRecurring} onDeleteRecurring={removeRecurring}
-        palette={palette} onAddColor={addPaletteColor}
-        onDeleteColor={removePaletteColor} onReorderColors={reorderPalette}
-        onSelectTodo={selectItem}
-        onOpenAi={() => {
-          setAiOpen(true);
-          setEcampusSyncMode(null);
-          setIntegrationOpen(false);
-        }}
-        onOpenEcampusSchedules={() => {
-          setAiOpen(false);
-          setEcampusSyncMode('schedules');
-          setIntegrationOpen(false);
-        }}
-        onOpenEcampusDocuments={() => {
-          setAiOpen(false);
-          setEcampusSyncMode('documents');
-          setIntegrationOpen(false);
-        }}
-        onOpenIntegration={() => {
-          setAiOpen(false);
-          setEcampusSyncMode(null);
-          setIntegrationOpen(true);
-        }}
-        userEmail={userEmail} onLogout={onLogout} onTodoContextMenu={showContextMenu} /></div>
+        palette={palette} onAddColor={addPaletteColor} onUpdateColor={changePaletteColor}
+        onDeleteColor={removePaletteColor}
+        onSelectTodo={selectItem} onTodoContextMenu={showContextMenu} /></div>
     </div>
     <main className="dashboard-main">
       {calendarView === 'month' ? <CalendarBoard month={month} items={visibleItems} selectedDate={selectedDate}
@@ -624,7 +552,6 @@ export function DashboardPage({ userEmail, onLogout }: DashboardPageProps = {}) 
         onExpandWeek={() => {
           setWeekStart(startOfWeekKey(selectedDate));
           setCalendarView('week');
-          setAiOpen(false);
           clearTransientPanels();
         }}
         onContextMenu={showContextMenu}
@@ -647,16 +574,16 @@ export function DashboardPage({ userEmail, onLogout }: DashboardPageProps = {}) 
     </main>
     {calendarView === 'month' && <div className="dashboard-right">
       <div id="dashboard-selected-day">{creating ? <TodoEditor selectedDate={selectedDate} courses={courses}
-        palette={palette} onAddColor={addPaletteColor} onDeleteColor={removePaletteColor}
-        onReorderColors={reorderPalette} onSave={saveTodo} onClose={() => setCreating(false)} />
-        : selectedItem?.type === 'IMPORTED_EVENT' ? <ItemDetail item={selectedItem} onSaveNote={saveNote}
+        palette={palette} onAddColor={addPaletteColor} onUpdateColor={changePaletteColor}
+        onDeleteColor={removePaletteColor} onSave={saveTodo} onClose={() => setCreating(false)} />
+        : selectedItem?.type === 'IMPORTED_EVENT' ? <ItemDetail item={selectedItem}
           onToggleImportant={toggleImportance} onChangeCourseColor={colorCourse}
-          palette={palette} onAddColor={addPaletteColor} onDeleteColor={removePaletteColor}
-          onReorderColors={reorderPalette}
+          palette={palette} onAddColor={addPaletteColor} onUpdateColor={changePaletteColor}
+          onDeleteColor={removePaletteColor}
           onClose={() => setSelectedItem(null)} />
         : selectedItem?.type === 'PERSONAL_TODO' ? <TodoEditor item={selectedItem} selectedDate={selectedDate}
-          courses={courses} palette={palette} onAddColor={addPaletteColor} onDeleteColor={removePaletteColor}
-          onReorderColors={reorderPalette} onSave={saveTodo} onDelete={removeTodo}
+          courses={courses} palette={palette} onAddColor={addPaletteColor} onUpdateColor={changePaletteColor}
+          onDeleteColor={removePaletteColor} onSave={saveTodo} onDelete={removeTodo}
           onClose={() => setSelectedItem(null)} />
         : <TodayPanel date={selectedDate} items={dayItems} error={error} onToggle={(item) => void toggleCompletion(item)}
           onDropItem={(itemKey) => void moveDroppedTodo(itemKey, selectedDate)}
@@ -669,32 +596,23 @@ export function DashboardPage({ userEmail, onLogout }: DashboardPageProps = {}) 
     label={creating ? '주간 새 할 일' : '주간 일정 편집'} returnFocusLabel={weeklyAddLabel(selectedDate)}
     onClose={closeWeeklyDialog}>
     {creating ? <TodoEditor selectedDate={selectedDate} courses={courses} palette={palette}
-      onAddColor={addPaletteColor} onDeleteColor={removePaletteColor} onReorderColors={reorderPalette}
+      onAddColor={addPaletteColor} onUpdateColor={changePaletteColor} onDeleteColor={removePaletteColor}
       onSave={saveTodo} onClose={closeWeeklyDialog} />
       : selectedItem?.type === 'IMPORTED_EVENT' ? <ItemDetail item={selectedItem}
-        onSaveNote={async (item, note) => { await saveNote(item, note); closeWeeklyDialog(); }}
         onToggleImportant={toggleImportance} onChangeCourseColor={colorCourse}
-        palette={palette} onAddColor={addPaletteColor} onDeleteColor={removePaletteColor}
-        onReorderColors={reorderPalette} onClose={closeWeeklyDialog} />
+        palette={palette} onAddColor={addPaletteColor} onUpdateColor={changePaletteColor}
+        onDeleteColor={removePaletteColor} onClose={closeWeeklyDialog} />
       : selectedItem?.type === 'PERSONAL_TODO' ? <TodoEditor item={selectedItem} selectedDate={selectedDate}
-        courses={courses} palette={palette} onAddColor={addPaletteColor} onDeleteColor={removePaletteColor}
-        onReorderColors={reorderPalette} onSave={saveTodo} onDelete={removeTodo}
+        courses={courses} palette={palette} onAddColor={addPaletteColor} onUpdateColor={changePaletteColor}
+        onDeleteColor={removePaletteColor} onSave={saveTodo} onDelete={removeTodo}
         onClose={closeWeeklyDialog} /> : null}
   </WeeklyItemDialog>}
-  {libraryCreating && <WeeklyItemDialog label="Todo 보관함 새 할 일" onClose={() => setLibraryCreating(false)}>
+  {libraryCreating && <WeeklyItemDialog label="보관함 새 할 일" onClose={() => setLibraryCreating(false)}>
     <TodoEditor selectedDate={todayKey} courses={courses} palette={palette}
-      onAddColor={addPaletteColor} onDeleteColor={removePaletteColor} onReorderColors={reorderPalette}
+      onAddColor={addPaletteColor} onUpdateColor={changePaletteColor} onDeleteColor={removePaletteColor}
       onSave={saveTodo}
       onClose={() => setLibraryCreating(false)} />
   </WeeklyItemDialog>}
-  <CalendarIntegrationDialog open={integrationOpen} subscription={subscription}
-    onClose={() => setIntegrationOpen(false)} onImported={reloadCalendarData}
-    onSaveSubscription={saveSubscription} onRefreshSubscription={refreshSubscription}
-    onDeleteSubscription={removeSubscription} />
-  <EcampusSyncDialog open={ecampusSyncMode !== null} mode={ecampusSyncMode ?? 'schedules'}
-    onClose={() => setEcampusSyncMode(null)}
-    onSynced={(mode) => { if (mode === 'schedules') reloadCalendarData(); }} />
-  {aiOpen && <SerinderAiPanel onClose={() => setAiOpen(false)} />}
   {contextMenu && <ItemContextMenu {...contextMenu} onClose={() => setContextMenu(null)}
     onArchive={(item) => void archiveItem(item)}
     onRequestDelete={(item) => { setContextMenu(null); setDeleteCandidate(item); }} />}

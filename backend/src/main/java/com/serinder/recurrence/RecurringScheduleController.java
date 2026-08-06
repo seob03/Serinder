@@ -74,12 +74,11 @@ class RecurringScheduleController {
             LocalDate fixedDeadline,
             Integer relativeAmount,
             String color,
-            Boolean important,
-            @Size(max = 2000) String note) {
+            Boolean important) {
         RecurringScheduleService.Command command() {
             return new RecurringScheduleService.Command(
                     baseTitle, registrationStartDate, registrationEndDate, weekday, deadlineMode,
-                    fixedDeadline, relativeAmount, color, Boolean.TRUE.equals(important), note);
+                    fixedDeadline, relativeAmount, color, Boolean.TRUE.equals(important));
         }
     }
 }
