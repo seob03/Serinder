@@ -192,13 +192,24 @@ it('keeps the important badge inside the card', () => {
   expect(parseFloat(badge.right)).toBeGreaterThanOrEqual(0);
 });
 
-it('uses only the rounded color edge on Todo cards without a competing outer border', () => {
-  expect(appCss).toMatch(/\.today-item\s*\{[^}]*border:\s*0;[^}]*border-left:\s*3px solid var\(--item-color\);[^}]*border-radius:/s);
-  expect(appCss).toMatch(/\.sidebar-todo-list li\s*\{[^}]*border-left:\s*3px solid var\(--item-color\);[^}]*border-radius:/s);
+it('uses a light outer boundary and the stronger rounded color edge on Todo cards', () => {
+  expect(appCss).toMatch(/\.today-item\s*\{[^}]*border:\s*1px solid color-mix[^}]*border-left:\s*3px solid var\(--item-color\);[^}]*border-radius:/s);
+  expect(appCss).toMatch(/\.sidebar-todo-list li\s*\{[^}]*border:\s*1px solid color-mix[^}]*border-left:\s*3px solid var\(--item-color\);[^}]*border-radius:/s);
 });
 
-it('takes the dragged archive Todo out of layout without removing its drag source node', () => {
-  expect(appCss).toMatch(/\.sidebar-todo-list li\.is-drag-source,[^{]*\{[^}]*position:\s*absolute[^}]*width:\s*0[^}]*height:\s*0[^}]*opacity:\s*0/s);
+it('keeps the native archive drag source interactive while visually closing its gap', () => {
+  document.body.innerHTML = `
+    <ul class="sidebar-todo-list" style="--library-drag-source-shift: 48px">
+      <li class="is-drag-source" data-drag-source="true"></li>
+      <li data-testid="following-library-card"></li>
+    </ul>`;
+
+  const source = getComputedStyle(document.querySelector('.is-drag-source')!);
+  const following = getComputedStyle(document.querySelector('[data-testid="following-library-card"]')!);
+  expect(source.position).not.toBe('absolute');
+  expect(source.pointerEvents).not.toBe('none');
+  expect(Number(source.opacity)).toBeGreaterThan(0);
+  expect(following.transform).toContain('library-drag-source-shift');
 });
 
 it('keeps the collapsed recurring section header transparent', () => {
@@ -216,6 +227,23 @@ it('keeps the collapsed recurring section header transparent', () => {
 it('lays out the floating color choices in two columns with contained scrolling', () => {
   expect(appCss).toMatch(/\.named-color-popover\s*\{[^}]*position:\s*absolute[^}]*max-height:[^;}]+;[^}]*overflow-y:\s*auto/s);
   expect(appCss).toMatch(/\.named-color-list\s*\{[^}]*grid-template-columns:\s*repeat\(2,\s*minmax\(0,\s*1fr\)\)/s);
+});
+
+it('uses visible white add buttons with burgundy text in sidebar sections', () => {
+  document.body.innerHTML = `
+    <div class="todo-library-actions"><button>＋</button></div>
+    <div class="sidebar-section-title"><button class="recurring-add-button">＋</button></div>`;
+
+  for (const button of document.querySelectorAll('button')) {
+    const style = getComputedStyle(button);
+    expect(style.backgroundColor).toBe('rgb(255, 255, 255)');
+    expect(style.color).toBe('var(--color-burgundy)');
+  }
+});
+
+it('keeps recurring Todo cards vertically compact', () => {
+  expect(appCss).toMatch(/\.recurring-card\s*\{[^}]*padding:\s*0;/s);
+  expect(appCss).toMatch(/\.recurring-card\s*>\s*button\s*\{[^}]*padding-block:\s*0\.34rem;/s);
 });
 
 it('opens a dedicated folder insertion slot without changing folder margins', () => {

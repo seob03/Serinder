@@ -378,13 +378,18 @@ function TodoCards({
   onActiveGapChange(gap: string | null): void;
 }) {
   const activeInsertionRef = useRef<number | null>(null);
+  const listRef = useRef<HTMLUListElement>(null);
 
   useEffect(() => {
-    if (!draggedItemKey) activeInsertionRef.current = null;
+    if (!draggedItemKey) {
+      activeInsertionRef.current = null;
+      listRef.current?.style.removeProperty('--library-drag-source-shift');
+    }
   }, [draggedItemKey]);
 
   if (items.length === 0) return null;
   const visibleItems = items.filter((item) => calendarItemKey(item) !== draggedItemKey);
+  const draggedIndex = items.findIndex((item) => calendarItemKey(item) === draggedItemKey);
 
   async function dropAt(event: DragEvent, rawIndex: number) {
     event.preventDefault();
@@ -415,21 +420,21 @@ function TodoCards({
     onActiveGapChange(`${folderId ?? 'root'}:${insertionIndex}`);
   }
 
-  return <ul className="sidebar-todo-list">
-    {items.map((item) => {
+  return <ul ref={listRef} className="sidebar-todo-list">
+    {items.map((item, index) => {
       const itemKey = calendarItemKey(item);
       const isDragSource = draggedItemKey === itemKey;
-      const renderedIndex = visibleItems.findIndex((candidate) => calendarItemKey(candidate) === itemKey);
+      const renderedIndex = index - (draggedIndex >= 0 && draggedIndex < index ? 1 : 0);
       const subject = item.courseName ?? (item.type === 'PERSONAL_TODO' ? DEFAULT_TODO_SUBJECT : null);
       const deadline = deadlineLabel(item.endsAt, seoulDateKey(new Date().toISOString()), item.allDay);
       return <Fragment key={itemKey}>
-        {!isDragSource && <LibraryDropGap folderId={folderId} index={renderedIndex}
+        <LibraryDropGap folderId={folderId} index={renderedIndex} suppressed={isDragSource}
           label={`${item.title} Todo 앞에 놓기`}
           draggedItemKey={draggedItemKey} activeGap={activeGap}
           onActiveGapChange={(gap) => {
             activeInsertionRef.current = renderedIndex;
             onActiveGapChange(gap);
-          }} onDrop={dropAt} />}
+          }} onDrop={dropAt} />
         <li draggable aria-label={item.title} title={item.title}
           className={isDragSource ? 'is-drag-source' : ''}
           data-drag-source={isDragSource}
@@ -440,6 +445,13 @@ function TodoCards({
           }}
           onDragStart={(event) => {
             useCardAsDragPreview(event, 'sidebar-todo-list');
+            const bounds = event.currentTarget.getBoundingClientRect();
+            const listStyle = window.getComputedStyle(event.currentTarget.parentElement!);
+            const rowGap = Number.parseFloat(listStyle.rowGap || listStyle.gap) || 0;
+            listRef.current?.style.setProperty(
+              '--library-drag-source-shift',
+              `${bounds.height + rowGap}px`,
+            );
             event.dataTransfer.effectAllowed = 'move';
             event.dataTransfer.setData(CALENDAR_DRAG_TYPE, itemKey);
             activeInsertionRef.current = null;
@@ -467,8 +479,9 @@ function TodoCards({
           </button>
           {item.important && <ImportantBadge />}
         </li>
-        {!isDragSource && renderedIndex === visibleItems.length - 1
+        {index === items.length - 1
           && <LibraryDropGap folderId={folderId} index={visibleItems.length}
+          suppressed={isDragSource}
           label={`${item.title} Todo 뒤에 놓기`} draggedItemKey={draggedItemKey}
           activeGap={activeGap} onActiveGapChange={(gap) => {
             activeInsertionRef.current = visibleItems.length;
@@ -480,33 +493,36 @@ function TodoCards({
 }
 
 function LibraryDropGap({
-  folderId, index, label, draggedItemKey, activeGap, onActiveGapChange, onDrop,
+  folderId, index, label, draggedItemKey, activeGap, suppressed = false, onActiveGapChange, onDrop,
 }: {
   folderId: string | null;
   index: number;
   label: string;
   draggedItemKey: string | null;
   activeGap: string | null;
+  suppressed?: boolean;
   onActiveGapChange(gap: string | null): void;
   onDrop(event: DragEvent, index: number): void;
 }) {
   const gapKey = `${folderId ?? 'root'}:${index}`;
-  const active = activeGap === gapKey;
+  const active = !suppressed && activeGap === gapKey;
   return <li className={`library-drop-slot${active ? ' is-drop-gap' : ''}`}
     aria-label={label} data-visible={Boolean(draggedItemKey)}
-    data-active={active} data-gap-open={active}
+    data-active={active} data-gap-open={active} data-suppressed={suppressed}
     onDragEnter={(event) => {
+      if (suppressed) return;
       if (!draggedItemKey && !event.dataTransfer.getData(CALENDAR_DRAG_TYPE)) return;
       event.preventDefault();
       event.stopPropagation();
       onActiveGapChange(gapKey);
     }}
     onDragOver={(event) => {
+      if (suppressed) return;
       event.preventDefault();
       event.stopPropagation();
       event.dataTransfer.dropEffect = 'move';
     }}
-    onDrop={(event) => void onDrop(event, index)}>
+    onDrop={(event) => { if (!suppressed) void onDrop(event, index); }}>
     {active && <span>여기에 놓기</span>}
   </li>;
 }

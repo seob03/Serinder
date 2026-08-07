@@ -62,7 +62,6 @@ export function RecurringSchedules({
         aria-expanded={expanded} aria-label={`반복 일정 ${expanded ? '접기' : '펼치기'}`}>
         <RepeatIcon />
         <h2 id="recurring-schedules-title">반복 일정</h2>
-        {schedules.length > 0 && <span className="recurring-count">{schedules.length}</span>}
         <ChevronIcon direction={expanded ? 'down' : 'right'} />
       </button>
       {expanded && <button className="recurring-add-button" type="button" aria-label="새 반복 일정"

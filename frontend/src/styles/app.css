@@ -200,7 +200,7 @@ button:disabled { cursor: wait; opacity: 0.65; }
 .library-create-form input { min-width: 0; padding: 0.5rem 0.55rem; color: var(--color-navy); background: white; border: 0; border-radius: 0.35rem; }
 .sidebar-todo-list { display: grid; gap: 0.25rem; margin: 0.3rem 0 0; padding: 0; list-style: none; }
 .todo-folder .sidebar-todo-list { margin-left: 0.55rem; padding-left: 0.45rem; border-left: 1px solid #ffffff2e; }
-.sidebar-todo-list li { min-width: 0; background: #ffffff12; border-left: 3px solid var(--item-color); border-radius: 0.3rem; cursor: grab; user-select: none; }
+.sidebar-todo-list li { min-width: 0; background: color-mix(in srgb, var(--item-color) 5%, white); border: 1px solid color-mix(in srgb, var(--item-color) 18%, #d7cec4); border-left: 3px solid var(--item-color); border-radius: 0.5rem; cursor: grab; user-select: none; }
 .sidebar-todo-list li:active { cursor: grabbing; }
 .todo-drag-preview-host { list-style: none; }
 .todo-drag-preview-card { user-select: none; pointer-events: none; }
@@ -211,6 +211,11 @@ button:disabled { cursor: wait; opacity: 0.65; }
 .library-todo-content .deadline-status { overflow: hidden; color: #ffe1e8; text-overflow: ellipsis; white-space: nowrap; font-size: 0.65rem; font-weight: 750; }
 .sidebar-todo-list .library-drop-slot { display: grid; place-items: center; min-height: 0; overflow: hidden; color: #ffffffb8; background: transparent; border: 0; border-left: 0; border-radius: 0; cursor: default; opacity: 0; transition: min-height 130ms ease, opacity 130ms ease, border-color 130ms ease; }
 .library-drop-slot[data-visible='true'] { min-height: 0.22rem; }
+.sidebar-todo-list .library-drop-slot[data-suppressed='true'] {
+  min-height: 0;
+  opacity: 0;
+  pointer-events: none;
+}
 .sidebar-todo-list .library-drop-slot[data-gap-open='true'] { min-height: 4.25rem; margin-block: 0.12rem; opacity: 1; border: 1px dashed #ffffff6b; border-radius: 0.35rem; }
 .library-drop-slot span { font-size: 0.62rem; font-weight: 750; }
 .library-drag-hint { color: #ffffff80; font-size: 0.75rem; }
@@ -219,7 +224,6 @@ button:disabled { cursor: wait; opacity: 0.65; }
 .recurring-schedules { margin-top: 1.4rem; padding-top: 1rem; border-top: 1px solid #ffffff24; }
 .recurring-section-toggle { display: flex; align-items: center; gap: 0.35rem; min-width: 0; padding-left: 0 !important; }
 .recurring-section-toggle h2 { margin: 0; }
-.recurring-count { display: inline-grid; place-items: center; min-width: 1.25rem; height: 1.25rem; padding-inline: 0.3rem; color: var(--color-burgundy); background: white; border-radius: 999px; font-size: 0.66rem; font-weight: 900; }
 .recurring-list { display: grid; gap: 0.35rem; margin: 0.55rem 0 0; padding: 0; list-style: none; }
 .recurring-list > li { position: relative; overflow: visible; }
 .recurring-list > li > button { min-width: 0; padding: 0.5rem 0.4rem; color: white; text-align: left; background: transparent; border: 0; }
@@ -342,7 +346,7 @@ button:disabled { cursor: wait; opacity: 0.65; }
 .progress-label { margin-bottom: 0.35rem; color: var(--color-muted); font-size: 0.8rem; font-weight: 800; }
 .today-panel progress { width: 100%; accent-color: var(--color-burgundy); }
 .today-list { position: relative; display: grid; gap: 0.18rem; margin-bottom: 0; padding: 0; list-style: none; }
-.today-item { position: relative; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 0.5rem; padding: 0.55rem; background: color-mix(in srgb, var(--item-color) 5%, white); border: 0; border-left: 3px solid var(--item-color); border-radius: 0.5rem; box-shadow: 0 0.15rem 0.45rem #17233c0c; cursor: grab; user-select: none; }
+.today-item { position: relative; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 0.5rem; padding: 0.55rem; background: color-mix(in srgb, var(--item-color) 5%, white); border: 1px solid color-mix(in srgb, var(--item-color) 18%, #d7cec4); border-left: 3px solid var(--item-color); border-radius: 0.5rem; cursor: grab; user-select: none; }
 .today-item { transform: translateY(var(--preview-shift, 0px)); transition: opacity 110ms ease, border-color 120ms ease, box-shadow 120ms ease; }
 .today-list[data-dragging='true'] .today-item { transition: transform 120ms cubic-bezier(0.2, 0.7, 0.2, 1), opacity 110ms ease, border-color 120ms ease, box-shadow 120ms ease; }
 .sidebar-todo-list li { transition: max-height 150ms ease, min-height 150ms ease, padding 150ms ease, margin 150ms ease, opacity 110ms ease, border-width 150ms ease, transform 120ms ease; }
@@ -353,14 +357,12 @@ button:disabled { cursor: wait; opacity: 0.65; }
 }
 .sidebar-todo-list li.is-drag-source,
 .sidebar-todo-list li[data-drag-source='true'] {
-  position: absolute;
-  width: 0;
-  height: 0;
-  min-height: 0;
-  overflow: hidden;
-  opacity: 0;
-  pointer-events: none;
-  border: 0;
+  opacity: 0.001;
+  cursor: grabbing;
+}
+.sidebar-todo-list li.is-drag-source ~ li,
+.sidebar-todo-list li[data-drag-source='true'] ~ li {
+  transform: translateY(calc(-1 * var(--library-drag-source-shift, 0px)));
 }
 .todo-folder.is-drag-source,
 .todo-folder[data-drag-source='true'] { opacity: 0.38; cursor: grabbing; }
@@ -867,7 +869,7 @@ button:disabled { cursor: wait; opacity: 0.65; }
 .library-section-toggle,
 .recurring-section-toggle {
   display: grid !important;
-  grid-template-columns: auto minmax(0, 1fr) auto auto;
+  grid-template-columns: auto minmax(0, 1fr) auto;
   align-items: center;
   gap: 0.45rem;
   width: 100%;
@@ -881,14 +883,9 @@ button:disabled { cursor: wait; opacity: 0.65; }
 .recurring-section-toggle h2 { margin: 0; font-size: 0.8rem; letter-spacing: 0.08em; opacity: 0.82; }
 .library-section-toggle > svg:last-child,
 .recurring-section-toggle > svg:last-child { justify-self: end; }
-.recurring-section-toggle > svg:last-child { grid-column: 4; }
-.recurring-add-button {
-  color: var(--color-burgundy);
-  background: #ffffff9e;
-  border-color: #d7cec4;
-}
 .todo-library-actions { position: relative; align-self: center; }
-.todo-library-actions > button { width: 1.75rem; height: 1.75rem; padding: 0; color: var(--color-burgundy); background: #ffffff9e; border: 1px solid #d7cec4; border-radius: 50%; font-size: 1rem; }
+.sidebar-section-title .recurring-add-button,
+.todo-library-actions > button { width: 1.75rem; height: 1.75rem; padding: 0; color: var(--color-burgundy); background: white; border: 1px solid #7b233647; border-radius: 50%; font-size: 1rem; font-weight: 850; }
 .library-create-menu,
 .folder-overflow-menu {
   position: absolute;
@@ -922,7 +919,7 @@ button:disabled { cursor: wait; opacity: 0.65; }
 .folder-overflow-actions { position: relative; }
 .folder-overflow-actions > button { padding: 0.25rem 0.4rem; color: var(--color-muted); background: transparent; border: 0; }
 .todo-folder .sidebar-todo-list { margin-left: 0.8rem; padding-left: 0.65rem; border-left-color: #7b233626; }
-.sidebar-todo-list li { background: #ffffffa8; border-color: var(--item-color); box-shadow: 0 0.15rem 0.4rem #17233c08; }
+.sidebar-todo-list li { background: color-mix(in srgb, var(--item-color) 5%, white); border-color: color-mix(in srgb, var(--item-color) 18%, #d7cec4); border-left-color: var(--item-color); box-shadow: none; }
 .sidebar-todo-list button { color: var(--color-navy); }
 .library-todo-content .course-name { color: var(--color-muted); }
 .library-todo-content .deadline-status { color: var(--color-burgundy); }
@@ -934,10 +931,10 @@ button:disabled { cursor: wait; opacity: 0.65; }
 .folder-drop-slot[data-gap-open='true'],
 .sidebar-todo-list .library-drop-slot[data-gap-open='true'] { background: #ffffff73; border-color: #7b233659; }
 .recurring-helper { margin: 0.65rem 0 0.75rem; color: var(--color-muted); text-align: center; font-size: 0.68rem; line-height: 1.45; }
-.recurring-count { color: white; background: var(--color-burgundy); }
 .recurring-list > li { background: color-mix(in srgb, var(--item-color) 5%, white); }
 .recurring-list > li > button { color: var(--color-navy); }
-.recurring-card { grid-template-columns: minmax(0, 1fr) auto; cursor: default; }
+.recurring-card { grid-template-columns: minmax(0, 1fr) auto; padding: 0; cursor: default; }
+.recurring-list > .recurring-card > button { padding-block: 0.34rem; }
 .recurring-delete-confirm { color: var(--color-navy); background: #fff7f8; }
 .recurring-delete-confirm button { color: var(--color-burgundy); background: white; border-color: #7b233633; }
 

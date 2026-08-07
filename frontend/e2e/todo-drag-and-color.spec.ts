@@ -17,6 +17,15 @@ async function createTodo(page: import('@playwright/test').Page, title: string) 
   await expect(page.getByRole('listitem', { name: `${title} 일정`, exact: true })).toBeVisible();
 }
 
+async function archiveTodo(page: import('@playwright/test').Page, title: string) {
+  await page.getByRole('listitem', { name: `${title} 일정`, exact: true }).click({ button: 'right' });
+  const responsePromise = page.waitForResponse((candidate) =>
+    candidate.url().includes('/placement') && candidate.request().method() === 'PATCH');
+  await page.getByRole('menuitem', { name: '보관' }).click();
+  expect((await responsePromise).status()).toBe(200);
+  await expect(page.getByRole('listitem', { name: title, exact: true })).toBeVisible();
+}
+
 async function moveThirdTodoAfterFifth(
   page: import('@playwright/test').Page,
   cards: import('@playwright/test').Locator,
@@ -238,4 +247,100 @@ test('adds a custom Todo color and keeps it in the user palette', async ({ page 
   await page.getByRole('button', { name: '추가 완료' }).click();
 
   await expect(page.getByRole('option', { name: '집중 학습 색상 선택' })).toBeVisible();
+});
+
+test('reorders archived Todos with a live native drag source', async ({ page }) => {
+  await signUp(page);
+  for (let index = 1; index <= 3; index += 1) {
+    const title = `보관 항목 ${index}`;
+    await createTodo(page, title);
+    await archiveTodo(page, title);
+  }
+
+  const cards = page.locator('.todo-library-root .sidebar-todo-list > li:not(.library-drop-slot)');
+  await expect(cards).toHaveCount(3);
+  const before = await cards.evaluateAll((elements) => elements.map((element) => element.getAttribute('aria-label')));
+  const source = cards.nth(1);
+  const target = cards.nth(2);
+  const sourceBounds = await source.boundingBox();
+  expect(sourceBounds).not.toBeNull();
+
+  await page.mouse.move(sourceBounds!.x + sourceBounds!.width / 2, sourceBounds!.y + sourceBounds!.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(sourceBounds!.x + sourceBounds!.width / 2 + 12,
+    sourceBounds!.y + sourceBounds!.height / 2 + 12, { steps: 4 });
+  await expect(source).toHaveAttribute('data-drag-source', 'true');
+
+  const targetBounds = await target.boundingBox();
+  expect(targetBounds).not.toBeNull();
+  await page.mouse.move(targetBounds!.x + targetBounds!.width / 2,
+    targetBounds!.y + targetBounds!.height - 4, { steps: 6 });
+  await expect(page.locator('.todo-library-root .library-drop-slot[data-gap-open="true"]')).toHaveCount(1);
+
+  const responsePromise = page.waitForResponse((candidate) =>
+    candidate.url().includes('/placement') && candidate.request().method() === 'PATCH', { timeout: 5_000 });
+  await page.mouse.up();
+  expect((await responsePromise).status()).toBe(200);
+  await expect.poll(async () => cards.evaluateAll((elements) =>
+    elements.map((element) => element.getAttribute('aria-label'))))
+    .toEqual([before[0], before[2], before[1]]);
+});
+
+test('moves an archived Todo back to the calendar with native drag and drop', async ({ page }) => {
+  await signUp(page);
+  await createTodo(page, '달력으로 이동');
+  await archiveTodo(page, '달력으로 이동');
+
+  const source = page.getByRole('listitem', { name: '달력으로 이동', exact: true });
+  const target = page.locator('.day-cell.selected-day');
+  const sourceBounds = await source.boundingBox();
+  const targetBounds = await target.boundingBox();
+  expect(sourceBounds).not.toBeNull();
+  expect(targetBounds).not.toBeNull();
+
+  await page.mouse.move(sourceBounds!.x + sourceBounds!.width / 2, sourceBounds!.y + sourceBounds!.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(sourceBounds!.x + sourceBounds!.width / 2 + 12,
+    sourceBounds!.y + sourceBounds!.height / 2 + 12, { steps: 4 });
+  await expect(source).toHaveAttribute('data-drag-source', 'true');
+  await page.mouse.move(targetBounds!.x + targetBounds!.width / 2,
+    targetBounds!.y + targetBounds!.height / 2, { steps: 8 });
+
+  const responsePromise = page.waitForResponse((candidate) =>
+    candidate.url().includes('/placement') && candidate.request().method() === 'PATCH', { timeout: 5_000 });
+  await page.mouse.up();
+  expect((await responsePromise).status()).toBe(200);
+  await expect(source).not.toBeVisible();
+  await expect(page.getByRole('listitem', { name: '달력으로 이동 일정', exact: true })).toBeVisible();
+});
+
+test('keeps archived and scheduled Todo cards on the same tinted card surface', async ({ page }) => {
+  await signUp(page);
+  await createTodo(page, '카드 표면 비교');
+
+  const scheduled = page.getByRole('listitem', { name: '카드 표면 비교 일정', exact: true });
+  const scheduledStyle = await scheduled.evaluate((element) => {
+    const style = getComputedStyle(element);
+    return {
+      backgroundColor: style.backgroundColor,
+      borderTopColor: style.borderTopColor,
+      borderTopWidth: style.borderTopWidth,
+      borderLeftColor: style.borderLeftColor,
+    };
+  });
+  expect(scheduledStyle.borderTopWidth).toBe('1px');
+
+  await archiveTodo(page, '카드 표면 비교');
+  const archived = page.getByRole('listitem', { name: '카드 표면 비교', exact: true });
+  const archivedStyle = await archived.evaluate((element) => {
+    const style = getComputedStyle(element);
+    return {
+      backgroundColor: style.backgroundColor,
+      borderTopColor: style.borderTopColor,
+      borderTopWidth: style.borderTopWidth,
+      borderLeftColor: style.borderLeftColor,
+    };
+  });
+
+  expect(archivedStyle).toEqual(scheduledStyle);
 });

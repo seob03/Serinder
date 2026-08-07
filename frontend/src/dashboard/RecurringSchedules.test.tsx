@@ -69,6 +69,7 @@ it('renders recurring entries like Todo cards with only the title and weekly wee
   expect(card).toHaveTextContent('컴퓨터구조 온라인 강의');
   expect(card).toHaveTextContent('매주 수요일');
   expect(card).not.toHaveTextContent('2026-09-01부터');
+  expect(document.querySelector('.recurring-count')).not.toBeInTheDocument();
 });
 
 it('allows a fixed deadline after the final occurrence even when the registration period ends later', async () => {

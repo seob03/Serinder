@@ -266,7 +266,7 @@ it('reorders root Todo cards with a responsive insertion gap and clears drag sta
   expect(slot).toHaveAttribute('data-gap-open', 'false');
 });
 
-it('removes the dragged Todo from the rendered insertion flow so following cards fill its place', () => {
+it('keeps drag DOM stable while suppressing the source slot so following cards can fill its place', () => {
   const data = new Map<string, string>();
   const dataTransfer = {
     setData: vi.fn((type: string, value: string) => data.set(type, value)),
@@ -284,10 +284,10 @@ it('removes the dragged Todo from the rendered insertion flow so following cards
   fireEvent.dragStart(source, { dataTransfer });
 
   expect(source).toHaveClass('is-drag-source');
-  expect(screen.queryByLabelText('두 번째 Todo 앞에 놓기')).not.toBeInTheDocument();
+  expect(screen.getByLabelText('두 번째 Todo 앞에 놓기')).toHaveAttribute('data-suppressed', 'true');
   expect(screen.getAllByRole('listitem').filter((item) => item.classList.contains('library-drop-slot'))
     .map((item) => item.getAttribute('aria-label')))
-    .toEqual(['첫 번째 Todo 앞에 놓기', '세 번째 Todo 앞에 놓기', '세 번째 Todo 뒤에 놓기']);
+    .toEqual(['첫 번째 Todo 앞에 놓기', '두 번째 Todo 앞에 놓기', '세 번째 Todo 앞에 놓기', '세 번째 Todo 뒤에 놓기']);
 });
 
 it('uses the lower half of the whole Todo card as an after insertion target', () => {
