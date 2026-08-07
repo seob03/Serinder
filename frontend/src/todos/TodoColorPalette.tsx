@@ -16,12 +16,14 @@ const HEX_PATTERN = /^#[0-9A-F]{6}$/;
 export function TodoColorPalette({
   palette, value, name, onChange, onAddColor, onUpdateColor, onDeleteColor,
 }: TodoColorPaletteProps) {
-  const colors = useMemo(() => {
-    if (!value || palette.some((entry) => entry.color.toUpperCase() === value.toUpperCase())) return palette;
-    return [...palette, {
+  const selectedColor = useMemo(() => {
+    const active = palette.find((entry) => entry.color.toUpperCase() === value.toUpperCase());
+    return active ?? {
       id: `current-${value}`, label: '현재 색상', color: value.toUpperCase(), displayOrder: palette.length,
-    }];
+    };
   }, [palette, value]);
+  const rootRef = useRef<HTMLDivElement>(null);
+  const [panelOpen, setPanelOpen] = useState(false);
   const [editingId, setEditingId] = useState<string | 'new' | null>(null);
   const [openMenuId, setOpenMenuId] = useState<string | null>(null);
   const [label, setLabel] = useState('');
@@ -34,6 +36,29 @@ export function TodoColorPalette({
   useEffect(() => () => {
     if (noticeTimer.current !== null) window.clearTimeout(noticeTimer.current);
   }, []);
+
+  useEffect(() => {
+    if (!panelOpen) return undefined;
+    function closeOnOutsidePointer(event: PointerEvent) {
+      if (!rootRef.current?.contains(event.target as Node)) closePanel();
+    }
+    function closeOnEscape(event: KeyboardEvent) {
+      if (event.key === 'Escape') closePanel();
+    }
+    document.addEventListener('pointerdown', closeOnOutsidePointer);
+    document.addEventListener('keydown', closeOnEscape);
+    return () => {
+      document.removeEventListener('pointerdown', closeOnOutsidePointer);
+      document.removeEventListener('keydown', closeOnEscape);
+    };
+  }, [panelOpen]);
+
+  function closePanel() {
+    setPanelOpen(false);
+    setEditingId(null);
+    setOpenMenuId(null);
+    setError('');
+  }
 
   function beginAdd() {
     setEditingId('new');
@@ -104,21 +129,34 @@ export function TodoColorPalette({
     }
   }
 
-  return <div className="named-color-palette">
-    <div className="named-color-list">
-      {colors.map((option) => <div className="named-color-item" key={option.id}>
-        {editingId === option.id ? <ColorEditor label={label} hex={hex} pending={pending}
-          submitLabel="수정 완료" error={error}
-          onLabel={setLabel} onHex={setHex} onCancel={() => setEditingId(null)} onSubmit={submit} /> : <>
-          <label className="named-color-choice">
-            <input type="radio" name={name} aria-label={`${option.label} 색상`} value={option.color}
-              checked={value.toUpperCase() === option.color.toUpperCase()}
-              onChange={() => onChange(option.color)} />
+  return <div ref={rootRef} className="named-color-palette">
+    <button className="named-color-trigger" type="button"
+      aria-label={`${selectedColor.label} 색상 선택 열기`}
+      aria-expanded={panelOpen} aria-controls={`${name}-palette`}
+      onClick={() => setPanelOpen((open) => !open)}>
+      <span className="named-color-swatch" style={{ background: selectedColor.color }} aria-hidden="true" />
+      <span className="named-color-label">{selectedColor.label}</span>
+      <span className="named-color-hex">{selectedColor.color}</span>
+      <span className="named-color-chevron" aria-hidden="true">⌄</span>
+    </button>
+    {panelOpen && <div className="named-color-popover">
+      <div className="named-color-list" id={`${name}-palette`} role="listbox" aria-label="할 일 색상 선택">
+        {palette.map((option) => <div className="named-color-item" key={option.id}>
+          {editingId === option.id ? <ColorEditor label={label} hex={hex} pending={pending}
+            submitLabel="수정 완료" error={error}
+            onLabel={setLabel} onHex={setHex} onCancel={() => setEditingId(null)} onSubmit={submit} /> : <>
+            <button className="named-color-choice" type="button" role="option"
+              aria-label={`${option.label} 색상 선택`}
+              aria-selected={value.toUpperCase() === option.color.toUpperCase()}
+              onClick={() => {
+                onChange(option.color);
+                closePanel();
+              }}>
             <span className="named-color-swatch" style={{ background: option.color }} aria-hidden="true" />
             <span className="named-color-label">{option.label}</span>
             <span className="named-color-hex">{option.color}</span>
-          </label>
-          {!option.id.startsWith('current-') && <div className="named-color-actions">
+            </button>
+            <div className="named-color-actions">
             <button className="icon-button named-color-menu-button" type="button"
               aria-label={`${option.label} 옵션`} aria-expanded={openMenuId === option.id}
               onClick={() => setOpenMenuId((current) => current === option.id ? null : option.id)}>•••</button>
@@ -126,14 +164,15 @@ export function TodoColorPalette({
               <button type="button" onClick={() => beginEdit(option)}>수정</button>
               <button type="button" onClick={() => void remove(option)}>삭제</button>
             </div>}
-          </div>}
-        </>}
-      </div>)}
-    </div>
-    {editingId === 'new' ? <ColorEditor label={label} hex={hex} pending={pending}
-      submitLabel="추가 완료" error={error}
-      onLabel={setLabel} onHex={setHex} onCancel={() => setEditingId(null)} onSubmit={submit} />
-      : <button className="named-color-add" type="button" aria-label="색상 추가" onClick={beginAdd}>＋</button>}
+            </div>
+          </>}
+        </div>)}
+      </div>
+      {editingId === 'new' ? <ColorEditor label={label} hex={hex} pending={pending}
+        submitLabel="추가 완료" error={error}
+        onLabel={setLabel} onHex={setHex} onCancel={() => setEditingId(null)} onSubmit={submit} />
+        : <button className="named-color-add" type="button" aria-label="색상 추가" onClick={beginAdd}>＋</button>}
+    </div>}
     {notice && <div className="palette-toast" role="status">{notice}</div>}
     {editingId === null && error && <p className="form-error" role="alert">{error}</p>}
   </div>;

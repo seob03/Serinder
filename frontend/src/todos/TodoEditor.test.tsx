@@ -115,7 +115,9 @@ it('adds, edits, and deletes named colors inline', async () => {
     palette={palette} onAddColor={onAddColor} onDeleteColor={onDeleteColor}
     onUpdateColor={onUpdateColor} />);
 
-  expect(screen.getAllByRole('radio', { name: /색상/ })).toHaveLength(2);
+  fireEvent.click(screen.getByRole('button', { name: '기본 색상 1 색상 선택 열기' }));
+  expect(screen.getAllByRole('option', { name: /색상 선택/ })).toHaveLength(2);
+  expect(screen.queryByRole('radio', { name: /색상/ })).not.toBeInTheDocument();
   fireEvent.click(screen.getByRole('button', { name: '색상 추가' }));
   expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   fireEvent.change(screen.getByLabelText('색상 이름'), { target: { value: '운영체제' } });
@@ -139,6 +141,7 @@ it('shows a brief notice instead of deleting the final color', () => {
   render(<TodoEditor selectedDate="2026-07-14" onSave={vi.fn()} onClose={vi.fn()}
     palette={[{ id: 'only', label: '기본 색상 1', color: '#7B2336', displayOrder: 0 }]}
     onDeleteColor={onDeleteColor} />);
+  fireEvent.click(screen.getByRole('button', { name: '기본 색상 1 색상 선택 열기' }));
   fireEvent.click(screen.getByRole('button', { name: '기본 색상 1 옵션' }));
   fireEvent.click(screen.getByRole('button', { name: '삭제' }));
   expect(screen.getByRole('status')).toHaveTextContent('색상은 최소 1개가 있어야 해요.');
@@ -159,7 +162,8 @@ it('submits an inclusive all-day range without mixing in library folder assignme
 
   fireEvent.change(screen.getByLabelText('할 일 제목'), { target: { value: '시험 준비' } });
   fireEvent.change(screen.getByLabelText('종료 날짜'), { target: { value: '2026-07-16' } });
-  fireEvent.click(screen.getByRole('radio', { name: '기본 색상 2 색상' }));
+  fireEvent.click(screen.getByRole('button', { name: '기본 색상 1 색상 선택 열기' }));
+  fireEvent.click(screen.getByRole('option', { name: '기본 색상 2 색상 선택' }));
   const important = screen.getByLabelText('중요한 할 일');
   expect(important.closest('label')).toHaveClass('important-toggle');
   fireEvent.click(important);

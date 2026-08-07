@@ -384,18 +384,17 @@ function TodoCards({
   }, [draggedItemKey]);
 
   if (items.length === 0) return null;
+  const visibleItems = items.filter((item) => calendarItemKey(item) !== draggedItemKey);
 
   async function dropAt(event: DragEvent, rawIndex: number) {
     event.preventDefault();
     event.stopPropagation();
     const source = event.dataTransfer.getData(CALENDAR_DRAG_TYPE) || draggedItemKey;
     if (!source) return;
-    const sourceIndex = items.findIndex((item) => calendarItemKey(item) === source);
-    const insertionIndex = sourceIndex >= 0 && sourceIndex < rawIndex ? rawIndex - 1 : rawIndex;
     const orderedKeys = items
       .filter((item) => calendarItemKey(item) !== source)
       .map(calendarItemKey);
-    orderedKeys.splice(insertionIndex, 0, source);
+    orderedKeys.splice(rawIndex, 0, source);
     activeInsertionRef.current = null;
     onDraggedItemChange(null);
     onActiveGapChange(null);
@@ -412,37 +411,28 @@ function TodoCards({
     const bounds = event.currentTarget.getBoundingClientRect();
     const insertionIndex = targetIndex
       + (event.clientY < bounds.top + bounds.height / 2 ? 0 : 1);
-    const sourceIndex = items.findIndex((item) => calendarItemKey(item) === source);
-    if (sourceIndex >= 0 && (insertionIndex === sourceIndex || insertionIndex === sourceIndex + 1)) {
-      activeInsertionRef.current = null;
-      onActiveGapChange(null);
-      return;
-    }
     activeInsertionRef.current = insertionIndex;
     onActiveGapChange(`${folderId ?? 'root'}:${insertionIndex}`);
   }
 
   return <ul className="sidebar-todo-list">
-    {items.map((item, index) => {
+    {items.map((item) => {
       const itemKey = calendarItemKey(item);
+      const isDragSource = draggedItemKey === itemKey;
+      const renderedIndex = visibleItems.findIndex((candidate) => calendarItemKey(candidate) === itemKey);
       const subject = item.courseName ?? (item.type === 'PERSONAL_TODO' ? DEFAULT_TODO_SUBJECT : null);
       const deadline = deadlineLabel(item.endsAt, seoulDateKey(new Date().toISOString()), item.allDay);
       return <Fragment key={itemKey}>
-        <LibraryDropGap folderId={folderId} index={index} label={`${item.title} Todo 앞에 놓기`}
+        {!isDragSource && <LibraryDropGap folderId={folderId} index={renderedIndex}
+          label={`${item.title} Todo 앞에 놓기`}
           draggedItemKey={draggedItemKey} activeGap={activeGap}
           onActiveGapChange={(gap) => {
-            const sourceIndex = items.findIndex((candidate) => calendarItemKey(candidate) === draggedItemKey);
-            if (sourceIndex >= 0 && (index === sourceIndex || index === sourceIndex + 1)) {
-              activeInsertionRef.current = null;
-              onActiveGapChange(null);
-              return;
-            }
-            activeInsertionRef.current = index;
+            activeInsertionRef.current = renderedIndex;
             onActiveGapChange(gap);
-          }} onDrop={dropAt} />
+          }} onDrop={dropAt} />}
         <li draggable aria-label={item.title} title={item.title}
-          className={draggedItemKey === itemKey ? 'is-drag-source' : ''}
-          data-drag-source={draggedItemKey === itemKey}
+          className={isDragSource ? 'is-drag-source' : ''}
+          data-drag-source={isDragSource}
           style={{ '--item-color': item.color } as React.CSSProperties}
           onContextMenu={(event) => {
             event.preventDefault();
@@ -460,10 +450,10 @@ function TodoCards({
             onDraggedItemChange(null);
             onActiveGapChange(null);
           }}
-          onDragOver={(event) => activateCardGap(event, index)}
+          onDragOver={(event) => activateCardGap(event, renderedIndex)}
           onDrop={(event) => void dropAt(
             event,
-            activeInsertionRef.current ?? index,
+            activeInsertionRef.current ?? renderedIndex,
           )}>
           <button type="button" aria-label={`${item.title} 할 일 열기`} onClick={() => onSelect(item)}>
             <span className="library-drag-hint" aria-hidden="true">⠿</span>
@@ -477,16 +467,11 @@ function TodoCards({
           </button>
           {item.important && <ImportantBadge />}
         </li>
-        {index === items.length - 1 && <LibraryDropGap folderId={folderId} index={items.length}
+        {!isDragSource && renderedIndex === visibleItems.length - 1
+          && <LibraryDropGap folderId={folderId} index={visibleItems.length}
           label={`${item.title} Todo 뒤에 놓기`} draggedItemKey={draggedItemKey}
           activeGap={activeGap} onActiveGapChange={(gap) => {
-            const sourceIndex = items.findIndex((candidate) => calendarItemKey(candidate) === draggedItemKey);
-            if (sourceIndex === items.length - 1) {
-              activeInsertionRef.current = null;
-              onActiveGapChange(null);
-              return;
-            }
-            activeInsertionRef.current = items.length;
+            activeInsertionRef.current = visibleItems.length;
             onActiveGapChange(gap);
           }} onDrop={dropAt} />}
       </Fragment>;

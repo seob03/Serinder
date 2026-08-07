@@ -65,16 +65,18 @@ export function RecurringSchedules({
         {schedules.length > 0 && <span className="recurring-count">{schedules.length}</span>}
         <ChevronIcon direction={expanded ? 'down' : 'right'} />
       </button>
-      {expanded && <button type="button" aria-label="새 반복 일정" onClick={() => setEditing('new')}>＋</button>}
+      {expanded && <button className="recurring-add-button" type="button" aria-label="새 반복 일정"
+        onClick={() => setEditing('new')}>＋</button>}
     </div>
     {expanded && <>
       <p className="recurring-helper">매주 올라오는 강의를 미리 등록해 보세요.</p>
       <ul className="recurring-list">
-        {schedules.map((schedule) => <li key={schedule.id}>
-          <span className="recurring-color" style={{ '--item-color': schedule.color } as React.CSSProperties} />
+        {schedules.map((schedule) => <li className="today-item recurring-card" key={schedule.id}
+          aria-label={`${schedule.baseTitle} 반복 일정`}
+          style={{ '--item-color': schedule.color } as React.CSSProperties}>
           <button type="button" aria-label={`${schedule.baseTitle} 반복 일정 편집`} onClick={() => setEditing(schedule)}>
             <strong title={schedule.baseTitle}>{schedule.baseTitle}</strong>
-            <small>매주 {WEEKDAYS.find((day) => day.value === schedule.weekday)?.label}요일 · {schedule.registrationStartDate}부터</small>
+            <small>매주 {WEEKDAYS.find((day) => day.value === schedule.weekday)?.label}요일</small>
           </button>
           <button type="button" aria-label={`${schedule.baseTitle} 반복 일정 삭제`} title="반복 일정 삭제"
             onClick={() => setConfirmDelete(schedule.id)}><TrashIcon /></button>

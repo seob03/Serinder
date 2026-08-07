@@ -12,11 +12,12 @@ test('creates a Todo with a named color and exposes only eCampus integrations', 
   await page.getByRole('button', { name: '새 할 일' }).click();
   await page.getByLabel('할 일 제목').fill('발표 자료 정리');
   await page.getByLabel('부가 설명 또는 과목명').fill('운영체제');
+  await page.getByRole('button', { name: '기본 색상 1 색상 선택 열기' }).click();
   await page.getByRole('button', { name: '색상 추가' }).click();
   await page.getByLabel('색상 이름').fill('운영체제');
   await page.getByLabel('HEX 색상').fill('#7C3AED');
   await page.getByRole('button', { name: '추가 완료' }).click();
-  await page.getByRole('radio', { name: '운영체제 색상' }).check();
+  await page.getByRole('option', { name: '운영체제 색상 선택' }).click();
   await page.getByRole('button', { name: '할 일 저장' }).click();
   await expect(page.getByRole('listitem', { name: '발표 자료 정리 일정', exact: true })).toBeVisible();
 

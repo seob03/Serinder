@@ -1,5 +1,6 @@
 import { afterEach, expect, it } from 'vitest';
 import './app.css';
+import appCss from './app.css?raw';
 
 afterEach(() => document.body.replaceChildren());
 
@@ -162,7 +163,7 @@ it('indents temporary todos nested inside a folder', () => {
   expect(parseFloat(nested.paddingLeft)).toBeGreaterThan(0);
 });
 
-it('keeps native drag sources and list layout boxes fixed during a drag', () => {
+it('keeps calendar and folder drag sources in their native layout boxes', () => {
   document.body.innerHTML = `
     <ul class="today-list" data-dragging="true" style="--drag-card-height: 76px">
       <li class="today-item is-drag-source" data-drag-source="true"></li>
@@ -172,7 +173,7 @@ it('keeps native drag sources and list layout boxes fixed during a drag', () => 
     <ul class="sidebar-todo-list"><li class="is-drag-source" data-drag-source="true"></li></ul>
     <section class="todo-folder is-drag-source" data-drag-source="true"></section>`;
 
-  for (const selector of ['.today-item', '.sidebar-todo-list li', '.todo-folder']) {
+  for (const selector of ['.today-item', '.todo-folder']) {
     const style = getComputedStyle(document.querySelector(selector)!);
     expect(style.maxHeight).not.toBe('0px');
     expect(style.pointerEvents).not.toBe('none');
@@ -189,6 +190,32 @@ it('keeps the important badge inside the card', () => {
   const badge = getComputedStyle(document.querySelector('.important-badge')!);
   expect(parseFloat(badge.top)).toBeGreaterThanOrEqual(0);
   expect(parseFloat(badge.right)).toBeGreaterThanOrEqual(0);
+});
+
+it('uses only the rounded color edge on Todo cards without a competing outer border', () => {
+  expect(appCss).toMatch(/\.today-item\s*\{[^}]*border:\s*0;[^}]*border-left:\s*3px solid var\(--item-color\);[^}]*border-radius:/s);
+  expect(appCss).toMatch(/\.sidebar-todo-list li\s*\{[^}]*border-left:\s*3px solid var\(--item-color\);[^}]*border-radius:/s);
+});
+
+it('takes the dragged archive Todo out of layout without removing its drag source node', () => {
+  expect(appCss).toMatch(/\.sidebar-todo-list li\.is-drag-source,[^{]*\{[^}]*position:\s*absolute[^}]*width:\s*0[^}]*height:\s*0[^}]*opacity:\s*0/s);
+});
+
+it('keeps the collapsed recurring section header transparent', () => {
+  document.body.innerHTML = `
+    <section class="recurring-schedules">
+      <div class="sidebar-section-title">
+        <button class="recurring-section-toggle" aria-expanded="false">반복 일정</button>
+      </div>
+    </section>`;
+
+  expect(getComputedStyle(document.querySelector('.recurring-section-toggle')!).backgroundColor)
+    .toBe('rgba(0, 0, 0, 0)');
+});
+
+it('lays out the floating color choices in two columns with contained scrolling', () => {
+  expect(appCss).toMatch(/\.named-color-popover\s*\{[^}]*position:\s*absolute[^}]*max-height:[^;}]+;[^}]*overflow-y:\s*auto/s);
+  expect(appCss).toMatch(/\.named-color-list\s*\{[^}]*grid-template-columns:\s*repeat\(2,\s*minmax\(0,\s*1fr\)\)/s);
 });
 
 it('opens a dedicated folder insertion slot without changing folder margins', () => {

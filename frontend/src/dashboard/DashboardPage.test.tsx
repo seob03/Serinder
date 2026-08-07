@@ -290,18 +290,20 @@ it('shows a range item once in week with its course on the compact card', async 
 it('updates a course color from the shared user palette', async () => {
   render(<DashboardPage />);
   fireEvent.click((await screen.findAllByText('3주차 퀴즈 제출'))[0]);
-  const color = screen.getByRole('radio', { name: '기본 색상 1 색상' });
+  fireEvent.click(screen.getByRole('button', { name: '기본 색상 2 색상 선택 열기' }));
+  const color = screen.getByRole('option', { name: '기본 색상 1 색상 선택' });
   fireEvent.click(color);
 
   await waitFor(() => expect(requests.some((request) =>
     new URL(request.url).pathname === '/api/courses/course-ds' && request.method === 'PATCH')).toBe(true));
-  expect(color).toBeChecked();
+  expect(screen.getByRole('button', { name: '기본 색상 1 색상 선택 열기' })).toBeInTheDocument();
 });
 
 it('adds a custom color to the signed-in user palette and reuses it in the todo editor', async () => {
   render(<DashboardPage />);
   await screen.findAllByText('3주차 퀴즈 제출');
   fireEvent.click(screen.getByRole('button', { name: '새 할 일' }));
+  fireEvent.click(screen.getByRole('button', { name: '기본 색상 1 색상 선택 열기' }));
   fireEvent.click(screen.getByRole('button', { name: '색상 추가' }));
   fireEvent.change(screen.getByLabelText('색상 이름'), { target: { value: '운영체제' } });
   fireEvent.change(screen.getByLabelText('HEX 색상'), { target: { value: '#654321' } });
@@ -309,7 +311,7 @@ it('adds a custom color to the signed-in user palette and reuses it in the todo 
 
   await waitFor(() => expect(requests.some((request) =>
     new URL(request.url).pathname === '/api/todo-colors' && request.method === 'POST')).toBe(true));
-  expect(await screen.findByRole('radio', { name: '운영체제 색상' })).toBeInTheDocument();
+  expect(await screen.findByRole('option', { name: '운영체제 색상 선택' })).toBeInTheDocument();
 });
 
 it('keeps imported source fields read-only and closes with confirmation', async () => {

@@ -1,0 +1,61 @@
+import { fireEvent, render, screen, within } from '@testing-library/react';
+import { expect, it, vi } from 'vitest';
+import { TodoColorPalette } from './TodoColorPalette';
+
+const palette = [
+  { id: 'default-1', label: '기본 색상 1', color: '#7B2336', displayOrder: 0 },
+  { id: 'default-2', label: '기본 색상 2', color: '#2563EB', displayOrder: 1 },
+];
+
+it('opens active colors in a two-column listbox without radio controls', () => {
+  render(<TodoColorPalette palette={palette} value="#7B2336" name="todo-color"
+    onChange={vi.fn()} />);
+
+  fireEvent.click(screen.getByRole('button', { name: '기본 색상 1 색상 선택 열기' }));
+  const listbox = screen.getByRole('listbox', { name: '할 일 색상 선택' });
+  expect(within(listbox).getAllByRole('option')).toHaveLength(2);
+  expect(within(listbox).queryByRole('radio')).not.toBeInTheDocument();
+  expect(within(listbox).getByRole('option', { name: '기본 색상 1 색상 선택' }))
+    .toHaveAttribute('aria-selected', 'true');
+});
+
+it('keeps a deleted current color in the closed summary but excludes it from opened choices', () => {
+  render(<TodoColorPalette palette={palette} value="#A855F7" name="todo-color"
+    onChange={vi.fn()} />);
+
+  const trigger = screen.getByRole('button', { name: '현재 색상 색상 선택 열기' });
+  expect(trigger).toHaveTextContent('현재 색상');
+  expect(trigger).toHaveTextContent('#A855F7');
+  fireEvent.click(trigger);
+
+  const listbox = screen.getByRole('listbox', { name: '할 일 색상 선택' });
+  expect(within(listbox).queryByRole('option', { name: '현재 색상 색상 선택' }))
+    .not.toBeInTheDocument();
+  expect(within(listbox).getAllByRole('option')).toHaveLength(2);
+});
+
+it('selects the whole color card and closes the floating panel', () => {
+  const onChange = vi.fn();
+  render(<TodoColorPalette palette={palette} value="#7B2336" name="todo-color"
+    onChange={onChange} />);
+
+  fireEvent.click(screen.getByRole('button', { name: '기본 색상 1 색상 선택 열기' }));
+  fireEvent.click(screen.getByRole('option', { name: '기본 색상 2 색상 선택' }));
+
+  expect(onChange).toHaveBeenCalledWith('#2563EB');
+  expect(screen.queryByRole('listbox', { name: '할 일 색상 선택' })).not.toBeInTheDocument();
+});
+
+it('closes the floating panel with Escape or an outside pointer', () => {
+  render(<><TodoColorPalette palette={palette} value="#7B2336" name="todo-color"
+    onChange={vi.fn()} /><button type="button">바깥</button></>);
+
+  const trigger = screen.getByRole('button', { name: '기본 색상 1 색상 선택 열기' });
+  fireEvent.click(trigger);
+  fireEvent.keyDown(document, { key: 'Escape' });
+  expect(screen.queryByRole('listbox', { name: '할 일 색상 선택' })).not.toBeInTheDocument();
+
+  fireEvent.click(trigger);
+  fireEvent.pointerDown(screen.getByRole('button', { name: '바깥' }));
+  expect(screen.queryByRole('listbox', { name: '할 일 색상 선택' })).not.toBeInTheDocument();
+});

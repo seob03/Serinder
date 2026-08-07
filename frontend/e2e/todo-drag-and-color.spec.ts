@@ -231,10 +231,11 @@ test('adds a custom Todo color and keeps it in the user palette', async ({ page 
   await createTodo(page, '색상 검증');
   await page.getByRole('button', { name: '색상 검증 일정 열기' }).click();
 
+  await page.getByRole('button', { name: '기본 색상 1 색상 선택 열기' }).click();
   await page.getByRole('button', { name: '색상 추가' }).click();
   await page.getByLabel('색상 이름').fill('집중 학습');
   await page.getByLabel('HEX 색상').fill('#7C3AED');
   await page.getByRole('button', { name: '추가 완료' }).click();
 
-  await expect(page.getByRole('radio', { name: '집중 학습 색상' })).toBeVisible();
+  await expect(page.getByRole('option', { name: '집중 학습 색상 선택' })).toBeVisible();
 });

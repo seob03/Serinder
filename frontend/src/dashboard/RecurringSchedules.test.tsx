@@ -56,6 +56,21 @@ it('edits and deletes a fixed-deadline schedule', async () => {
   await waitFor(() => expect(onDelete).toHaveBeenCalledWith('repeat-1'));
 });
 
+it('renders recurring entries like Todo cards with only the title and weekly weekday', () => {
+  localStorage.setItem('serinder.recurring-schedules-expanded', 'true');
+  render(<RecurringSchedules schedules={[{
+    id: 'repeat-card', baseTitle: '컴퓨터구조 온라인 강의', registrationStartDate: '2026-09-01',
+    registrationEndDate: '2026-12-01', weekday: 'WEDNESDAY', deadlineMode: 'SAME_DAY',
+    fixedDeadline: null, relativeAmount: null, color: '#2563EB', important: false, occurrences: [],
+  }]} onCreate={vi.fn()} onUpdate={vi.fn()} onDelete={vi.fn()} />);
+
+  const card = screen.getByRole('listitem', { name: '컴퓨터구조 온라인 강의 반복 일정' });
+  expect(card).toHaveClass('today-item', 'recurring-card');
+  expect(card).toHaveTextContent('컴퓨터구조 온라인 강의');
+  expect(card).toHaveTextContent('매주 수요일');
+  expect(card).not.toHaveTextContent('2026-09-01부터');
+});
+
 it('allows a fixed deadline after the final occurrence even when the registration period ends later', async () => {
   const onCreate = vi.fn().mockResolvedValue(undefined);
   localStorage.setItem('serinder.recurring-schedules-expanded', 'true');
