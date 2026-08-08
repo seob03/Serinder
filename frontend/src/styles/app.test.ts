@@ -100,7 +100,7 @@ it('animates archive card transforms only while a drag is active', () => {
 
 it('highlights the whole selected-day list for an external Todo drop', () => {
   document.body.innerHTML = `<div class="today-drop-surface" data-external-drop-active="true">
-    <div class="today-external-drop-overlay"><span>오늘 할 일에 놓기</span></div>
+    <div class="today-external-drop-overlay"><span>여기에 놓기</span></div>
     <ul class="today-list"><li class="today-item"></li></ul>
   </div>`;
 
