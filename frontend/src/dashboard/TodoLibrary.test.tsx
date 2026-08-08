@@ -550,6 +550,42 @@ it('exposes the library as an eligible destination for a calendar card dragged f
   expect(screen.getByLabelText('최상위 보관함에 놓기')).toHaveAttribute('data-drop-eligible', 'true');
 });
 
+it('hides exact insertion guides and appends an external Todo to the root library', () => {
+  const onMove = vi.fn();
+  const dataTransfer = {
+    setData: vi.fn(), getData: vi.fn().mockReturnValue('PERSONAL_TODO:external'),
+    types: ['application/x-serinder-item'], effectAllowed: '', dropEffect: '',
+  };
+  render(<><button draggable>외부 일정</button><TodoLibrary folders={folders}
+    items={[todo('root', '루트 Todo', null), todo('wave', '파동 복습', 'physics')]}
+    onCreateTodo={vi.fn()} onCreateFolder={vi.fn()} onUpdateFolder={vi.fn()}
+    onDeleteFolder={vi.fn()} onSelectItem={vi.fn()} onMove={onMove} /></>);
+
+  fireEvent.dragStart(screen.getByRole('button', { name: '외부 일정' }), { dataTransfer });
+  const slot = screen.getByLabelText('루트 Todo Todo 앞에 놓기');
+  fireEvent.dragEnter(slot, { dataTransfer });
+  expect(screen.queryByText('여기에 놓기')).not.toBeInTheDocument();
+
+  fireEvent.drop(screen.getByLabelText('최상위 보관함에 놓기'), { dataTransfer });
+  expect(onMove).toHaveBeenCalledWith('PERSONAL_TODO:external', null, 1);
+});
+
+it('appends an external Todo to the end of the dropped folder', () => {
+  const onMove = vi.fn();
+  const dataTransfer = {
+    setData: vi.fn(), getData: vi.fn().mockReturnValue('PERSONAL_TODO:external'),
+    types: ['application/x-serinder-item'], effectAllowed: '', dropEffect: '',
+  };
+  render(<><button draggable>외부 일정</button><TodoLibrary folders={folders}
+    items={[todo('wave', '파동 복습', 'physics')]}
+    onCreateTodo={vi.fn()} onCreateFolder={vi.fn()} onUpdateFolder={vi.fn()}
+    onDeleteFolder={vi.fn()} onSelectItem={vi.fn()} onMove={onMove} /></>);
+
+  fireEvent.dragStart(screen.getByRole('button', { name: '외부 일정' }), { dataTransfer });
+  fireEvent.drop(screen.getByLabelText('물리학 폴더에 놓기'), { dataTransfer });
+  expect(onMove).toHaveBeenCalledWith('PERSONAL_TODO:external', 'physics', 1);
+});
+
 it('shows importance in the library metadata without prefixing the title', () => {
   vi.useFakeTimers();
   vi.setSystemTime(new Date('2030-07-14T03:00:00Z'));

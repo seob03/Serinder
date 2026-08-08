@@ -98,6 +98,14 @@ it('animates archive card transforms only while a drag is active', () => {
     .not.toContain('transform');
 });
 
+it('highlights the whole selected-day list for an external Todo drop', () => {
+  document.body.innerHTML = '<div class="today-drop-surface" data-external-drop-active="true"></div>';
+
+  const surface = getComputedStyle(document.querySelector('.today-drop-surface')!);
+  expect(surface.backgroundColor).not.toBe('rgba(0, 0, 0, 0)');
+  expect(surface.outlineStyle).toBe('dashed');
+});
+
 it('keeps the temporary Todo title and actions on separate compact rows', () => {
   document.body.innerHTML = `
     <section class="todo-library">

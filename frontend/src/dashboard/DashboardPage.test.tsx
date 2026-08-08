@@ -474,7 +474,7 @@ it('moves a sidebar todo onto a month date and persists native day ordering for 
   });
 });
 
-it('moves a weekly card into the exact slot of another day', async () => {
+it('appends a weekly card to the end of another day without reordering that day', async () => {
   render(<DashboardPage />);
   fireEvent.click(await screen.findByRole('button', { name: '주간 확대' }));
   const dataTransfer = {
@@ -482,28 +482,21 @@ it('moves a weekly card into the exact slot of another day', async () => {
     effectAllowed: '', dropEffect: '',
   };
   fireEvent.dragStart(screen.getByRole('listitem', { name: '운영체제 강의 일정' }), { dataTransfer });
-  const slot = screen.getByLabelText('보강 공지 일정 앞에 놓기');
-  fireEvent.dragEnter(slot, { dataTransfer });
-  fireEvent.drop(slot, { dataTransfer });
+  const targetSurface = screen.getByLabelText('2026-07-15 Todo 놓기');
+  fireEvent.dragOver(targetSurface, { dataTransfer });
+  fireEvent.drop(targetSurface, { dataTransfer });
 
   await waitFor(() => expect(requests.some((request) =>
     new URL(request.url).pathname === '/api/calendar-items/IMPORTED_EVENT/event-os/placement'
     && request.method === 'PATCH')).toBe(true));
-  await waitFor(() => expect(requests.some((request) =>
-    new URL(request.url).pathname === '/api/calendar-items/reorder'
-    && request.method === 'POST')).toBe(true));
-  const reorder = requests.filter((request) =>
-    new URL(request.url).pathname === '/api/calendar-items/reorder').at(-1)!;
-  await expect(reorder.clone().json()).resolves.toEqual({
-    date: '2026-07-15',
-    items: [
-      { type: 'IMPORTED_EVENT', id: 'event-os', displayOrder: 0 },
-      { type: 'IMPORTED_EVENT', id: 'event-1', displayOrder: 1 },
-      { type: 'IMPORTED_EVENT', id: 'event-2', displayOrder: 2 },
-      { type: 'IMPORTED_EVENT', id: 'event-3', displayOrder: 3 },
-      { type: 'IMPORTED_EVENT', id: 'event-4', displayOrder: 4 },
-    ],
+  const placement = requests.find((request) =>
+    new URL(request.url).pathname === '/api/calendar-items/IMPORTED_EVENT/event-os/placement')!;
+  await expect(placement.clone().json()).resolves.toEqual({
+    scheduledDate: '2026-07-15', folderId: null, displayOrder: 4,
   });
+  expect(requests.some((request) =>
+    new URL(request.url).pathname === '/api/calendar-items/reorder'
+    && request.method === 'POST')).toBe(false);
 });
 
 it('archives any scheduled calendar card into the root temporary library', async () => {

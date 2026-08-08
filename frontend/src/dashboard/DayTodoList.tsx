@@ -41,12 +41,14 @@ export function DayTodoList(props: DayTodoListProps) {
   const draggedKeyRef = useRef<string | null>(null);
   const orderedKeysRef = useRef<string[]>([]);
   const [activeSlot, setActiveSlot] = useState<number | null>(null);
+  const [externalDropActive, setExternalDropActive] = useState(false);
   const activeSlotRef = useRef<number | null>(null);
   const onDraggedItemChangeRef = useRef(props.onDraggedItemChange);
   const ordered = sortItemsForDate(props.items, props.date);
   const draggedIndex = draggedKey
     ? ordered.findIndex((item) => calendarItemKey(item) === draggedKey)
     : -1;
+  const reorderingWithinList = draggedIndex >= 0;
   orderedKeysRef.current = ordered.map(calendarItemKey);
   if (draggedKey) draggedKeyRef.current = draggedKey;
   const preview = dragLayout && draggedIndex >= 0 && activeSlot !== null
@@ -127,6 +129,7 @@ export function DayTodoList(props: DayTodoListProps) {
     const clearDragState = () => {
       setLocalDraggedKey(null);
       setDragLayout(null);
+      setExternalDropActive(false);
       onDraggedItemChangeRef.current?.(null);
       setActiveSlot(null);
       queueMicrotask(() => {
@@ -137,6 +140,7 @@ export function DayTodoList(props: DayTodoListProps) {
     };
     const trackDragPointer = (event: globalThis.DragEvent) => {
       if (!draggedKeyRef.current || !surfaceRef.current || !listRef.current) return;
+      if (sourceIndexFor(draggedKeyRef.current) < 0) return;
       const bounds = surfaceRef.current.getBoundingClientRect();
       const inside = event.clientX >= bounds.left && event.clientX <= bounds.right
         && event.clientY >= bounds.top && event.clientY <= bounds.bottom;
@@ -160,6 +164,7 @@ export function DayTodoList(props: DayTodoListProps) {
   function finishDrag() {
     setLocalDraggedKey(null);
     setDragLayout(null);
+    setExternalDropActive(false);
     props.onDraggedItemChange?.(null);
     setActiveInsertion(null);
     dragLayoutRef.current = null;
@@ -177,9 +182,17 @@ export function DayTodoList(props: DayTodoListProps) {
   return <div ref={surfaceRef}
     className={`today-drop-surface${props.className ? ` ${props.className}` : ''}`}
     aria-label={`${props.date} Todo 놓기`}
+    data-external-drop-active={externalDropActive}
     onDragOver={(event) => {
       event.preventDefault();
       event.dataTransfer.dropEffect = 'move';
+      const source = event.dataTransfer.getData(CALENDAR_DRAG_TYPE) || draggedKey;
+      setExternalDropActive(Boolean(source && !orderedKeysRef.current.includes(source)));
+    }}
+    onDragLeave={(event) => {
+      if (!event.currentTarget.contains(event.relatedTarget as Node | null)) {
+        setExternalDropActive(false);
+      }
     }}
     onDrop={(event) => {
       event.preventDefault();
@@ -188,7 +201,7 @@ export function DayTodoList(props: DayTodoListProps) {
       const sourceIsInThisList = source && ordered.some(
         (candidate) => calendarItemKey(candidate) === source,
       );
-      const insertionIndex = source ? insertionAtPointer(event.clientY, source) : null;
+      const insertionIndex = sourceIsInThisList ? insertionAtPointer(event.clientY, source) : null;
       if (sourceIsInThisList && insertionIndex !== null) {
         props.onReorder?.(source, insertionIndex);
       } else if (source) {
@@ -207,7 +220,7 @@ export function DayTodoList(props: DayTodoListProps) {
         const subject = item.courseName ?? (item.type === 'PERSONAL_TODO' ? DEFAULT_TODO_SUBJECT : null);
         return <Fragment key={itemKey}>
           <DropSlot insertionIndex={index} label={`${item.title} 일정 앞에 놓기`}
-            draggedKey={draggedKey} activeSlot={activeSlot}
+            draggedKey={draggedKey} reorderEnabled={reorderingWithinList} activeSlot={activeSlot}
             suppressed={activeSlot !== index}
             indicatorTop={indicatorTop}
             onActivate={setActiveInsertion} onDrop={dropSlot} />
@@ -252,7 +265,7 @@ export function DayTodoList(props: DayTodoListProps) {
       })}
       <DropSlot insertionIndex={ordered.length}
         label={`${ordered[ordered.length - 1].title} 일정 뒤에 놓기`}
-        draggedKey={draggedKey} activeSlot={activeSlot}
+        draggedKey={draggedKey} reorderEnabled={reorderingWithinList} activeSlot={activeSlot}
         suppressed={activeSlot !== ordered.length}
         indicatorTop={indicatorTop}
         onActivate={setActiveInsertion} onDrop={dropSlot} />
@@ -264,6 +277,7 @@ interface DropSlotProps {
   insertionIndex: number;
   label: string;
   draggedKey: string | null;
+  reorderEnabled: boolean;
   activeSlot: number | null;
   suppressed: boolean;
   indicatorTop: number;
@@ -272,23 +286,28 @@ interface DropSlotProps {
 }
 
 function DropSlot({
-  insertionIndex, label, draggedKey, activeSlot, suppressed, indicatorTop, onActivate, onDrop,
+  insertionIndex, label, draggedKey, reorderEnabled, activeSlot, suppressed, indicatorTop, onActivate, onDrop,
 }: DropSlotProps) {
-  const active = activeSlot === insertionIndex;
+  const active = reorderEnabled && activeSlot === insertionIndex;
   return <li className={`today-drop-slot${active ? ' is-drop-gap' : ''}`}
-    data-visible={Boolean(draggedKey)} data-active={active} data-gap-open={active}
+    data-visible={Boolean(draggedKey && reorderEnabled)} data-active={active} data-gap-open={active}
     data-suppressed={suppressed}
     style={active ? {
       '--drop-indicator-top': `${indicatorTop}px`,
     } as React.CSSProperties : undefined}
     aria-label={label}
     onDragEnter={(event) => {
+      if (!reorderEnabled) return;
       event.preventDefault();
       const source = draggedKey || event.dataTransfer.getData(CALENDAR_DRAG_TYPE);
       if (source) onActivate(insertionIndex);
     }}
-    onDragOver={(event) => { event.preventDefault(); event.dataTransfer.dropEffect = 'move'; }}
-    onDrop={(event) => onDrop(event, insertionIndex)}>
+    onDragOver={(event) => {
+      if (!reorderEnabled) return;
+      event.preventDefault();
+      event.dataTransfer.dropEffect = 'move';
+    }}
+    onDrop={(event) => { if (reorderEnabled) onDrop(event, insertionIndex); }}>
     {active && <span>여기에 놓기</span>}
   </li>;
 }
