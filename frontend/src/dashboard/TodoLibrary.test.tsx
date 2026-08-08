@@ -331,6 +331,40 @@ it('moves downward as soon as the pointer enters the next Todo card', () => {
   expect(onMove).not.toHaveBeenCalled();
 });
 
+it('keeps the chosen Todo insertion while the user pauses before dropping', () => {
+  const onReorderItems = vi.fn();
+  const data = new Map<string, string>();
+  const dataTransfer = {
+    setData: vi.fn((type: string, value: string) => data.set(type, value)),
+    getData: vi.fn((type: string) => data.get(type) ?? ''),
+    effectAllowed: '', dropEffect: '',
+  };
+  render(<TodoLibrary folders={[]} items={[
+    { ...todo('first', '첫 번째', null), displayOrder: 0 },
+    { ...todo('second', '두 번째', null), displayOrder: 1 },
+    { ...todo('third', '세 번째', null), displayOrder: 2 },
+  ]} onCreateTodo={vi.fn()} onCreateFolder={vi.fn()} onUpdateFolder={vi.fn()}
+    onDeleteFolder={vi.fn()} onSelectItem={vi.fn()} onMove={vi.fn()}
+    onReorderItems={onReorderItems} />);
+
+  const source = screen.getByRole('listitem', { name: '두 번째' });
+  const target = screen.getByRole('listitem', { name: '세 번째' });
+  fireEvent.dragStart(source, { dataTransfer });
+  fireEvent.dragOver(target, { dataTransfer, clientX: 100, clientY: 100 });
+
+  // Native drag events can report (0, 0) while the pointer is held still.
+  // That transient event must not erase the insertion selected by dragOver.
+  const pausedDrag = createEvent.drag(document, { dataTransfer });
+  Object.defineProperty(pausedDrag, 'clientX', { value: 0 });
+  Object.defineProperty(pausedDrag, 'clientY', { value: 0 });
+  fireEvent(document, pausedDrag);
+  fireEvent.drop(target, { dataTransfer });
+
+  expect(onReorderItems).toHaveBeenCalledWith(
+    null, ['PERSONAL_TODO:first', 'PERSONAL_TODO:third', 'PERSONAL_TODO:second'],
+  );
+});
+
 it('moves upward as soon as the pointer enters the previous Todo card', () => {
   const onMove = vi.fn();
   const onReorderItems = vi.fn();
@@ -421,6 +455,31 @@ it('keeps the entered folder boundary active without waiting for its midpoint', 
   Object.defineProperty(secondDragOver, 'clientY', { value: 30 });
   fireEvent(movedTarget, secondDragOver);
   expect(movedTarget).toHaveAttribute('data-gap-placement', 'before');
+});
+
+it('keeps the chosen folder insertion while the user pauses before dropping', () => {
+  const onReorderFolders = vi.fn();
+  const data = new Map<string, string>();
+  const dataTransfer = {
+    setData: vi.fn((type: string, value: string) => data.set(type, value)),
+    getData: vi.fn((type: string) => data.get(type) ?? ''),
+    effectAllowed: '', dropEffect: '',
+  };
+  render(<TodoLibrary folders={folders} items={[]} onCreateTodo={vi.fn()}
+    onCreateFolder={vi.fn()} onUpdateFolder={vi.fn()} onDeleteFolder={vi.fn()}
+    onSelectItem={vi.fn()} onMove={vi.fn()} onReorderFolders={onReorderFolders} />);
+
+  const source = screen.getByRole('button', { name: '경제학 폴더 펼치기' }).parentElement!;
+  const target = screen.getByLabelText('물리학 폴더에 놓기');
+  fireEvent.dragStart(source, { dataTransfer });
+  fireEvent.dragOver(target, { dataTransfer, clientX: 100, clientY: 10 });
+  const pausedDrag = createEvent.drag(document, { dataTransfer });
+  Object.defineProperty(pausedDrag, 'clientX', { value: 0 });
+  Object.defineProperty(pausedDrag, 'clientY', { value: 0 });
+  fireEvent(document, pausedDrag);
+  fireEvent.drop(target, { dataTransfer });
+
+  expect(onReorderFolders).toHaveBeenCalledWith(['economics', 'physics']);
 });
 
 it('exposes the library as an eligible destination for a calendar card dragged from outside', () => {

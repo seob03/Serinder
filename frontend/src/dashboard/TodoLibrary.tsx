@@ -135,6 +135,7 @@ export function TodoLibrary({
   useEffect(() => {
     const trackFolderPointer = (event: globalThis.DragEvent) => {
       if (!folderDraggedIdRef.current || !folderSurfaceRef.current) return;
+      if (event.clientX === 0 && event.clientY === 0) return;
       const bounds = folderSurfaceRef.current.getBoundingClientRect();
       const inside = event.clientX >= bounds.left && event.clientX <= bounds.right
         && event.clientY >= bounds.top && event.clientY <= bounds.bottom;
@@ -570,6 +571,7 @@ function TodoCards({
   function trackDragPointer(event: { clientX: number; clientY: number }) {
     const source = draggedKeyRef.current;
     if (!source || sourceIndexFor(source) < 0 || !surfaceRef.current || !listRef.current) return;
+    if (event.clientX === 0 && event.clientY === 0) return;
     const bounds = surfaceRef.current.getBoundingClientRect();
     const inside = event.clientX >= bounds.left && event.clientX <= bounds.right
       && event.clientY >= bounds.top && event.clientY <= bounds.bottom;
