@@ -304,7 +304,7 @@ it('adds a custom color to the signed-in user palette and reuses it in the todo 
   await screen.findAllByText('3주차 퀴즈 제출');
   fireEvent.click(screen.getByRole('button', { name: '새 할 일' }));
   fireEvent.click(screen.getByRole('button', { name: '기본 색상 1 색상 선택 열기' }));
-  fireEvent.click(screen.getByRole('button', { name: '색상 추가' }));
+  fireEvent.click(screen.getByRole('button', { name: '색상 추가하기' }));
   fireEvent.change(screen.getByLabelText('색상 이름'), { target: { value: '운영체제' } });
   fireEvent.change(screen.getByLabelText('HEX 색상'), { target: { value: '#654321' } });
   fireEvent.click(screen.getByRole('button', { name: '추가 완료' }));
@@ -356,7 +356,7 @@ it('creates, edits, and deletes a personal todo', async () => {
 it('creates a fully detailed todo from the library action in a centered dialog', async () => {
   render(<DashboardPage />);
   await screen.findByRole('heading', { name: '내 캘린더' });
-  fireEvent.click(screen.getByRole('button', { name: '보관함에 추가' }));
+  fireEvent.click(screen.getByRole('button', { name: '일정 또는 폴더 추가하기' }));
   fireEvent.click(screen.getByRole('button', { name: '일정 생성하기' }));
 
   const dialog = screen.getByRole('dialog', { name: '보관함 새 할 일' });
@@ -416,7 +416,7 @@ it('loads, collapses, creates, and renames todo folders', async () => {
   fireEvent.click(screen.getByRole('button', { name: '학업 폴더 접기' }));
   expect(await screen.findByLabelText('학업 미완료 1개')).toBeInTheDocument();
 
-  fireEvent.click(screen.getByRole('button', { name: '보관함에 추가' }));
+  fireEvent.click(screen.getByRole('button', { name: '일정 또는 폴더 추가하기' }));
   fireEvent.click(screen.getByRole('button', { name: '폴더 생성하기' }));
   fireEvent.change(screen.getByLabelText('새 폴더 이름'), { target: { value: '개인' } });
   fireEvent.submit(screen.getByLabelText('새 폴더 이름').closest('form')!);

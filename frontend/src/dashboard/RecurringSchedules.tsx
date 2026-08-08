@@ -64,11 +64,9 @@ export function RecurringSchedules({
         <h2 id="recurring-schedules-title">반복 일정</h2>
         <ChevronIcon direction={expanded ? 'down' : 'right'} />
       </button>
-      {expanded && <button className="recurring-add-button" type="button" aria-label="새 반복 일정"
-        onClick={() => setEditing('new')}>＋</button>}
     </div>
     {expanded && <>
-      <p className="recurring-helper">매주 올라오는 강의를 미리 등록해 보세요.</p>
+      {schedules.length === 0 && <p className="recurring-helper">매주 올라오는 강의를 미리 등록해 보세요.</p>}
       <ul className="recurring-list">
         {schedules.map((schedule) => <li className="today-item recurring-card" key={schedule.id}
           aria-label={`${schedule.baseTitle} 반복 일정`}
@@ -87,6 +85,13 @@ export function RecurringSchedules({
             <button type="button" onClick={() => setConfirmDelete(null)}>취소</button>
           </div>}
         </li>)}
+        <li className="recurring-add-card-wrap">
+          <button className="recurring-add-card" type="button" aria-label="반복 일정 추가하기"
+            onClick={() => setEditing('new')}>
+            <span aria-hidden="true">＋</span>
+            <span>반복 일정 추가하기</span>
+          </button>
+        </li>
       </ul>
     </>}
     {editing && createPortal(<RecurringScheduleForm schedule={editing === 'new' ? undefined : editing}

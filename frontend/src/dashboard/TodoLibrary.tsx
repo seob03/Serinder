@@ -10,6 +10,11 @@ import { seoulDateKey } from './CalendarBoard';
 import { DEFAULT_TODO_SUBJECT } from '../todos/TodoEditor';
 import { ImportantBadge } from './DayTodoList';
 import { reorderAtInsertionIndex } from './reorderPreview';
+import {
+  createTodoInsertionLayout,
+  createTodoTransformPreview,
+  renderedInsertionAtPointer,
+} from './todoTransformPreview';
 
 interface TodoLibraryProps {
   folders: TodoFolder[];
@@ -45,6 +50,15 @@ export function TodoLibrary({
   const [activeItemGap, setActiveItemGap] = useState<string | null>(null);
   const [draggedFolderId, setDraggedFolderId] = useState<string | null>(null);
   const [activeFolderInsertion, setActiveFolderInsertion] = useState<number | null>(null);
+  const folderSurfaceRef = useRef<HTMLDivElement>(null);
+  const folderDraggedIdRef = useRef<string | null>(null);
+  const folderActiveInsertionRef = useRef<number | null>(null);
+  const [folderDragLayout, setFolderDragLayout] = useState<{
+    cardHeight: number;
+    cardDistance: number;
+    insertionTops: number[];
+  } | null>(null);
+  const folderDragLayoutRef = useRef<typeof folderDragLayout>(null);
   const [folderDeleteRequest, setFolderDeleteRequest] = useState<{
     folder: TodoFolder;
     hasImportedItems: boolean;
@@ -73,6 +87,67 @@ export function TodoLibrary({
     return () => document.removeEventListener('pointerdown', closeOnOutsidePointer);
   }, []);
 
+  function folderSourceIndex(folderId = folderDraggedIdRef.current) {
+    return folderId ? folders.findIndex((folder) => folder.id === folderId) : -1;
+  }
+
+  function measureFolderDragLayout(sourceIndex = folderSourceIndex()) {
+    const surface = folderSurfaceRef.current;
+    const cards = Array.from(surface?.querySelectorAll<HTMLElement>('[data-folder-card="true"]') ?? []);
+    const bounds = cards.map((card) => card.getBoundingClientRect());
+    const surfaceTop = surface?.getBoundingClientRect().top ?? 0;
+    const fallbackHeight = bounds.find((bound) => bound.height > 0)?.height ?? 48;
+    const tops = cards.map((card, index) => (
+      index === 0 || card.offsetTop > 0 ? card.offsetTop : bounds[index].top - surfaceTop
+    ));
+    const heights = cards.map((card, index) => bounds[index].height || card.offsetHeight || fallbackHeight);
+    const insertionLayout = createTodoInsertionLayout(tops, heights, sourceIndex);
+    const layout = {
+      cardHeight: insertionLayout.sourceHeight,
+      cardDistance: insertionLayout.sourceDistance,
+      insertionTops: insertionLayout.insertionTops,
+    };
+    folderDragLayoutRef.current = layout;
+    setFolderDragLayout(layout);
+    return layout;
+  }
+
+  function setFolderInsertion(insertionIndex: number | null, sourceIndex = folderSourceIndex()) {
+    const normalized = insertionIndex !== null && sourceIndex >= 0
+      && (insertionIndex === sourceIndex || insertionIndex === sourceIndex + 1)
+      ? sourceIndex + 1 : insertionIndex;
+    if (folderActiveInsertionRef.current === normalized) return;
+    folderActiveInsertionRef.current = normalized;
+    setActiveFolderInsertion(normalized);
+  }
+
+  function folderInsertionAtPointer(pointerY: number) {
+    const surface = folderSurfaceRef.current;
+    if (!surface) return null;
+    const sourceIndex = folderSourceIndex();
+    const layout = folderDragLayoutRef.current ?? measureFolderDragLayout(sourceIndex);
+    return renderedInsertionAtPointer(
+      pointerY, surface.getBoundingClientRect().top, layout.insertionTops, layout.cardHeight, sourceIndex,
+    );
+  }
+
+  useEffect(() => {
+    const trackFolderPointer = (event: globalThis.DragEvent) => {
+      if (!folderDraggedIdRef.current || !folderSurfaceRef.current) return;
+      const bounds = folderSurfaceRef.current.getBoundingClientRect();
+      const inside = event.clientX >= bounds.left && event.clientX <= bounds.right
+        && event.clientY >= bounds.top && event.clientY <= bounds.bottom;
+      if (!inside) {
+        if (folderActiveInsertionRef.current !== null) setFolderInsertion(null);
+        return;
+      }
+      const insertionIndex = folderInsertionAtPointer(event.clientY);
+      if (insertionIndex !== null) setFolderInsertion(insertionIndex);
+    };
+    document.addEventListener('drag', trackFolderPointer, true);
+    return () => document.removeEventListener('drag', trackFolderPointer, true);
+  }, [folders]);
+
   useEffect(() => {
     const beginItemDrag = (event: globalThis.DragEvent) => {
       const dataTransfer = event.dataTransfer;
@@ -88,6 +163,10 @@ export function TodoLibrary({
       setDraggedItemKey(null);
       setActiveItemGap(null);
       setDraggedFolderId(null);
+      folderDraggedIdRef.current = null;
+      folderActiveInsertionRef.current = null;
+      folderDragLayoutRef.current = null;
+      setFolderDragLayout(null);
       setActiveFolderInsertion(null);
     };
     document.addEventListener('dragstart', beginItemDrag);
@@ -134,10 +213,24 @@ export function TodoLibrary({
     const ordered = reorderAtInsertionIndex(folders, draggedId, renderedInsertionIndex)
       .map((folder) => folder.id);
     setActiveDrop(null);
-    setActiveFolderInsertion(null);
+    setFolderInsertion(null);
+    folderDraggedIdRef.current = null;
+    folderDragLayoutRef.current = null;
+    setFolderDragLayout(null);
     setDraggedFolderId(null);
     void onReorderFolders?.(ordered);
   }
+
+  const folderSourceIndexValue = folderSourceIndex();
+  const folderPreview = folderDragLayout && folderSourceIndexValue >= 0 && activeFolderInsertion !== null
+    ? createTodoTransformPreview(
+      folders.length, folderSourceIndexValue, activeFolderInsertion, folderDragLayout.cardDistance,
+    ) : null;
+  const folderIndicatorTop = folderPreview
+    ? folderDragLayout?.insertionTops[folderPreview.destinationIndex] ?? 0
+    : folderDragLayout && activeFolderInsertion !== null
+      ? folderDragLayout.insertionTops[activeFolderInsertion] ?? folderDragLayout.insertionTops.at(-1) ?? 0
+      : 0;
 
   return <section ref={libraryRef} className="todo-library" aria-labelledby="todo-library-title">
     <div className="sidebar-section-title">
@@ -146,17 +239,6 @@ export function TodoLibrary({
         <ArchiveIcon /><h2 id="todo-library-title">보관함</h2>
         <ChevronIcon direction={expanded ? 'down' : 'right'} />
       </button>
-      {expanded && <div className="todo-library-actions">
-        <button type="button" aria-label="보관함에 추가" aria-expanded={createMenuOpen}
-          onClick={() => setCreateMenuOpen((value) => !value)}>＋</button>
-        {createMenuOpen && <div className="library-create-menu" role="menu">
-          <button type="button" onClick={() => { closeForms(); onCreateTodo(); }}>일정 생성하기</button>
-          <button type="button" onClick={() => {
-            setCreateMenuOpen(false); setCreatingFolder(true); setRenamingId(null);
-          }}>폴더 생성하기</button>
-        </div>}
-      </div>
-      }
     </div>
 
     {expanded && creatingFolder && <form className="library-create-form" onSubmit={submitFolder}>
@@ -165,7 +247,11 @@ export function TodoLibrary({
       <button type="submit">만들기</button>
     </form>}
 
-    {expanded && <><div className="todo-library-folders">
+    {expanded && <><div ref={folderSurfaceRef} className="todo-library-folders"
+      data-dragging-folder={Boolean(draggedFolderId)}
+      style={folderDragLayout === null ? undefined : {
+        '--drag-card-height': `${folderDragLayout.cardHeight}px`,
+      } as React.CSSProperties}>
       {folders.map((folder, folderIndex) => {
         const folderItems = sorted(items.filter((item) => item.folderId === folder.id));
         const remaining = folderItems.filter((item) => !item.completed).length;
@@ -173,127 +259,141 @@ export function TodoLibrary({
         return <Fragment key={folder.id}>
           <FolderDropSlot folderName={folder.name} insertionIndex={folderIndex}
             draggedFolderId={draggedFolderId} activeInsertion={activeFolderInsertion}
-            onActivate={(insertionIndex) => {
-              const sourceIndex = folders.findIndex((candidate) => candidate.id === draggedFolderId);
-              setActiveFolderInsertion(sourceIndex >= 0
-                && (insertionIndex === sourceIndex || insertionIndex === sourceIndex + 1) ? null : insertionIndex);
-            }} onDrop={dropFolder} />
+            indicatorTop={folderIndicatorTop} onActivate={setFolderInsertion} onDrop={dropFolder} />
           <section className={`todo-folder${folderIsSource ? ' is-drag-source' : ''}`}
-          aria-label={`${folder.name} 폴더에 놓기`}
-          data-drop-active={activeDrop === folder.id}
-          data-drop-eligible={Boolean(draggedItemKey || draggedFolderId)}
-          data-gap-open={activeFolderInsertion === folderIndex || activeFolderInsertion === folderIndex + 1}
-          data-gap-placement={activeFolderInsertion === folderIndex
-            ? 'before' : activeFolderInsertion === folderIndex + 1 ? 'after' : undefined}
-          data-drag-source={folderIsSource}
-          onDragEnter={(event) => { event.preventDefault(); setActiveDrop(folder.id); }}
-          onDragOver={(event) => {
-            event.preventDefault();
-            event.dataTransfer.dropEffect = 'move';
-            const movingFolder = event.dataTransfer.getData(FOLDER_DRAG_TYPE) || draggedFolderId;
-            if (movingFolder && movingFolder !== folder.id) {
-              const bounds = event.currentTarget.querySelector<HTMLElement>('.todo-folder-header')
-                ?.getBoundingClientRect() ?? event.currentTarget.getBoundingClientRect();
-              const insertionIndex = folderIndex + (event.clientY >= bounds.top + bounds.height / 2 ? 1 : 0);
-              const sourceIndex = folders.findIndex((candidate) => candidate.id === movingFolder);
-              setActiveFolderInsertion(sourceIndex >= 0
-                && (insertionIndex === sourceIndex || insertionIndex === sourceIndex + 1) ? null : insertionIndex);
-            }
-          }}
-          onDragLeave={(event) => {
-            if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setActiveDrop(null);
-          }}
-          onDrop={(event) => {
-            if (folders.some((candidate) => candidate.id === event.dataTransfer.getData(FOLDER_DRAG_TYPE))) {
-              if (activeFolderInsertion === null) {
-                event.preventDefault();
-                event.stopPropagation();
-                setActiveDrop(null);
-                setDraggedFolderId(null);
-                return;
+            aria-label={`${folder.name} 폴더에 놓기`}
+            data-folder-card="true"
+            data-drop-active={activeDrop === folder.id}
+            data-drop-eligible={Boolean(draggedItemKey || draggedFolderId)}
+            data-gap-open={activeFolderInsertion === folderIndex || activeFolderInsertion === folderIndex + 1}
+            data-gap-placement={activeFolderInsertion === folderIndex
+              ? 'before' : activeFolderInsertion === folderIndex + 1 ? 'after' : undefined}
+            data-drag-source={folderIsSource}
+            data-preview-shift={folderPreview?.shifts[folderIndex] ?? 0}
+            style={{ '--preview-shift': `${folderPreview?.shifts[folderIndex] ?? 0}px` } as React.CSSProperties}
+            onDragEnter={(event) => { event.preventDefault(); setActiveDrop(folder.id); }}
+            onDragOver={(event) => {
+              event.preventDefault();
+              event.dataTransfer.dropEffect = 'move';
+              const movingFolder = event.dataTransfer.getData(FOLDER_DRAG_TYPE) || draggedFolderId;
+              if (movingFolder && movingFolder !== folder.id) {
+                const bounds = event.currentTarget.querySelector<HTMLElement>('.todo-folder-header')
+                  ?.getBoundingClientRect() ?? event.currentTarget.getBoundingClientRect();
+                const insertionIndex = folderIndex + (event.clientY >= bounds.top + bounds.height / 2 ? 1 : 0);
+                const sourceIndex = folders.findIndex((candidate) => candidate.id === movingFolder);
+                setFolderInsertion(insertionIndex, sourceIndex);
               }
-              dropFolder(event, activeFolderInsertion);
-            }
-            else dropInto(event, folder.id, folderItems.length);
-          }}>
-          <div className="todo-folder-header" draggable
-            onDragStart={(event) => {
-              event.stopPropagation();
-              event.dataTransfer.effectAllowed = 'move';
-              event.dataTransfer.setData(FOLDER_DRAG_TYPE, folder.id);
-              setDraggedFolderId(folder.id);
             }}
-            onDragEnd={() => {
-              setActiveDrop(null);
-              setDraggedFolderId(null);
-              setActiveFolderInsertion(null);
+            onDragLeave={(event) => {
+              if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setActiveDrop(null);
+            }}
+            onDrop={(event) => {
+              if (folders.some((candidate) => candidate.id === event.dataTransfer.getData(FOLDER_DRAG_TYPE))) {
+                if (activeFolderInsertion === null) {
+                  event.preventDefault();
+                  event.stopPropagation();
+                  setActiveDrop(null);
+                  setDraggedFolderId(null);
+                  folderDraggedIdRef.current = null;
+                  return;
+                }
+                dropFolder(event, activeFolderInsertion);
+              }
+              else dropInto(event, folder.id, folderItems.length);
             }}>
-            <button type="button" aria-label={`${folder.name} 폴더 ${folder.collapsed ? '펼치기' : '접기'}`}
-              aria-expanded={!folder.collapsed}
-              title={folder.name}
-              onClick={() => void onUpdateFolder(folder.id, { collapsed: !folder.collapsed })}>
-              <ChevronIcon direction={folder.collapsed ? 'right' : 'down'} /><FolderIcon />
-              <span className="folder-label">{folder.name}</span>
-            </button>
-            {folder.collapsed && <span className="folder-count"
-              aria-label={`${folder.name} 미완료 ${remaining}개`}>{remaining}</span>}
-            <div className="folder-overflow-actions">
-              <button type="button" aria-label={`${folder.name} 폴더 옵션`} aria-expanded={folderMenuId === folder.id}
-                onClick={() => setFolderMenuId((current) => current === folder.id ? null : folder.id)}>•••</button>
-              {folderMenuId === folder.id && <div className="folder-overflow-menu" role="menu">
-                <button type="button" onClick={() => {
-                  setFolderMenuId(null); setRenamingId(folder.id); setRename(folder.name);
-                }}>수정</button>
-                <button type="button" onClick={() => {
-                  setFolderMenuId(null); setFolderDeleteRequest({
-                    folder, hasImportedItems: folderItems.some((item) => item.type === 'IMPORTED_EVENT'),
-                  });
-                }}>삭제</button>
-              </div>}
+            <div className="todo-folder-header" draggable
+              onDragStart={(event) => {
+                event.stopPropagation();
+                event.dataTransfer.effectAllowed = 'move';
+                event.dataTransfer.setData(FOLDER_DRAG_TYPE, folder.id);
+                folderDraggedIdRef.current = folder.id;
+                measureFolderDragLayout(folderIndex);
+                setFolderInsertion(folderIndex + 1, folderIndex);
+                setDraggedFolderId(folder.id);
+              }}
+              onDragEnd={() => {
+                setActiveDrop(null);
+                folderDraggedIdRef.current = null;
+                folderActiveInsertionRef.current = null;
+                folderDragLayoutRef.current = null;
+                setFolderDragLayout(null);
+                setDraggedFolderId(null);
+                setActiveFolderInsertion(null);
+              }}>
+              <button type="button" aria-label={`${folder.name} 폴더 ${folder.collapsed ? '펼치기' : '접기'}`}
+                aria-expanded={!folder.collapsed}
+                title={folder.name}
+                onClick={() => void onUpdateFolder(folder.id, { collapsed: !folder.collapsed })}>
+                <ChevronIcon direction={folder.collapsed ? 'right' : 'down'} /><FolderIcon />
+                <span className="folder-label">{folder.name}</span>
+              </button>
+              {folder.collapsed && <span className="folder-count"
+                aria-label={`${folder.name} 미완료 ${remaining}개`}>{remaining}</span>}
+              <div className="folder-overflow-actions">
+                <button type="button" aria-label={`${folder.name} 폴더 옵션`} aria-expanded={folderMenuId === folder.id}
+                  onClick={() => setFolderMenuId((current) => current === folder.id ? null : folder.id)}>•••</button>
+                {folderMenuId === folder.id && <div className="folder-overflow-menu" role="menu">
+                  <button type="button" onClick={() => {
+                    setFolderMenuId(null); setRenamingId(folder.id); setRename(folder.name);
+                  }}>수정</button>
+                  <button type="button" onClick={() => {
+                    setFolderMenuId(null); setFolderDeleteRequest({
+                      folder, hasImportedItems: folderItems.some((item) => item.type === 'IMPORTED_EVENT'),
+                    });
+                  }}>삭제</button>
+                </div>}
+              </div>
             </div>
-          </div>
-          {renamingId === folder.id && <form className="library-create-form"
-            onSubmit={(event) => submitRename(event, folder)}>
-            <input autoFocus aria-label={`${folder.name} 폴더 이름`} maxLength={200} value={rename}
-              onChange={(event) => setRename(event.target.value)} />
-            <button type="submit">저장</button>
-          </form>}
-          {!folder.collapsed && (folderItems.length > 0
-            ? <TodoCards items={folderItems} folderId={folder.id} onSelect={onSelectItem}
-              onContextMenu={onContextMenu} onMove={onMove}
-              draggedItemKey={draggedItemKey} onDraggedItemChange={setDraggedItemKey}
-              activeGap={activeItemGap} onActiveGapChange={setActiveItemGap} />
-            : <p className="empty-folder">이 폴더는 비어 있습니다.</p>)}
+            {renamingId === folder.id && <form className="library-create-form"
+              onSubmit={(event) => submitRename(event, folder)}>
+              <input autoFocus aria-label={`${folder.name} 폴더 이름`} maxLength={200} value={rename}
+                onChange={(event) => setRename(event.target.value)} />
+              <button type="submit">저장</button>
+            </form>}
+            {!folder.collapsed && (folderItems.length > 0
+              ? <TodoCards items={folderItems} folderId={folder.id} onSelect={onSelectItem}
+                onContextMenu={onContextMenu} onMove={onMove}
+                draggedItemKey={draggedItemKey} onDraggedItemChange={setDraggedItemKey}
+                activeGap={activeItemGap} onActiveGapChange={setActiveItemGap} />
+              : null)}
           </section>
           {folderIndex === folders.length - 1 && <FolderDropSlot folderName={folder.name}
             insertionIndex={folders.length} after draggedFolderId={draggedFolderId}
-            activeInsertion={activeFolderInsertion} onActivate={(insertionIndex) => {
-              const sourceIndex = folders.findIndex((candidate) => candidate.id === draggedFolderId);
-              setActiveFolderInsertion(sourceIndex >= 0
-                && (insertionIndex === sourceIndex || insertionIndex === sourceIndex + 1) ? null : insertionIndex);
-            }}
+            activeInsertion={activeFolderInsertion} indicatorTop={folderIndicatorTop}
+            onActivate={setFolderInsertion}
             onDrop={dropFolder} />}
         </Fragment>;
       })}
     </div>
-    <div className="todo-library-root" aria-label="최상위 보관함에 놓기"
-      data-drop-active={activeDrop === 'root'} data-drop-eligible={Boolean(draggedItemKey)}
-      onDragEnter={(event) => { event.preventDefault(); setActiveDrop('root'); }}
-      onDragOver={(event) => { event.preventDefault(); event.dataTransfer.dropEffect = 'move'; }}
-      onDragLeave={(event) => {
-        if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setActiveDrop(null);
-      }}
-      onDrop={(event) => dropInto(event, null, rootItems.length)}>
-      <TodoCards items={rootItems} folderId={null} onSelect={onSelectItem}
-        onContextMenu={onContextMenu} onMove={onMove}
-        draggedItemKey={draggedItemKey} onDraggedItemChange={setDraggedItemKey}
-        activeGap={activeItemGap} onActiveGapChange={setActiveItemGap} />
-      {items.length === 0
-        && <p className="todo-library-empty">
-          <span>나중에 정할 Todo를</span>
-          <span>여기에 보관해 보세요.</span>
-        </p>}
-    </div></>}
+      <div className="todo-library-root" aria-label="최상위 보관함에 놓기"
+        data-drop-active={activeDrop === 'root'} data-drop-eligible={Boolean(draggedItemKey)}
+        onDragEnter={(event) => { event.preventDefault(); setActiveDrop('root'); }}
+        onDragOver={(event) => { event.preventDefault(); event.dataTransfer.dropEffect = 'move'; }}
+        onDragLeave={(event) => {
+          if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setActiveDrop(null);
+        }}
+        onDrop={(event) => dropInto(event, null, rootItems.length)}>
+        <TodoCards items={rootItems} folderId={null} onSelect={onSelectItem}
+          onContextMenu={onContextMenu} onMove={onMove}
+          draggedItemKey={draggedItemKey} onDraggedItemChange={setDraggedItemKey}
+          activeGap={activeItemGap} onActiveGapChange={setActiveItemGap} />
+        {rootItems.length === 0
+          && <p className="todo-library-empty">
+            <span>나중에 정할 일정을</span>
+            <span>여기로 드래그 하거나 추가해 보세요.</span>
+          </p>}
+        <button className="library-add-card" type="button" aria-label="일정 또는 폴더 추가하기"
+          aria-expanded={createMenuOpen} onClick={() => setCreateMenuOpen((value) => !value)}>
+          <span className="library-add-card-symbol" aria-hidden="true">＋</span>
+          <span>일정 또는 폴더 추가하기</span>
+        </button>
+        {createMenuOpen && <div className="library-create-menu library-add-card-menu" role="menu">
+          <button type="button" onClick={() => { closeForms(); onCreateTodo(); }}>일정 생성하기</button>
+          <button type="button" onClick={() => {
+            setCreateMenuOpen(false); setCreatingFolder(true); setRenamingId(null);
+          }}>폴더 생성하기</button>
+        </div>}
+      </div></>}
     {folderDeleteRequest && createPortal(<FolderDeleteDialog
       folder={folderDeleteRequest.folder}
       hasImportedItems={folderDeleteRequest.hasImportedItems}
@@ -306,13 +406,15 @@ export function TodoLibrary({
 }
 
 function FolderDropSlot({
-  folderName, insertionIndex, after = false, draggedFolderId, activeInsertion, onActivate, onDrop,
+  folderName, insertionIndex, after = false, draggedFolderId, activeInsertion, indicatorTop = 0,
+  onActivate, onDrop,
 }: {
   folderName: string;
   insertionIndex: number;
   after?: boolean;
   draggedFolderId: string | null;
   activeInsertion: number | null;
+  indicatorTop?: number;
   onActivate(insertionIndex: number): void;
   onDrop(event: DragEvent, insertionIndex: number): void;
 }) {
@@ -320,6 +422,7 @@ function FolderDropSlot({
   return <div className={`folder-drop-slot${active ? ' is-drop-gap' : ''}`}
     aria-label={`${folderName} 폴더 ${after ? '뒤' : '앞'}에 삽입`}
     data-visible={Boolean(draggedFolderId)} data-gap-open={active}
+    style={active ? { '--drop-indicator-top': `${indicatorTop}px` } as React.CSSProperties : undefined}
     onDragEnter={(event) => {
       if (!draggedFolderId && !event.dataTransfer.getData(FOLDER_DRAG_TYPE)) return;
       event.preventDefault();
@@ -377,92 +480,181 @@ function TodoCards({
   activeGap: string | null;
   onActiveGapChange(gap: string | null): void;
 }) {
-  const activeInsertionRef = useRef<number | null>(null);
+  const surfaceRef = useRef<HTMLUListElement>(null);
   const listRef = useRef<HTMLUListElement>(null);
+  const [dragLayout, setDragLayout] = useState<{
+    cardHeight: number;
+    cardDistance: number;
+    insertionTops: number[];
+  } | null>(null);
+  const dragLayoutRef = useRef<typeof dragLayout>(null);
+  const draggedKeyRef = useRef<string | null>(null);
+  const orderedKeysRef = useRef<string[]>([]);
+  const [activeInsertion, setActiveInsertionState] = useState<number | null>(null);
+  const activeInsertionRef = useRef<number | null>(null);
+  const orderedKeys = items.map(calendarItemKey);
+  orderedKeysRef.current = orderedKeys;
+  const draggedIndex = draggedItemKey ? orderedKeys.indexOf(draggedItemKey) : -1;
+  const preview = dragLayout && draggedIndex >= 0 && activeInsertion !== null
+    ? createTodoTransformPreview(items.length, draggedIndex, activeInsertion, dragLayout.cardDistance)
+    : null;
+  const indicatorTop = preview
+    ? dragLayout?.insertionTops[preview.destinationIndex] ?? 0
+    : dragLayout && activeInsertion !== null
+      ? dragLayout.insertionTops[activeInsertion] ?? dragLayout.insertionTops.at(-1) ?? 0
+      : 0;
 
   useEffect(() => {
     if (!draggedItemKey) {
       activeInsertionRef.current = null;
-      listRef.current?.style.removeProperty('--library-drag-source-shift');
+      draggedKeyRef.current = null;
+      dragLayoutRef.current = null;
+      setDragLayout(null);
+      setActiveInsertionState(null);
     }
   }, [draggedItemKey]);
 
+  function sourceIndexFor(itemKey: string | null) {
+    return itemKey ? orderedKeysRef.current.indexOf(itemKey) : -1;
+  }
+
+  function measureDragLayout(sourceIndex = sourceIndexFor(draggedKeyRef.current)) {
+    const list = listRef.current;
+    const cards = Array.from(list?.querySelectorAll<HTMLElement>('[data-library-card="true"]') ?? []);
+    const bounds = cards.map((card) => card.getBoundingClientRect());
+    const listTop = list?.getBoundingClientRect().top ?? 0;
+    const fallbackHeight = bounds.find((bound) => bound.height > 0)?.height ?? 48;
+    const cardTops = cards.map((card, index) => (
+      index === 0 || card.offsetTop > 0 ? card.offsetTop : bounds[index].top - listTop
+    ));
+    const cardHeights = cards.map((card, index) => bounds[index].height || card.offsetHeight || fallbackHeight);
+    const insertionLayout = createTodoInsertionLayout(cardTops, cardHeights, sourceIndex);
+    const layout = {
+      cardHeight: insertionLayout.sourceHeight,
+      cardDistance: insertionLayout.sourceDistance,
+      insertionTops: insertionLayout.insertionTops,
+    };
+    dragLayoutRef.current = layout;
+    setDragLayout(layout);
+    return layout;
+  }
+
+  function setActiveInsertion(insertionIndex: number | null, sourceIndex = sourceIndexFor(draggedKeyRef.current)) {
+    const normalized = insertionIndex !== null && sourceIndex >= 0
+      && (insertionIndex === sourceIndex || insertionIndex === sourceIndex + 1)
+      ? sourceIndex + 1 : insertionIndex;
+    if (activeInsertionRef.current === normalized) return;
+    activeInsertionRef.current = normalized;
+    setActiveInsertionState(normalized);
+    onActiveGapChange(normalized === null ? null : `${folderId ?? 'root'}:${normalized}`);
+  }
+
+  function insertionAtPointer(pointerY: number, itemKey = draggedKeyRef.current) {
+    const list = listRef.current;
+    if (!list) return null;
+    const sourceIndex = sourceIndexFor(itemKey);
+    const layout = dragLayoutRef.current ?? measureDragLayout(sourceIndex);
+    return renderedInsertionAtPointer(
+      pointerY, list.getBoundingClientRect().top, layout.insertionTops, layout.cardHeight, sourceIndex,
+    );
+  }
+
+  function trackDragPointer(event: { clientX: number; clientY: number }) {
+    const source = draggedKeyRef.current;
+    if (!source || sourceIndexFor(source) < 0 || !surfaceRef.current || !listRef.current) return;
+    const bounds = surfaceRef.current.getBoundingClientRect();
+    const inside = event.clientX >= bounds.left && event.clientX <= bounds.right
+      && event.clientY >= bounds.top && event.clientY <= bounds.bottom;
+    if (!inside) {
+      if (activeInsertionRef.current !== null) setActiveInsertion(null);
+      return;
+    }
+    const insertionIndex = insertionAtPointer(event.clientY);
+    if (insertionIndex !== null) setActiveInsertion(insertionIndex);
+  }
+
+  useEffect(() => {
+    document.addEventListener('drag', trackDragPointer as unknown as EventListener, true);
+    return () => document.removeEventListener('drag', trackDragPointer as unknown as EventListener, true);
+  }, []);
+
   if (items.length === 0) return null;
-  const visibleItems = items.filter((item) => calendarItemKey(item) !== draggedItemKey);
-  const draggedIndex = items.findIndex((item) => calendarItemKey(item) === draggedItemKey);
 
   async function dropAt(event: DragEvent, rawIndex: number) {
     event.preventDefault();
     event.stopPropagation();
     const source = event.dataTransfer.getData(CALENDAR_DRAG_TYPE) || draggedItemKey;
     if (!source) return;
-    const orderedKeys = items
+    const sourceIndex = items.findIndex((item) => calendarItemKey(item) === source);
+    const visibleInsertionIndex = Math.max(0, Math.min(
+      items.length - (sourceIndex >= 0 ? 1 : 0),
+      rawIndex - (sourceIndex >= 0 && sourceIndex < rawIndex ? 1 : 0),
+    ));
+    const nextKeys = items
       .filter((item) => calendarItemKey(item) !== source)
       .map(calendarItemKey);
-    orderedKeys.splice(rawIndex, 0, source);
-    activeInsertionRef.current = null;
+    nextKeys.splice(visibleInsertionIndex, 0, source);
+    setActiveInsertion(null);
+    dragLayoutRef.current = null;
+    setDragLayout(null);
     onDraggedItemChange(null);
-    onActiveGapChange(null);
-    await Promise.all(orderedKeys.map((itemKey, displayOrder) =>
+    await Promise.all(nextKeys.map((itemKey, displayOrder) =>
       onMove(itemKey, folderId, displayOrder)));
   }
 
-  function activateCardGap(event: DragEvent<HTMLElement>, targetIndex: number) {
-    const source = draggedItemKey || event.dataTransfer.getData(CALENDAR_DRAG_TYPE);
-    if (!source) return;
-    event.preventDefault();
-    event.stopPropagation();
-    event.dataTransfer.dropEffect = 'move';
-    const bounds = event.currentTarget.getBoundingClientRect();
-    const insertionIndex = targetIndex
-      + (event.clientY < bounds.top + bounds.height / 2 ? 0 : 1);
-    activeInsertionRef.current = insertionIndex;
-    onActiveGapChange(`${folderId ?? 'root'}:${insertionIndex}`);
-  }
-
-  return <ul ref={listRef} className="sidebar-todo-list">
+  return <ul ref={(node) => { listRef.current = node; surfaceRef.current = node; }} className="sidebar-todo-list"
+    data-dragging={Boolean(draggedItemKey)}
+    onDrag={trackDragPointer}
+    style={dragLayout === null ? undefined : { '--drag-card-height': `${dragLayout.cardHeight}px` } as React.CSSProperties}>
     {items.map((item, index) => {
       const itemKey = calendarItemKey(item);
       const isDragSource = draggedItemKey === itemKey;
-      const renderedIndex = index - (draggedIndex >= 0 && draggedIndex < index ? 1 : 0);
+      const renderedIndex = index;
       const subject = item.courseName ?? (item.type === 'PERSONAL_TODO' ? DEFAULT_TODO_SUBJECT : null);
       const deadline = deadlineLabel(item.endsAt, seoulDateKey(new Date().toISOString()), item.allDay);
       return <Fragment key={itemKey}>
-        <LibraryDropGap folderId={folderId} index={renderedIndex} suppressed={isDragSource}
+        <LibraryDropGap folderId={folderId} index={renderedIndex} suppressed={activeInsertion !== renderedIndex}
           label={`${item.title} Todo 앞에 놓기`}
-          draggedItemKey={draggedItemKey} activeGap={activeGap}
-          onActiveGapChange={(gap) => {
-            activeInsertionRef.current = renderedIndex;
-            onActiveGapChange(gap);
-          }} onDrop={dropAt} />
+          draggedItemKey={draggedItemKey} activeGap={activeGap} indicatorTop={indicatorTop}
+          onActiveGapChange={() => setActiveInsertion(renderedIndex)} onDrop={dropAt} />
         <li draggable aria-label={item.title} title={item.title}
           className={isDragSource ? 'is-drag-source' : ''}
           data-drag-source={isDragSource}
-          style={{ '--item-color': item.color } as React.CSSProperties}
+          data-library-card="true"
+          data-library-index={renderedIndex}
+          data-preview-shift={preview?.shifts[index] ?? 0}
+          style={{
+            '--item-color': item.color,
+            '--preview-shift': `${preview?.shifts[index] ?? 0}px`,
+          } as React.CSSProperties}
           onContextMenu={(event) => {
             event.preventDefault();
             onContextMenu?.(item, event.clientX, event.clientY);
           }}
           onDragStart={(event) => {
             useCardAsDragPreview(event, 'sidebar-todo-list');
-            const bounds = event.currentTarget.getBoundingClientRect();
-            const listStyle = window.getComputedStyle(event.currentTarget.parentElement!);
-            const rowGap = Number.parseFloat(listStyle.rowGap || listStyle.gap) || 0;
-            listRef.current?.style.setProperty(
-              '--library-drag-source-shift',
-              `${bounds.height + rowGap}px`,
-            );
             event.dataTransfer.effectAllowed = 'move';
             event.dataTransfer.setData(CALENDAR_DRAG_TYPE, itemKey);
-            activeInsertionRef.current = null;
+            draggedKeyRef.current = itemKey;
+            measureDragLayout(index);
+            setActiveInsertion(index + 1, index);
             onDraggedItemChange(itemKey);
           }}
           onDragEnd={() => {
-            activeInsertionRef.current = null;
+            setActiveInsertion(null);
+            dragLayoutRef.current = null;
+            setDragLayout(null);
+            draggedKeyRef.current = null;
             onDraggedItemChange(null);
-            onActiveGapChange(null);
           }}
-          onDragOver={(event) => activateCardGap(event, renderedIndex)}
+          onDragOver={(event) => {
+            event.preventDefault();
+            event.dataTransfer.dropEffect = 'move';
+            const bounds = event.currentTarget.getBoundingClientRect();
+            const insertionIndex = renderedIndex
+              + (event.clientY < bounds.top + bounds.height / 2 ? 0 : 1);
+            if (insertionIndex !== null) setActiveInsertion(insertionIndex);
+          }}
           onDrop={(event) => void dropAt(
             event,
             activeInsertionRef.current ?? renderedIndex,
@@ -480,20 +672,19 @@ function TodoCards({
           {item.important && <ImportantBadge />}
         </li>
         {index === items.length - 1
-          && <LibraryDropGap folderId={folderId} index={visibleItems.length}
-          suppressed={isDragSource}
-          label={`${item.title} Todo 뒤에 놓기`} draggedItemKey={draggedItemKey}
-          activeGap={activeGap} onActiveGapChange={(gap) => {
-            activeInsertionRef.current = visibleItems.length;
-            onActiveGapChange(gap);
-          }} onDrop={dropAt} />}
+          && <LibraryDropGap folderId={folderId} index={items.length}
+            suppressed={activeInsertion !== items.length}
+            label={`${item.title} Todo 뒤에 놓기`} draggedItemKey={draggedItemKey}
+            activeGap={activeGap} indicatorTop={indicatorTop}
+            onActiveGapChange={() => setActiveInsertion(items.length)} onDrop={dropAt} />}
       </Fragment>;
     })}
   </ul>;
 }
 
 function LibraryDropGap({
-  folderId, index, label, draggedItemKey, activeGap, suppressed = false, onActiveGapChange, onDrop,
+  folderId, index, label, draggedItemKey, activeGap, suppressed = false, indicatorTop = 0,
+  onActiveGapChange, onDrop,
 }: {
   folderId: string | null;
   index: number;
@@ -501,6 +692,7 @@ function LibraryDropGap({
   draggedItemKey: string | null;
   activeGap: string | null;
   suppressed?: boolean;
+  indicatorTop?: number;
   onActiveGapChange(gap: string | null): void;
   onDrop(event: DragEvent, index: number): void;
 }) {
@@ -509,15 +701,14 @@ function LibraryDropGap({
   return <li className={`library-drop-slot${active ? ' is-drop-gap' : ''}`}
     aria-label={label} data-visible={Boolean(draggedItemKey)}
     data-active={active} data-gap-open={active} data-suppressed={suppressed}
+    style={active ? { '--drop-indicator-top': `${indicatorTop}px` } as React.CSSProperties : undefined}
     onDragEnter={(event) => {
-      if (suppressed) return;
       if (!draggedItemKey && !event.dataTransfer.getData(CALENDAR_DRAG_TYPE)) return;
       event.preventDefault();
       event.stopPropagation();
       onActiveGapChange(gapKey);
     }}
     onDragOver={(event) => {
-      if (suppressed) return;
       event.preventDefault();
       event.stopPropagation();
       event.dataTransfer.dropEffect = 'move';

@@ -118,7 +118,7 @@ it('adds, edits, and deletes named colors inline', async () => {
   fireEvent.click(screen.getByRole('button', { name: '기본 색상 1 색상 선택 열기' }));
   expect(screen.getAllByRole('option', { name: /색상 선택/ })).toHaveLength(2);
   expect(screen.queryByRole('radio', { name: /색상/ })).not.toBeInTheDocument();
-  fireEvent.click(screen.getByRole('button', { name: '색상 추가' }));
+  fireEvent.click(screen.getByRole('button', { name: '색상 추가하기' }));
   expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   fireEvent.change(screen.getByLabelText('색상 이름'), { target: { value: '운영체제' } });
   fireEvent.change(screen.getByLabelText('HEX 색상'), { target: { value: '#ABCDEF' } });

@@ -9,7 +9,7 @@ it('starts collapsed, remembers expansion, and submits a weekly weekday schedule
   expect(screen.queryByRole('button', { name: '새 반복 일정' })).not.toBeInTheDocument();
   fireEvent.click(screen.getByRole('button', { name: '반복 일정 펼치기' }));
   expect(localStorage.getItem('serinder.recurring-schedules-expanded')).toBe('true');
-  fireEvent.click(screen.getByRole('button', { name: '새 반복 일정' }));
+  fireEvent.click(screen.getByRole('button', { name: '반복 일정 추가하기' }));
   const editor = screen.getByRole('form', { name: '반복 일정 편집' });
   expect(editor.closest('.recurring-schedules')).toBeNull();
   expect(editor.parentElement?.parentElement).toBe(document.body);
@@ -77,7 +77,7 @@ it('allows a fixed deadline after the final occurrence even when the registratio
   localStorage.setItem('serinder.recurring-schedules-expanded', 'true');
   render(<RecurringSchedules schedules={[]} onCreate={onCreate} onUpdate={vi.fn()} onDelete={vi.fn()} />);
 
-  fireEvent.click(screen.getByRole('button', { name: '새 반복 일정' }));
+  fireEvent.click(screen.getByRole('button', { name: '반복 일정 추가하기' }));
   fireEvent.change(screen.getByLabelText('반복 일정 이름'), { target: { value: '월요일 강의' } });
   fireEvent.change(screen.getByLabelText('언제부터 등록할까요?'), { target: { value: '2026-09-01' } });
   fireEvent.change(screen.getByLabelText('언제까지 등록할까요?'), { target: { value: '2026-09-13' } });
@@ -91,4 +91,17 @@ it('allows a fixed deadline after the final occurrence even when the registratio
   await waitFor(() => expect(onCreate).toHaveBeenCalledWith(expect.objectContaining({
     weekday: 'MONDAY', fixedDeadline: '2026-09-12',
   })));
+});
+
+it('hides the empty helper after the first recurring schedule and shows an in-list add card', () => {
+  localStorage.setItem('serinder.recurring-schedules-expanded', 'true');
+  render(<RecurringSchedules schedules={[{
+    id: 'repeat-1', baseTitle: '자료구조', registrationStartDate: '2026-09-01',
+    registrationEndDate: '2026-12-01', weekday: 'MONDAY', deadlineMode: 'SAME_DAY',
+    fixedDeadline: null, relativeAmount: null, color: '#2563EB', important: false, occurrences: [],
+  }]} onCreate={vi.fn()} onUpdate={vi.fn()} onDelete={vi.fn()} />);
+
+  expect(screen.queryByText('매주 올라오는 강의를 미리 등록해 보세요.')).not.toBeInTheDocument();
+  expect(screen.getByRole('button', { name: '반복 일정 추가하기' })).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: '새 반복 일정' })).not.toBeInTheDocument();
 });

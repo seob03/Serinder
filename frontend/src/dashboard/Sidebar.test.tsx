@@ -31,7 +31,7 @@ it('creates and renames a top-level todo folder', () => {
   render(<Sidebar view="all" onView={vi.fn()} folders={[folder]} todos={[]}
     onCreateFolder={onCreateFolder} onUpdateFolder={onUpdateFolder} onDeleteFolder={vi.fn()} />);
 
-  fireEvent.click(screen.getByRole('button', { name: '보관함에 추가' }));
+  fireEvent.click(screen.getByRole('button', { name: '일정 또는 폴더 추가하기' }));
   fireEvent.click(screen.getByRole('button', { name: '폴더 생성하기' }));
   fireEvent.change(screen.getByLabelText('새 폴더 이름'), { target: { value: '개인' } });
   fireEvent.submit(screen.getByLabelText('새 폴더 이름').closest('form')!);

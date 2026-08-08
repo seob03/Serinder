@@ -59,3 +59,20 @@ it('closes the floating panel with Escape or an outside pointer', () => {
   fireEvent.pointerDown(screen.getByRole('button', { name: '바깥' }));
   expect(screen.queryByRole('listbox', { name: '할 일 색상 선택' })).not.toBeInTheDocument();
 });
+
+it('keeps add and edit controls inside card-sized palette items', () => {
+  render(<TodoColorPalette palette={palette} value="#7B2336" name="todo-color"
+    onChange={vi.fn()} onAddColor={vi.fn()} onUpdateColor={vi.fn()} />);
+
+  fireEvent.click(screen.getByRole('button', { name: '기본 색상 1 색상 선택 열기' }));
+  fireEvent.click(screen.getByRole('button', { name: '색상 추가하기' }));
+
+  expect(screen.getByRole('textbox', { name: '색상 이름' })).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: '색상 추가하기' })).not.toBeInTheDocument();
+  expect(screen.getAllByLabelText('색상 선택').length).toBeGreaterThanOrEqual(1);
+  expect(screen.getByLabelText('색상 이름')).toHaveAttribute('placeholder', '예: 운영체제, 시험 준비');
+  expect(screen.getByLabelText('HEX 색상')).toBeInTheDocument();
+  expect(screen.queryByText('색상 이름', { selector: 'label' })).not.toBeInTheDocument();
+  expect(screen.queryByText('색상 선택', { selector: 'label' })).not.toBeInTheDocument();
+  expect(screen.queryByText('HEX 색상', { selector: 'label' })).not.toBeInTheDocument();
+});

@@ -167,11 +167,17 @@ export function TodoColorPalette({
             </div>
           </>}
         </div>)}
+        {editingId === 'new' && <div className="named-color-item named-color-item-editor">
+          <ColorEditor label={label} hex={hex} pending={pending}
+            submitLabel="추가 완료" error={error}
+            onLabel={setLabel} onHex={setHex} onCancel={() => setEditingId(null)} onSubmit={submit} />
+        </div>}
+        {editingId !== 'new' && <button className="named-color-add-card" type="button"
+          aria-label="색상 추가하기" onClick={beginAdd}>
+          <span aria-hidden="true">＋</span>
+          <span>색상 추가하기</span>
+        </button>}
       </div>
-      {editingId === 'new' ? <ColorEditor label={label} hex={hex} pending={pending}
-        submitLabel="추가 완료" error={error}
-        onLabel={setLabel} onHex={setHex} onCancel={() => setEditingId(null)} onSubmit={submit} />
-        : <button className="named-color-add" type="button" aria-label="색상 추가" onClick={beginAdd}>＋</button>}
     </div>}
     {notice && <div className="palette-toast" role="status">{notice}</div>}
     {editingId === null && error && <p className="form-error" role="alert">{error}</p>}
@@ -192,19 +198,19 @@ function ColorEditor({
   onSubmit(): void;
 }) {
   return <div className="named-color-editor">
-    <label className="named-color-name">색상 이름
-      <input aria-label="색상 이름" maxLength={100} placeholder="예: 운영체제, 시험 준비"
-        value={label} onChange={(event) => onLabel(event.target.value)} autoFocus />
-    </label>
-    <label className="named-color-picker">색상 선택
+    <label className="named-color-picker" aria-label="색상 선택">
+      <span className="named-color-editor-swatch"
+        style={{ background: HEX_PATTERN.test(hex.toUpperCase()) ? hex : '#7B2336' }} />
       <input aria-label="색상 선택" type="color"
         value={HEX_PATTERN.test(hex.toUpperCase()) ? hex : '#7B2336'}
         onChange={(event) => onHex(event.target.value.toUpperCase())} />
+      <span className="named-color-editor-hex">{hex}</span>
     </label>
-    <label className="named-color-hex-input">HEX 색상
-      <input aria-label="HEX 색상" value={hex}
-        onChange={(event) => onHex(event.target.value.toUpperCase())} />
-    </label>
+    <input className="named-color-name-input" aria-label="색상 이름" maxLength={100}
+      placeholder="예: 운영체제, 시험 준비" value={label}
+      onChange={(event) => onLabel(event.target.value)} autoFocus />
+    <input className="named-color-hex-input" aria-label="HEX 색상" value={hex}
+      onChange={(event) => onHex(event.target.value.toUpperCase())} />
     <div className="named-color-editor-actions">
       <button className="quiet-button" type="button" disabled={pending} onClick={onCancel}>취소</button>
       <button className="primary-button" type="button" disabled={pending} onClick={onSubmit}>{submitLabel}</button>

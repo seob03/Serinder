@@ -105,12 +105,12 @@ it('creates todos and folders from one add menu', () => {
     onCreateFolder={onCreateFolder} onUpdateFolder={vi.fn()} onDeleteFolder={vi.fn()}
     onSelectItem={vi.fn()} onMove={vi.fn()} />);
 
-  fireEvent.click(screen.getByRole('button', { name: '보관함에 추가' }));
+  fireEvent.click(screen.getByRole('button', { name: '일정 또는 폴더 추가하기' }));
   fireEvent.click(screen.getByRole('button', { name: '일정 생성하기' }));
   expect(onCreateTodo).toHaveBeenCalledOnce();
   expect(screen.queryByPlaceholderText('일정 이름')).not.toBeInTheDocument();
 
-  fireEvent.click(screen.getByRole('button', { name: '보관함에 추가' }));
+  fireEvent.click(screen.getByRole('button', { name: '일정 또는 폴더 추가하기' }));
   fireEvent.click(screen.getByRole('button', { name: '폴더 생성하기' }));
   expect(screen.getByPlaceholderText('폴더명')).toBeInTheDocument();
   fireEvent.change(screen.getByLabelText('새 폴더 이름'), { target: { value: '개인' } });
@@ -204,7 +204,7 @@ it('closes creation forms on outside interaction and view changes', () => {
   const { rerender } = render(<><TodoLibrary folders={[]} items={[]} onCreateTodo={vi.fn()}
     onCreateFolder={vi.fn()} onUpdateFolder={vi.fn()} onDeleteFolder={vi.fn()}
     onSelectItem={vi.fn()} onMove={vi.fn()} interactionResetKey="month" /><button>바깥</button></>);
-  fireEvent.click(screen.getByRole('button', { name: '보관함에 추가' }));
+  fireEvent.click(screen.getByRole('button', { name: '일정 또는 폴더 추가하기' }));
   fireEvent.click(screen.getByRole('button', { name: '폴더 생성하기' }));
   rerender(<><TodoLibrary folders={[]} items={[]} onCreateTodo={vi.fn()}
     onCreateFolder={vi.fn()} onUpdateFolder={vi.fn()} onDeleteFolder={vi.fn()}
@@ -446,8 +446,8 @@ it('shows one-line guidance when the library has no todos', () => {
     onCreateFolder={vi.fn()} onUpdateFolder={vi.fn()} onDeleteFolder={vi.fn()}
     onSelectItem={vi.fn()} onMove={vi.fn()} />);
   const dropZone = screen.getByLabelText('최상위 보관함에 놓기');
-  expect(dropZone).toContainElement(screen.getByText('나중에 정할 Todo를').closest('p'));
-  expect(dropZone).toHaveTextContent('나중에 정할 Todo를여기에 보관해 보세요.');
+  expect(dropZone).toContainElement(screen.getByText('나중에 정할 일정을').closest('p'));
+  expect(dropZone).toHaveTextContent('나중에 정할 일정을여기로 드래그 하거나 추가해 보세요.');
 });
 
 it('opens a context menu request from a whole library card', () => {
@@ -459,4 +459,62 @@ it('opens a context menu request from a whole library card', () => {
 
   fireEvent.contextMenu(screen.getByRole('listitem', { name: '루트 Todo' }), { clientX: 15, clientY: 25 });
   expect(onContextMenu).toHaveBeenCalledWith(root, 15, 25);
+});
+
+it('keeps the root guidance visible when only a folder contains todos', () => {
+  render(<TodoLibrary folders={folders} items={[todo('nested', '폴더 안 Todo', 'physics')]}
+    onCreateTodo={vi.fn()} onCreateFolder={vi.fn()} onUpdateFolder={vi.fn()}
+    onDeleteFolder={vi.fn()} onSelectItem={vi.fn()} onMove={vi.fn()} />);
+
+  expect(screen.getByLabelText('최상위 보관함에 놓기'))
+    .toHaveTextContent('나중에 정할 일정을여기로 드래그 하거나 추가해 보세요.');
+  expect(screen.queryByText('이 폴더는 비어 있습니다.')).not.toBeInTheDocument();
+});
+
+it('renders archive add cards inside the list instead of a header-only plus button', () => {
+  render(<TodoLibrary folders={[]} items={[]} onCreateTodo={vi.fn()}
+    onCreateFolder={vi.fn()} onUpdateFolder={vi.fn()} onDeleteFolder={vi.fn()}
+    onSelectItem={vi.fn()} onMove={vi.fn()} />);
+
+  expect(screen.getByRole('button', { name: '일정 또는 폴더 추가하기' })).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: '보관함에 추가' })).not.toBeInTheDocument();
+});
+
+it('uses the same pointer-tracked preview for archive cards as the daily todo list', () => {
+  const dataTransfer = {
+    setData: vi.fn(), getData: vi.fn().mockReturnValue('PERSONAL_TODO:first'),
+    types: ['application/x-serinder-item'], effectAllowed: '', dropEffect: '',
+  };
+  render(<TodoLibrary folders={[]} items={[
+    { ...todo('first', '첫 번째', null), displayOrder: 0 },
+    { ...todo('second', '두 번째', null), displayOrder: 1 },
+    { ...todo('third', '세 번째', null), displayOrder: 2 },
+  ]} onCreateTodo={vi.fn()} onCreateFolder={vi.fn()} onUpdateFolder={vi.fn()}
+    onDeleteFolder={vi.fn()} onSelectItem={vi.fn()} onMove={vi.fn()} />);
+
+  const cards = screen.getAllByRole('listitem').filter((item) => !item.classList.contains('library-drop-slot'));
+  cards.forEach((card, index) => {
+    vi.spyOn(card, 'getBoundingClientRect').mockReturnValue({
+      top: index * 60, bottom: index * 60 + 48, left: 0, right: 240, width: 240, height: 48,
+      x: 0, y: index * 60, toJSON: () => ({}),
+    });
+    Object.defineProperty(card, 'offsetTop', { configurable: true, value: index * 60 });
+    Object.defineProperty(card, 'offsetHeight', { configurable: true, value: 48 });
+  });
+  const list = cards[0].parentElement!;
+  vi.spyOn(list, 'getBoundingClientRect').mockReturnValue({
+    top: 0, bottom: 180, left: 0, right: 240, width: 240, height: 180,
+    x: 0, y: 0, toJSON: () => ({}),
+  });
+
+  fireEvent.dragStart(cards[0], { dataTransfer });
+  const drag = createEvent.drag(list, { dataTransfer });
+  Object.defineProperty(drag, 'clientX', { value: 120 });
+  Object.defineProperty(drag, 'clientY', { value: 125 });
+  fireEvent(list, drag);
+
+  expect(cards[0]).toHaveAttribute('data-drag-source', 'true');
+  expect(cards[1]).toHaveAttribute('data-preview-shift');
+  expect(cards[2]).toHaveAttribute('data-preview-shift');
+  expect(screen.getByLabelText('세 번째 Todo 뒤에 놓기')).toHaveAttribute('data-gap-open', 'true');
 });
