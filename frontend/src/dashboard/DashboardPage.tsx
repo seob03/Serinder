@@ -302,14 +302,32 @@ export function DashboardPage() {
   }
 
   async function reorderLibrary(folderId: string | null, itemKeys: string[]) {
-    const before = todoLibrary;
-    const orderByKey = new Map(itemKeys.map((itemKey, displayOrder) => [itemKey, displayOrder]));
-    setTodoLibrary((current) => current.map((item) => {
-      const displayOrder = orderByKey.get(`${item.type}:${item.id}`);
-      return displayOrder === undefined ? item : { ...item, folderId, displayOrder };
-    }));
+    const beforeItems = items;
+    const beforeLibrary = todoLibrary;
+    const available = [...items, ...todoLibrary];
+    const folderName = folders.find((folder) => folder.id === folderId)?.name ?? null;
+    const reordered = itemKeys.flatMap((itemKey, displayOrder) => {
+      const item = findItem(available, itemKey);
+      return item ? [{
+        ...item,
+        scheduledDate: null,
+        inLibrary: true,
+        userModified: true,
+        folderId,
+        folderName,
+        displayOrder,
+      }] : [];
+    });
+    const reorderedKeys = new Set(reordered.map((item) => `${item.type}:${item.id}`));
+    invalidateCalendarCache();
+    setItems((current) => current.filter((item) => !reorderedKeys.has(`${item.type}:${item.id}`)));
+    setTodoLibrary((current) => [
+      ...current.filter((item) => item.folderId !== folderId
+        && !reorderedKeys.has(`${item.type}:${item.id}`)),
+      ...reordered,
+    ]);
     try {
-      await reorderLibraryItems(folderId, itemKeys.map((itemKey, displayOrder) => {
+      const saved = await reorderLibraryItems(folderId, itemKeys.map((itemKey, displayOrder) => {
         const separator = itemKey.indexOf(':');
         return {
           type: itemKey.slice(0, separator) as CalendarItem['type'],
@@ -317,8 +335,12 @@ export function DashboardPage() {
           displayOrder,
         };
       }));
+      const savedKeys = new Set(saved.map((item) => `${item.type}:${item.id}`));
+      setItems((current) => current.filter((item) => !savedKeys.has(`${item.type}:${item.id}`)));
+      setTodoLibrary(saved);
     } catch {
-      setTodoLibrary(before);
+      setItems(beforeItems);
+      setTodoLibrary(beforeLibrary);
       setError('보관함 순서를 저장하지 못했습니다. 이전 순서로 되돌렸습니다.');
     }
   }

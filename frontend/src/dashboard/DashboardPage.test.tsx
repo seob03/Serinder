@@ -532,6 +532,77 @@ it('loads the full todo library independently from the visible calendar range', 
   expect(requests.some((request) => new URL(request.url).pathname === '/api/calendar-items/library')).toBe(true);
 });
 
+it('keeps the saved library order after dropping one archived Todo after another', async () => {
+  todoLibrary = [
+    personal('todo-first', '보관 첫 번째', '2035-01-01T00:00:00Z', {
+      displayOrder: 0, scheduledDate: null, inLibrary: true,
+    }),
+    personal('todo-second', '보관 두 번째', '2035-01-02T00:00:00Z', {
+      displayOrder: 1, scheduledDate: null, inLibrary: true,
+    }),
+  ];
+  render(<DashboardPage />);
+
+  const data = new Map<string, string>();
+  const dataTransfer = {
+    setData: vi.fn((type: string, value: string) => data.set(type, value)),
+    getData: vi.fn((type: string) => data.get(type) ?? ''),
+    effectAllowed: '', dropEffect: '',
+  };
+  fireEvent.dragStart(await screen.findByRole('listitem', { name: '보관 첫 번째' }), { dataTransfer });
+  const target = screen.getByRole('listitem', { name: '보관 두 번째' });
+  fireEvent.dragOver(target, { dataTransfer });
+  fireEvent.drop(target, { dataTransfer });
+
+  await waitFor(() => expect(libraryCardTitles()).toEqual(['보관 두 번째', '보관 첫 번째']));
+  const reorder = requests.find((request) =>
+    new URL(request.url).pathname === '/api/calendar-items/library/reorder')!;
+  await expect(reorder.clone().json()).resolves.toEqual({
+    folderId: null,
+    items: [
+      { type: 'PERSONAL_TODO', id: 'todo-second', displayOrder: 0 },
+      { type: 'PERSONAL_TODO', id: 'todo-first', displayOrder: 1 },
+    ],
+  });
+});
+
+it('shows a calendar item in the library immediately after dropping it among archived Todos', async () => {
+  todoLibrary = [personal('todo-archived', '기존 보관 일정', '2035-01-01T00:00:00Z', {
+    displayOrder: 0, scheduledDate: null, inLibrary: true,
+  })];
+  render(<DashboardPage />);
+
+  const data = new Map<string, string>();
+  const dataTransfer = {
+    setData: vi.fn((type: string, value: string) => data.set(type, value)),
+    getData: vi.fn((type: string) => data.get(type) ?? ''),
+    effectAllowed: '', dropEffect: '',
+  };
+  fireEvent.dragStart(await screen.findByRole('listitem', { name: '운영체제 강의 일정' }), { dataTransfer });
+  const target = screen.getByRole('listitem', { name: '기존 보관 일정' });
+  fireEvent.dragOver(target, { dataTransfer });
+  fireEvent.drop(target, { dataTransfer });
+
+  expect(await screen.findByRole('button', { name: '운영체제 강의 할 일 열기' })).toBeInTheDocument();
+  expect(libraryCardTitles()).toContain('운영체제 강의');
+});
+
+it('shows a calendar item immediately when dropping it onto the empty root library surface', async () => {
+  render(<DashboardPage />);
+
+  const data = new Map<string, string>();
+  const dataTransfer = {
+    setData: vi.fn((type: string, value: string) => data.set(type, value)),
+    getData: vi.fn((type: string) => data.get(type) ?? ''),
+    effectAllowed: '', dropEffect: '',
+  };
+  fireEvent.dragStart(await screen.findByRole('listitem', { name: '운영체제 강의 일정' }), { dataTransfer });
+  fireEvent.drop(screen.getByLabelText('최상위 보관함에 놓기'), { dataTransfer });
+
+  expect(await screen.findByRole('button', { name: '운영체제 강의 할 일 열기' })).toBeInTheDocument();
+  expect(libraryCardTitles()).toEqual(['운영체제 강의']);
+});
+
 it('rolls an optimistic completion back when the API fails', async () => {
   failCompletion = true;
   render(<DashboardPage />);
@@ -588,6 +659,33 @@ async function handleFetch(input: RequestInfo | URL, init?: RequestInit) {
   }
   if (pathname === '/api/recurring-schedules' && request.method === 'GET') return json([]);
   if (pathname === '/api/calendar-items/library' && request.method === 'GET') return json(todoLibrary);
+  if (pathname === '/api/calendar-items/library/reorder' && request.method === 'POST') {
+    const body = await request.json() as {
+      folderId: string | null;
+      items: Array<{ type: CalendarItem['type']; id: string; displayOrder: number }>;
+    };
+    const available = [...items, ...todoLibrary];
+    const ordered = body.items.map((entry) => {
+      const source = available.find((item) => item.type === entry.type && item.id === entry.id)!;
+      return {
+        ...source,
+        scheduledDate: null,
+        inLibrary: true,
+        userModified: true,
+        folderId: body.folderId,
+        folderName: folders.find((folder) => folder.id === body.folderId)?.name ?? null,
+        displayOrder: entry.displayOrder,
+      };
+    });
+    const orderedKeys = new Set(ordered.map((item) => `${item.type}:${item.id}`));
+    todoLibrary = [
+      ...todoLibrary.filter((item) => item.folderId !== body.folderId
+        && !orderedKeys.has(`${item.type}:${item.id}`)),
+      ...ordered,
+    ];
+    items = items.filter((item) => !orderedKeys.has(`${item.type}:${item.id}`));
+    return json(todoLibrary);
+  }
   if (pathname === '/api/todo-folders' && request.method === 'GET') return json(folders);
   if (pathname === '/api/todo-folders' && request.method === 'POST') {
     const body = await request.json() as { name: string };
@@ -725,4 +823,9 @@ function json(body: unknown, status = 200) {
 
 function jsonError(status: number) {
   return json({ code: 'REQUEST_FAILED', message: 'failed', fieldErrors: {}, traceId: 'trace-dashboard' }, status);
+}
+
+function libraryCardTitles() {
+  return Array.from(document.querySelectorAll<HTMLElement>('[data-library-card="true"]'))
+    .map((card) => card.getAttribute('aria-label'));
 }

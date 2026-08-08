@@ -527,7 +527,11 @@ class CalendarApiIntegrationTest {
                                   {"type":"PERSONAL_TODO","id":"%s","displayOrder":1}
                                 ]}
                                 """.formatted(second.getId(), first.getId())))
-                .andExpect(status().isNoContent());
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].id").value(second.getId().toString()))
+                .andExpect(jsonPath("$[0].displayOrder").value(0))
+                .andExpect(jsonPath("$[1].id").value(first.getId().toString()))
+                .andExpect(jsonPath("$[1].displayOrder").value(1));
 
         mvc.perform(get("/api/calendar-items/library").with(user("a@example.com")))
                 .andExpect(status().isOk())
