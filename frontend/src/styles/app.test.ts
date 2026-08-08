@@ -83,6 +83,21 @@ it('keeps drag layout boxes fixed and renders the insertion guide as an overlay'
   expect(indicator.pointerEvents).toBe('none');
 });
 
+it('animates archive card transforms only while a drag is active', () => {
+  document.body.innerHTML = `
+    <ul class="sidebar-todo-list" data-dragging="true">
+      <li data-library-card="true"></li>
+    </ul>
+    <ul class="sidebar-todo-list">
+      <li data-library-card="true" data-testid="settled-library-card"></li>
+    </ul>`;
+
+  expect(getComputedStyle(document.querySelector('.sidebar-todo-list[data-dragging="true"] li')!).transition)
+    .toContain('transform');
+  expect(getComputedStyle(document.querySelector('[data-testid="settled-library-card"]')!).transition)
+    .not.toContain('transform');
+});
+
 it('keeps the temporary Todo title and actions on separate compact rows', () => {
   document.body.innerHTML = `
     <section class="todo-library">

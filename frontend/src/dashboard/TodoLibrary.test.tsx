@@ -365,6 +365,39 @@ it('keeps the chosen Todo insertion while the user pauses before dropping', () =
   );
 });
 
+it('commits the chosen Todo insertion when a slow drag drops on the stable list surface', () => {
+  const onMove = vi.fn();
+  const onReorderItems = vi.fn();
+  const data = new Map<string, string>();
+  const dataTransfer = {
+    setData: vi.fn((type: string, value: string) => data.set(type, value)),
+    getData: vi.fn((type: string) => data.get(type) ?? ''),
+    effectAllowed: '', dropEffect: '',
+  };
+  render(<TodoLibrary folders={[]} items={[
+    { ...todo('first', '첫 번째', null), displayOrder: 0 },
+    { ...todo('second', '두 번째', null), displayOrder: 1 },
+    { ...todo('third', '세 번째', null), displayOrder: 2 },
+  ]} onCreateTodo={vi.fn()} onCreateFolder={vi.fn()} onUpdateFolder={vi.fn()}
+    onDeleteFolder={vi.fn()} onSelectItem={vi.fn()} onMove={onMove}
+    onReorderItems={onReorderItems} />);
+
+  const source = screen.getByRole('listitem', { name: '두 번째' });
+  const target = screen.getByRole('listitem', { name: '세 번째' });
+  const list = screen.getByLabelText('최상위 보관함에 놓기').querySelector('ul')!;
+  fireEvent.dragStart(source, { dataTransfer });
+  fireEvent.dragOver(target, { dataTransfer, clientX: 100, clientY: 100 });
+
+  // A transformed preview can move the card out from under the pointer while it is held.
+  // The browser then dispatches drop to the stable list instead of the original card.
+  fireEvent.drop(list, { dataTransfer });
+
+  expect(onReorderItems).toHaveBeenCalledWith(
+    null, ['PERSONAL_TODO:first', 'PERSONAL_TODO:third', 'PERSONAL_TODO:second'],
+  );
+  expect(onMove).not.toHaveBeenCalled();
+});
+
 it('moves upward as soon as the pointer enters the previous Todo card', () => {
   const onMove = vi.fn();
   const onReorderItems = vi.fn();
@@ -478,6 +511,28 @@ it('keeps the chosen folder insertion while the user pauses before dropping', ()
   Object.defineProperty(pausedDrag, 'clientY', { value: 0 });
   fireEvent(document, pausedDrag);
   fireEvent.drop(target, { dataTransfer });
+
+  expect(onReorderFolders).toHaveBeenCalledWith(['economics', 'physics']);
+});
+
+it('commits the chosen folder insertion when a slow drag drops on the stable folder surface', () => {
+  const onReorderFolders = vi.fn();
+  const data = new Map<string, string>();
+  const dataTransfer = {
+    setData: vi.fn((type: string, value: string) => data.set(type, value)),
+    getData: vi.fn((type: string) => data.get(type) ?? ''),
+    effectAllowed: '', dropEffect: '',
+  };
+  render(<TodoLibrary folders={folders} items={[]} onCreateTodo={vi.fn()}
+    onCreateFolder={vi.fn()} onUpdateFolder={vi.fn()} onDeleteFolder={vi.fn()}
+    onSelectItem={vi.fn()} onMove={vi.fn()} onReorderFolders={onReorderFolders} />);
+
+  const source = screen.getByRole('button', { name: '경제학 폴더 펼치기' }).parentElement!;
+  const target = screen.getByLabelText('물리학 폴더에 놓기');
+  const surface = target.parentElement!;
+  fireEvent.dragStart(source, { dataTransfer });
+  fireEvent.dragOver(target, { dataTransfer, clientX: 100, clientY: 10 });
+  fireEvent.drop(surface, { dataTransfer });
 
   expect(onReorderFolders).toHaveBeenCalledWith(['economics', 'physics']);
 });

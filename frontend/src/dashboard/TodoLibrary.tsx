@@ -252,6 +252,18 @@ export function TodoLibrary({
 
     {expanded && <><div ref={folderSurfaceRef} className="todo-library-folders"
       data-dragging-folder={Boolean(draggedFolderId)}
+      onDragOver={(event) => {
+        const source = event.dataTransfer.getData(FOLDER_DRAG_TYPE) || folderDraggedIdRef.current;
+        if (!source || !folders.some((folder) => folder.id === source)) return;
+        event.preventDefault();
+        event.dataTransfer.dropEffect = 'move';
+      }}
+      onDrop={(event) => {
+        const source = event.dataTransfer.getData(FOLDER_DRAG_TYPE) || folderDraggedIdRef.current;
+        const insertionIndex = folderActiveInsertionRef.current;
+        if (!source || !folders.some((folder) => folder.id === source) || insertionIndex === null) return;
+        dropFolder(event, insertionIndex);
+      }}
       style={folderDragLayout === null ? undefined : {
         '--drag-card-height': `${folderDragLayout.cardHeight}px`,
       } as React.CSSProperties}>
@@ -618,6 +630,18 @@ function TodoCards({
   return <ul ref={(node) => { listRef.current = node; surfaceRef.current = node; }} className="sidebar-todo-list"
     data-dragging={Boolean(draggedItemKey)}
     onDrag={trackDragPointer}
+    onDragOver={(event) => {
+      const source = event.dataTransfer.getData(CALENDAR_DRAG_TYPE) || draggedKeyRef.current;
+      if (!source || !orderedKeysRef.current.includes(source)) return;
+      event.preventDefault();
+      event.dataTransfer.dropEffect = 'move';
+    }}
+    onDrop={(event) => {
+      const source = event.dataTransfer.getData(CALENDAR_DRAG_TYPE) || draggedKeyRef.current;
+      const insertionIndex = activeInsertionRef.current;
+      if (!source || !orderedKeysRef.current.includes(source) || insertionIndex === null) return;
+      void dropAt(event, insertionIndex);
+    }}
     style={dragLayout === null ? undefined : { '--drag-card-height': `${dragLayout.cardHeight}px` } as React.CSSProperties}>
     {items.map((item, index) => {
       const itemKey = calendarItemKey(item);
@@ -670,10 +694,7 @@ function TodoCards({
               : renderedIndex + (event.clientY < bounds.top + bounds.height / 2 ? 0 : 1);
             if (insertionIndex !== null) setActiveInsertion(insertionIndex);
           }}
-          onDrop={(event) => void dropAt(
-            event,
-            activeInsertionRef.current ?? renderedIndex,
-          )}>
+          onDrop={(event) => void dropAt(event, activeInsertionRef.current ?? renderedIndex)}>
           <button type="button" aria-label={`${item.title} 할 일 열기`} onClick={() => onSelect(item)}>
             <span className="library-drag-hint" aria-hidden="true">⠿</span>
             <span className="library-todo-content">
