@@ -13,6 +13,7 @@ interface SidebarProps {
   onDeleteFolder?(id: string): Promise<void> | void;
   onSelectTodo?(todo: CalendarItem): void;
   onMoveTodo?(itemKey: string, folderId: string | null, displayOrder: number): Promise<void> | void;
+  onReorderTodoItems?(folderId: string | null, itemKeys: string[]): Promise<void> | void;
   onReorderFolders?(folderIds: string[]): Promise<void> | void;
   interactionResetKey?: string;
   recurringSchedules?: RecurringSchedule[];
@@ -50,6 +51,7 @@ export function Sidebar(props: SidebarProps) {
         onSelectItem={(item) => props.onSelectTodo?.(item)}
         onContextMenu={props.onTodoContextMenu}
         onReorderFolders={(folderIds) => props.onReorderFolders?.(folderIds)}
+        onReorderItems={(folderId, itemKeys) => props.onReorderTodoItems?.(folderId, itemKeys)}
         interactionResetKey={props.interactionResetKey}
         onMove={(itemKey, folderId, displayOrder) => props.onMoveTodo?.(itemKey, folderId, displayOrder)} />
       <RecurringSchedules schedules={props.recurringSchedules ?? []}

@@ -25,6 +25,7 @@ interface TodoLibraryProps {
   onDeleteFolder(id: string): Promise<void> | void;
   onSelectItem(item: CalendarItem): void;
   onMove(itemKey: string, folderId: string | null, displayOrder: number): Promise<void> | void;
+  onReorderItems?(folderId: string | null, itemKeys: string[]): Promise<void> | void;
   onReorderFolders?(folderIds: string[]): Promise<void> | void;
   onContextMenu?(item: CalendarItem, x: number, y: number): void;
   interactionResetKey?: string;
@@ -35,7 +36,7 @@ const LIBRARY_EXPANDED_KEY = 'serinder.todo-library-expanded';
 
 export function TodoLibrary({
   folders, items, onCreateTodo, onCreateFolder, onUpdateFolder, onDeleteFolder, onSelectItem, onMove,
-  onReorderFolders, onContextMenu, interactionResetKey,
+  onReorderFolders, onReorderItems, onContextMenu, interactionResetKey,
 }: TodoLibraryProps) {
   const libraryRef = useRef<HTMLElement>(null);
   const [expanded, setExpanded] = useState(() => localStorage.getItem(LIBRARY_EXPANDED_KEY) !== 'false');
@@ -356,7 +357,7 @@ export function TodoLibrary({
             </form>}
             {!folder.collapsed && (folderItems.length > 0
               ? <TodoCards items={folderItems} folderId={folder.id} onSelect={onSelectItem}
-                onContextMenu={onContextMenu} onMove={onMove}
+                onContextMenu={onContextMenu} onMove={onMove} onReorderItems={onReorderItems}
                 draggedItemKey={draggedItemKey} onDraggedItemChange={setDraggedItemKey}
                 activeGap={activeItemGap} onActiveGapChange={setActiveItemGap} />
               : null)}
@@ -378,7 +379,7 @@ export function TodoLibrary({
         }}
         onDrop={(event) => dropInto(event, null, rootItems.length)}>
         <TodoCards items={rootItems} folderId={null} onSelect={onSelectItem}
-          onContextMenu={onContextMenu} onMove={onMove}
+          onContextMenu={onContextMenu} onMove={onMove} onReorderItems={onReorderItems}
           draggedItemKey={draggedItemKey} onDraggedItemChange={setDraggedItemKey}
           activeGap={activeItemGap} onActiveGapChange={setActiveItemGap} />
         {rootItems.length === 0
@@ -473,7 +474,7 @@ function FolderDeleteDialog({
 }
 
 function TodoCards({
-  items, folderId, onSelect, onContextMenu, onMove, draggedItemKey, onDraggedItemChange,
+  items, folderId, onSelect, onContextMenu, onMove, onReorderItems, draggedItemKey, onDraggedItemChange,
   activeGap, onActiveGapChange,
 }: {
   items: CalendarItem[];
@@ -481,6 +482,7 @@ function TodoCards({
   onSelect(item: CalendarItem): void;
   onContextMenu?(item: CalendarItem, x: number, y: number): void;
   onMove(itemKey: string, folderId: string | null, displayOrder: number): Promise<void> | void;
+  onReorderItems?(folderId: string | null, itemKeys: string[]): Promise<void> | void;
   draggedItemKey: string | null;
   onDraggedItemChange(itemKey: string | null): void;
   activeGap: string | null;
@@ -604,8 +606,11 @@ function TodoCards({
     dragLayoutRef.current = null;
     setDragLayout(null);
     onDraggedItemChange(null);
-    await Promise.all(nextKeys.map((itemKey, displayOrder) =>
-      onMove(itemKey, folderId, displayOrder)));
+    if (onReorderItems) {
+      await onReorderItems(folderId, nextKeys);
+      return;
+    }
+    await onMove(source, folderId, visibleInsertionIndex);
   }
 
   return <ul ref={(node) => { listRef.current = node; surfaceRef.current = node; }} className="sidebar-todo-list"

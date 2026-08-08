@@ -82,6 +82,16 @@ class CalendarItemController {
                 .toList());
     }
 
+    @PostMapping("/library/reorder")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    void reorderLibrary(
+            @Valid @RequestBody LibraryReorderRequest request, Authentication authentication) {
+        placementService.reorderLibrary(userId(authentication), request.folderId(), request.items().stream()
+                .map(item -> new CalendarItemPlacementService.LibraryReorderItem(
+                        item.type(), item.id(), item.displayOrder()))
+                .toList());
+    }
+
     private UUID userId(Authentication authentication) {
         return users.findByEmail(authentication.getName().trim().toLowerCase(Locale.ROOT))
                 .orElseThrow(() -> new UsernameNotFoundException("User not found")).getId();
@@ -95,6 +105,10 @@ class CalendarItemController {
             @NotNull CalendarItemOrderOverride.ItemType type,
             @NotNull UUID id,
             @NotNull @Min(0) Integer displayOrder) {}
+
+    record LibraryReorderRequest(
+            UUID folderId,
+            @NotEmpty List<@Valid ReorderItemRequest> items) {}
 
     record PlacementRequest(
             LocalDate scheduledDate,

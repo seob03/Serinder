@@ -499,6 +499,43 @@ class CalendarApiIntegrationTest {
     }
 
     @Test
+    void libraryReorderPersistsTheWholeRootOrderAtomically() throws Exception {
+        PersonalTodo first = todos.saveAndFlush(new PersonalTodo(
+                UUID.randomUUID(), userA, "First library todo", Instant.parse("2026-08-10T00:00:00Z"),
+                false, false, null, Instant.now()));
+        PersonalTodo second = todos.saveAndFlush(new PersonalTodo(
+                UUID.randomUUID(), userA, "Second library todo", Instant.parse("2026-08-11T00:00:00Z"),
+                false, false, null, Instant.now()));
+
+        mvc.perform(patch("/api/calendar-items/PERSONAL_TODO/" + first.getId() + "/placement")
+                        .with(user("a@example.com")).with(csrf())
+                        .contentType(APPLICATION_JSON)
+                        .content("{\"scheduledDate\":null,\"folderId\":null,\"displayOrder\":0}"))
+                .andExpect(status().isOk());
+        mvc.perform(patch("/api/calendar-items/PERSONAL_TODO/" + second.getId() + "/placement")
+                        .with(user("a@example.com")).with(csrf())
+                        .contentType(APPLICATION_JSON)
+                        .content("{\"scheduledDate\":null,\"folderId\":null,\"displayOrder\":1}"))
+                .andExpect(status().isOk());
+
+        mvc.perform(post("/api/calendar-items/library/reorder")
+                        .with(user("a@example.com")).with(csrf())
+                        .contentType(APPLICATION_JSON)
+                        .content("""
+                                {"folderId":null,"items":[
+                                  {"type":"PERSONAL_TODO","id":"%s","displayOrder":0},
+                                  {"type":"PERSONAL_TODO","id":"%s","displayOrder":1}
+                                ]}
+                                """.formatted(second.getId(), first.getId())))
+                .andExpect(status().isNoContent());
+
+        mvc.perform(get("/api/calendar-items/library").with(user("a@example.com")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[?(@.id == '" + second.getId() + "')].displayOrder").value(hasItem(0)))
+                .andExpect(jsonPath("$[?(@.id == '" + first.getId() + "')].displayOrder").value(hasItem(1)));
+    }
+
+    @Test
     void placementMovesTheSameImportedEventBetweenCalendarAndLibraryWithoutChangingItsDeadline() throws Exception {
         String folderResponse = mvc.perform(post("/api/todo-folders")
                         .with(user("a@example.com")).with(csrf())

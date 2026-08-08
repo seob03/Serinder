@@ -179,6 +179,14 @@ export function reorderCalendarItems(date: string, items: Array<{
   });
 }
 
+export function reorderLibraryItems(folderId: string | null, items: Array<{
+  type: CalendarItem['type']; id: string; displayOrder: number;
+}>) {
+  return apiRequest<void>('/api/calendar-items/library/reorder', {
+    method: 'POST', body: JSON.stringify({ folderId, items }),
+  });
+}
+
 export interface CalendarSubscription {
   configured: boolean;
   maskedUrl?: string;

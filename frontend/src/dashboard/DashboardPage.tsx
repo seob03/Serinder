@@ -3,7 +3,7 @@ import {
   createLibraryTodo, createRecurringSchedule, createTodo, createTodoColor, createTodoFolder,
   deleteRecurringSchedule, deleteTodo, deleteTodoColor,
   deleteTodoFolder, getCalendarItems, getCourses, getRecurringSchedules, getTodoFolders,
-  getTodoColors, getTodoLibrary, reorderCalendarItems,
+  getTodoColors, getTodoLibrary, reorderCalendarItems, reorderLibraryItems,
   reorderTodoFolders,
   moveCalendarItem, updateCourseColor, updateImportedEvent,
   updateRecurringSchedule, updateTodo, updateTodoColor, updateTodoFolder,
@@ -301,6 +301,28 @@ export function DashboardPage() {
     await moveItem(item, { scheduledDate: null, folderId, displayOrder });
   }
 
+  async function reorderLibrary(folderId: string | null, itemKeys: string[]) {
+    const before = todoLibrary;
+    const orderByKey = new Map(itemKeys.map((itemKey, displayOrder) => [itemKey, displayOrder]));
+    setTodoLibrary((current) => current.map((item) => {
+      const displayOrder = orderByKey.get(`${item.type}:${item.id}`);
+      return displayOrder === undefined ? item : { ...item, folderId, displayOrder };
+    }));
+    try {
+      await reorderLibraryItems(folderId, itemKeys.map((itemKey, displayOrder) => {
+        const separator = itemKey.indexOf(':');
+        return {
+          type: itemKey.slice(0, separator) as CalendarItem['type'],
+          id: itemKey.slice(separator + 1),
+          displayOrder,
+        };
+      }));
+    } catch {
+      setTodoLibrary(before);
+      setError('보관함 순서를 저장하지 못했습니다. 이전 순서로 되돌렸습니다.');
+    }
+  }
+
   async function moveItem(
     item: CalendarItem,
     placement: { scheduledDate: string | null; folderId: string | null; displayOrder: number },
@@ -536,7 +558,8 @@ export function DashboardPage() {
         <Sidebar view={view} onView={setView}
         folders={folders} todos={todoLibrary}
         onCreateTodo={beginLibraryTodo} onCreateFolder={addFolder} onUpdateFolder={changeFolder}
-        onDeleteFolder={removeFolder} onMoveTodo={moveToLibrary} onReorderFolders={reorderFolders}
+        onDeleteFolder={removeFolder} onMoveTodo={moveToLibrary} onReorderTodoItems={reorderLibrary}
+        onReorderFolders={reorderFolders}
         interactionResetKey={calendarView}
         recurringSchedules={recurringSchedules} onCreateRecurring={addRecurring}
         onUpdateRecurring={changeRecurring} onDeleteRecurring={removeRecurring}

@@ -121,7 +121,7 @@ it('adds, edits, and deletes named colors inline', async () => {
   fireEvent.click(screen.getByRole('button', { name: '색상 추가하기' }));
   expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   fireEvent.change(screen.getByLabelText('색상 이름'), { target: { value: '운영체제' } });
-  fireEvent.change(screen.getByLabelText('HEX 색상'), { target: { value: '#ABCDEF' } });
+  fireEvent.change(document.querySelector('input[type="color"]')!, { target: { value: '#ABCDEF' } });
   fireEvent.click(screen.getByRole('button', { name: '추가 완료' }));
   await waitFor(() => expect(onAddColor).toHaveBeenCalledWith('운영체제', '#ABCDEF'));
 

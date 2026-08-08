@@ -238,6 +238,7 @@ it('moves whole cards between the root and a folder', () => {
 
 it('reorders root Todo cards with a responsive insertion gap and clears drag state', () => {
   const onMove = vi.fn();
+  const onReorderItems = vi.fn();
   const data = new Map<string, string>();
   const dataTransfer = {
     setData: vi.fn((type: string, value: string) => data.set(type, value)),
@@ -248,7 +249,8 @@ it('reorders root Todo cards with a responsive insertion gap and clears drag sta
     { ...todo('first', '첫 번째', null), displayOrder: 0 },
     { ...todo('second', '두 번째', null), displayOrder: 1 },
   ]} onCreateTodo={vi.fn()} onCreateFolder={vi.fn()} onUpdateFolder={vi.fn()}
-    onDeleteFolder={vi.fn()} onSelectItem={vi.fn()} onMove={onMove} />);
+    onDeleteFolder={vi.fn()} onSelectItem={vi.fn()} onMove={onMove}
+    onReorderItems={onReorderItems} />);
 
   const source = screen.getByRole('listitem', { name: '첫 번째' });
   fireEvent.dragStart(source, { dataTransfer });
@@ -260,8 +262,11 @@ it('reorders root Todo cards with a responsive insertion gap and clears drag sta
   expect(slot).toHaveClass('is-drop-gap');
   expect(slot).toHaveAttribute('data-gap-open', 'true');
   fireEvent.drop(slot, { dataTransfer });
-  expect(onMove).toHaveBeenCalledWith('PERSONAL_TODO:second', null, 0);
-  expect(onMove).toHaveBeenCalledWith('PERSONAL_TODO:first', null, 1);
+  expect(onReorderItems).toHaveBeenCalledOnce();
+  expect(onReorderItems).toHaveBeenCalledWith(
+    null, ['PERSONAL_TODO:second', 'PERSONAL_TODO:first'],
+  );
+  expect(onMove).not.toHaveBeenCalled();
   expect(source).toHaveAttribute('data-drag-source', 'false');
   expect(slot).toHaveAttribute('data-gap-open', 'false');
 });
@@ -292,6 +297,7 @@ it('keeps drag DOM stable while suppressing the source slot so following cards c
 
 it('moves downward as soon as the pointer enters the next Todo card', () => {
   const onMove = vi.fn();
+  const onReorderItems = vi.fn();
   const data = new Map<string, string>();
   const dataTransfer = {
     setData: vi.fn((type: string, value: string) => data.set(type, value)),
@@ -302,7 +308,8 @@ it('moves downward as soon as the pointer enters the next Todo card', () => {
     { ...todo('first', '첫 번째', null), displayOrder: 0 },
     { ...todo('second', '두 번째', null), displayOrder: 1 },
   ]} onCreateTodo={vi.fn()} onCreateFolder={vi.fn()} onUpdateFolder={vi.fn()}
-    onDeleteFolder={vi.fn()} onSelectItem={vi.fn()} onMove={onMove} />);
+    onDeleteFolder={vi.fn()} onSelectItem={vi.fn()} onMove={onMove}
+    onReorderItems={onReorderItems} />);
 
   const source = screen.getByRole('listitem', { name: '첫 번째' });
   const target = screen.getByRole('listitem', { name: '두 번째' });
@@ -318,12 +325,15 @@ it('moves downward as soon as the pointer enters the next Todo card', () => {
     fireEvent.drop(target, { dataTransfer });
   });
 
-  expect(onMove).toHaveBeenCalledWith('PERSONAL_TODO:second', null, 0);
-  expect(onMove).toHaveBeenCalledWith('PERSONAL_TODO:first', null, 1);
+  expect(onReorderItems).toHaveBeenCalledWith(
+    null, ['PERSONAL_TODO:second', 'PERSONAL_TODO:first'],
+  );
+  expect(onMove).not.toHaveBeenCalled();
 });
 
 it('moves upward as soon as the pointer enters the previous Todo card', () => {
   const onMove = vi.fn();
+  const onReorderItems = vi.fn();
   const data = new Map<string, string>();
   const dataTransfer = {
     setData: vi.fn((type: string, value: string) => data.set(type, value)),
@@ -334,7 +344,8 @@ it('moves upward as soon as the pointer enters the previous Todo card', () => {
     { ...todo('first', '첫 번째', null), displayOrder: 0 },
     { ...todo('second', '두 번째', null), displayOrder: 1 },
   ]} onCreateTodo={vi.fn()} onCreateFolder={vi.fn()} onUpdateFolder={vi.fn()}
-    onDeleteFolder={vi.fn()} onSelectItem={vi.fn()} onMove={onMove} />);
+    onDeleteFolder={vi.fn()} onSelectItem={vi.fn()} onMove={onMove}
+    onReorderItems={onReorderItems} />);
 
   const source = screen.getByRole('listitem', { name: '두 번째' });
   const target = screen.getByRole('listitem', { name: '첫 번째' });
@@ -350,8 +361,10 @@ it('moves upward as soon as the pointer enters the previous Todo card', () => {
     fireEvent.drop(target, { dataTransfer });
   });
 
-  expect(onMove).toHaveBeenCalledWith('PERSONAL_TODO:second', null, 0);
-  expect(onMove).toHaveBeenCalledWith('PERSONAL_TODO:first', null, 1);
+  expect(onReorderItems).toHaveBeenCalledWith(
+    null, ['PERSONAL_TODO:second', 'PERSONAL_TODO:first'],
+  );
+  expect(onMove).not.toHaveBeenCalled();
 });
 
 it('moves a folder downward as soon as the pointer enters the next folder', () => {

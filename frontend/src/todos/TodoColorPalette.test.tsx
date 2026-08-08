@@ -71,7 +71,8 @@ it('keeps add and edit controls inside card-sized palette items', () => {
   expect(screen.queryByRole('button', { name: '색상 추가하기' })).not.toBeInTheDocument();
   expect(screen.getAllByLabelText('색상 선택').length).toBeGreaterThanOrEqual(1);
   expect(screen.getByLabelText('색상 이름')).toHaveAttribute('placeholder', '예: 운영체제, 시험 준비');
-  expect(screen.getByLabelText('HEX 색상')).toBeInTheDocument();
+  expect(screen.queryByLabelText('HEX 색상')).not.toBeInTheDocument();
+  expect(document.querySelector('.named-color-editor-hex')).not.toBeInTheDocument();
   expect(screen.queryByText('색상 이름', { selector: 'label' })).not.toBeInTheDocument();
   expect(screen.queryByText('색상 선택', { selector: 'label' })).not.toBeInTheDocument();
   expect(screen.queryByText('HEX 색상', { selector: 'label' })).not.toBeInTheDocument();
