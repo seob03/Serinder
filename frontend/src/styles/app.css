@@ -2382,7 +2382,7 @@ button:disabled {
 }
 
 .sidebar-todo-list li {
-  transition: max-height 150ms ease, min-height 150ms ease, padding 150ms ease, margin 150ms ease, opacity 110ms ease, border-width 150ms ease, transform 120ms ease;
+  transition: max-height 150ms ease, min-height 150ms ease, padding 150ms ease, margin 150ms ease, opacity 110ms ease, border-width 150ms ease;
 }
 
 .today-item.is-drag-source,
