@@ -171,11 +171,12 @@ export function TodoLibrary({
     };
     document.addEventListener('dragstart', beginItemDrag);
     document.addEventListener('dragend', clearDrag, true);
-    document.addEventListener('drop', clearDrag, true);
+    // Let the React drop target commit the move before the document-level cleanup runs.
+    document.addEventListener('drop', clearDrag);
     return () => {
       document.removeEventListener('dragstart', beginItemDrag);
       document.removeEventListener('dragend', clearDrag, true);
-      document.removeEventListener('drop', clearDrag, true);
+      document.removeEventListener('drop', clearDrag);
     };
   }, []);
 
@@ -263,6 +264,7 @@ export function TodoLibrary({
           <section className={`todo-folder${folderIsSource ? ' is-drag-source' : ''}`}
             aria-label={`${folder.name} 폴더에 놓기`}
             data-folder-card="true"
+            data-menu-open={folderMenuId === folder.id}
             data-drop-active={activeDrop === folder.id}
             data-drop-eligible={Boolean(draggedItemKey || draggedFolderId)}
             data-gap-open={activeFolderInsertion === folderIndex || activeFolderInsertion === folderIndex + 1}
@@ -279,8 +281,10 @@ export function TodoLibrary({
               if (movingFolder && movingFolder !== folder.id) {
                 const bounds = event.currentTarget.querySelector<HTMLElement>('.todo-folder-header')
                   ?.getBoundingClientRect() ?? event.currentTarget.getBoundingClientRect();
-                const insertionIndex = folderIndex + (event.clientY >= bounds.top + bounds.height / 2 ? 1 : 0);
                 const sourceIndex = folders.findIndex((candidate) => candidate.id === movingFolder);
+                const insertionIndex = sourceIndex >= 0
+                  ? folderIndex + (folderIndex > sourceIndex ? 1 : 0)
+                  : folderIndex + (event.clientY >= bounds.top + bounds.height / 2 ? 1 : 0);
                 setFolderInsertion(insertionIndex, sourceIndex);
               }
             }}
@@ -382,17 +386,19 @@ export function TodoLibrary({
             <span>나중에 정할 일정을</span>
             <span>여기로 드래그 하거나 추가해 보세요.</span>
           </p>}
-        <button className="library-add-card" type="button" aria-label="일정 또는 폴더 추가하기"
-          aria-expanded={createMenuOpen} onClick={() => setCreateMenuOpen((value) => !value)}>
-          <span className="library-add-card-symbol" aria-hidden="true">＋</span>
-          <span>일정 또는 폴더 추가하기</span>
-        </button>
-        {createMenuOpen && <div className="library-create-menu library-add-card-menu" role="menu">
-          <button type="button" onClick={() => { closeForms(); onCreateTodo(); }}>일정 생성하기</button>
-          <button type="button" onClick={() => {
-            setCreateMenuOpen(false); setCreatingFolder(true); setRenamingId(null);
-          }}>폴더 생성하기</button>
-        </div>}
+        <div className="library-add-control">
+          <button className="library-add-card" type="button" aria-label="일정 또는 폴더 추가하기"
+            aria-expanded={createMenuOpen} onClick={() => setCreateMenuOpen((value) => !value)}>
+            <span className="library-add-card-symbol" aria-hidden="true">＋</span>
+            <span>일정 또는 폴더 추가하기</span>
+          </button>
+          {createMenuOpen && <div className="library-create-menu library-add-card-menu" role="menu">
+            <button type="button" onClick={() => { closeForms(); onCreateTodo(); }}>일정 생성하기</button>
+            <button type="button" onClick={() => {
+              setCreateMenuOpen(false); setCreatingFolder(true); setRenamingId(null);
+            }}>폴더 생성하기</button>
+          </div>}
+        </div>
       </div></>}
     {folderDeleteRequest && createPortal(<FolderDeleteDialog
       folder={folderDeleteRequest.folder}
@@ -651,8 +657,10 @@ function TodoCards({
             event.preventDefault();
             event.dataTransfer.dropEffect = 'move';
             const bounds = event.currentTarget.getBoundingClientRect();
-            const insertionIndex = renderedIndex
-              + (event.clientY < bounds.top + bounds.height / 2 ? 0 : 1);
+            const sourceIndex = sourceIndexFor(draggedKeyRef.current ?? draggedItemKey);
+            const insertionIndex = sourceIndex >= 0
+              ? renderedIndex + (renderedIndex > sourceIndex ? 1 : 0)
+              : renderedIndex + (event.clientY < bounds.top + bounds.height / 2 ? 0 : 1);
             if (insertionIndex !== null) setActiveInsertion(insertionIndex);
           }}
           onDrop={(event) => void dropAt(

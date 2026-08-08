@@ -47,7 +47,7 @@ it('opens Todo insertion gaps to roughly one full card height', () => {
 
   expect(getComputedStyle(document.querySelector('.today-drop-slot')!).height)
     .toContain('--drag-card-height');
-  expect(getComputedStyle(document.querySelector('.library-drop-slot')!).minHeight).toBe('4.25rem');
+  expect(getComputedStyle(document.querySelector('.library-drop-slot')!).minHeight).toBe('0');
 });
 
 it('removes the duplicate home slot from layout and pointer hit testing', () => {
@@ -251,7 +251,19 @@ it('opens a dedicated folder insertion slot without changing folder margins', ()
     <div class="folder-drop-slot" data-visible="true" data-gap-open="true"></div>
     <section class="todo-folder"></section>`;
   expect(getComputedStyle(document.querySelector('.todo-folder')!).marginTop).toBe('0px');
-  expect(parseFloat(getComputedStyle(document.querySelector('.folder-drop-slot')!).minHeight)).toBeGreaterThan(0);
+  expect(appCss).toMatch(/\.todo-library-folders\s+\.folder-drop-slot\[data-gap-open='true'\]\s*\{[^}]*height:\s*var\(--drag-card-height,\s*3rem\);[^}]*min-height:\s*0;/s);
+});
+
+it('fills the entire color editor picker with its selected color', () => {
+  document.body.innerHTML = `
+    <label class="named-color-picker">
+      <span class="named-color-editor-swatch"></span>
+    </label>`;
+  const swatch = getComputedStyle(document.querySelector('.named-color-editor-swatch')!);
+  expect(swatch.position).toBe('absolute');
+  expect(swatch.inset).toBe('0');
+  expect(swatch.width).toBe('100%');
+  expect(swatch.height).toBe('100%');
 });
 
 it('lays out the global rail, contextual panel, and workspace as separate layers', () => {

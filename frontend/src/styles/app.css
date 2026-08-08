@@ -4248,7 +4248,7 @@ button:disabled {
 .sidebar-todo-list .library-drop-slot[data-gap-open='true'],
 .todo-library-folders .folder-drop-slot[data-gap-open='true'] {
   height: var(--drag-card-height, 3rem);
-  min-height: 4.25rem;
+  min-height: 0;
   margin: 0;
   background: #7b233608;
   border: 1px dashed #7b233659;
@@ -4290,6 +4290,10 @@ button:disabled {
   font-weight: 800;
 }
 
+.library-add-control {
+  position: relative;
+}
+
 .library-add-card:hover,
 .library-add-card:focus-visible {
   background: #ffffffa8;
@@ -4303,8 +4307,9 @@ button:disabled {
 
 .library-add-card-menu {
   top: auto;
-  right: 0.4rem;
+  right: 0;
   bottom: calc(100% + 0.35rem);
+  z-index: 40;
 }
 
 .todo-library-empty {
@@ -4342,7 +4347,7 @@ button:disabled {
 
 .recurring-card {
   min-height: 2.65rem;
-  margin-block: 0.22rem;
+  margin-block: 0.12rem;
 }
 
 .recurring-list > .recurring-card > button:first-child {
@@ -4451,10 +4456,12 @@ button:disabled {
 }
 
 .named-color-editor-swatch {
-  width: 1.15rem;
-  height: 1.15rem;
-  border: 1px solid #17233c1c;
-  border-radius: 50%;
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  border: 0;
+  border-radius: inherit;
   pointer-events: none;
 }
 
@@ -4705,6 +4712,17 @@ button:disabled {
 
 .folder-overflow-actions {
   position: relative;
+}
+
+.todo-folder[data-menu-open='true'] {
+  position: relative;
+  z-index: 30;
+  overflow: visible;
+}
+
+.todo-folder[data-menu-open='true'] .folder-overflow-actions,
+.todo-folder[data-menu-open='true'] .folder-overflow-menu {
+  z-index: 40;
 }
 
 .folder-overflow-actions>button {

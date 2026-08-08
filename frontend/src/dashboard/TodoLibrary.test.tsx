@@ -290,7 +290,7 @@ it('keeps drag DOM stable while suppressing the source slot so following cards c
     .toEqual(['첫 번째 Todo 앞에 놓기', '두 번째 Todo 앞에 놓기', '세 번째 Todo 앞에 놓기', '세 번째 Todo 뒤에 놓기']);
 });
 
-it('uses the lower half of the whole Todo card as an after insertion target', () => {
+it('moves downward as soon as the pointer enters the next Todo card', () => {
   const onMove = vi.fn();
   const data = new Map<string, string>();
   const dataTransfer = {
@@ -313,7 +313,7 @@ it('uses the lower half of the whole Todo card as an after insertion target', ()
 
   act(() => {
     const lowerHalf = createEvent.dragOver(target, { dataTransfer });
-    Object.defineProperty(lowerHalf, 'clientY', { value: 160 });
+    Object.defineProperty(lowerHalf, 'clientY', { value: 101 });
     fireEvent(target, lowerHalf);
     fireEvent.drop(target, { dataTransfer });
   });
@@ -322,7 +322,7 @@ it('uses the lower half of the whole Todo card as an after insertion target', ()
   expect(onMove).toHaveBeenCalledWith('PERSONAL_TODO:first', null, 1);
 });
 
-it('uses the upper half of the whole Todo card as a before insertion target', () => {
+it('moves upward as soon as the pointer enters the previous Todo card', () => {
   const onMove = vi.fn();
   const data = new Map<string, string>();
   const dataTransfer = {
@@ -345,7 +345,7 @@ it('uses the upper half of the whole Todo card as a before insertion target', ()
 
   act(() => {
     const upperHalf = createEvent.dragOver(target, { dataTransfer });
-    Object.defineProperty(upperHalf, 'clientY', { value: 120 });
+    Object.defineProperty(upperHalf, 'clientY', { value: 179 });
     fireEvent(target, upperHalf);
     fireEvent.drop(target, { dataTransfer });
   });
@@ -354,7 +354,7 @@ it('uses the upper half of the whole Todo card as a before insertion target', ()
   expect(onMove).toHaveBeenCalledWith('PERSONAL_TODO:first', null, 1);
 });
 
-it('uses the folder header midpoint when choosing before or after', () => {
+it('moves a folder downward as soon as the pointer enters the next folder', () => {
   const onReorderFolders = vi.fn();
   const threeFolders = [...folders, { id: 'chemistry', name: '화학', collapsed: false, displayOrder: 2 }];
   render(<TodoLibrary folders={threeFolders} items={[todo('wave', '파동 복습', 'physics')]}
@@ -373,7 +373,7 @@ it('uses the folder header midpoint when choosing before or after', () => {
   vi.spyOn(target.querySelector<HTMLElement>('.todo-folder-header')!, 'getBoundingClientRect').mockReturnValue({
     top: 0, bottom: 40, left: 0, right: 200, width: 200, height: 40, x: 0, y: 0, toJSON: () => ({}),
   });
-  const dragOver = new MouseEvent('dragover', { bubbles: true, clientY: 30 });
+  const dragOver = new MouseEvent('dragover', { bubbles: true, clientY: 1 });
   Object.defineProperty(dragOver, 'dataTransfer', { value: dataTransfer });
   fireEvent(target, dragOver);
 
@@ -382,7 +382,7 @@ it('uses the folder header midpoint when choosing before or after', () => {
   expect(onReorderFolders).toHaveBeenCalledWith(['physics', 'chemistry', 'economics']);
 });
 
-it('suppresses a folder gap when the pointer crosses onto its current position', () => {
+it('keeps the entered folder boundary active without waiting for its midpoint', () => {
   render(<TodoLibrary folders={folders} items={[]} onCreateTodo={vi.fn()}
     onCreateFolder={vi.fn()} onUpdateFolder={vi.fn()} onDeleteFolder={vi.fn()}
     onSelectItem={vi.fn()} onMove={vi.fn()} onReorderFolders={vi.fn()} />);
@@ -407,7 +407,7 @@ it('suppresses a folder gap when the pointer crosses onto its current position',
   const secondDragOver = createEvent.dragOver(movedTarget, { dataTransfer });
   Object.defineProperty(secondDragOver, 'clientY', { value: 30 });
   fireEvent(movedTarget, secondDragOver);
-  expect(movedTarget).not.toHaveAttribute('data-gap-placement');
+  expect(movedTarget).toHaveAttribute('data-gap-placement', 'before');
 });
 
 it('exposes the library as an eligible destination for a calendar card dragged from outside', () => {
