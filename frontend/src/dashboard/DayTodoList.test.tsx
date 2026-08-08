@@ -31,6 +31,29 @@ it('drops an unscheduled todo on an empty date', () => {
   expect(onDropItem).toHaveBeenCalledWith('PERSONAL_TODO:todo-1');
 });
 
+it('hides exact insertion guides and appends a Todo dragged from another list', () => {
+  const onDropItem = vi.fn();
+  const onReorder = vi.fn();
+  const dataTransfer = {
+    getData: vi.fn().mockReturnValue('PERSONAL_TODO:external'), dropEffect: '',
+  };
+  render(<DayTodoList date="2026-07-14" items={[item('scheduled', '예정된 일정')]}
+    onToggle={vi.fn()} onSelect={vi.fn()} draggedItemKey="PERSONAL_TODO:external"
+    onDropItem={onDropItem} onReorder={onReorder} />);
+
+  const slot = screen.getByLabelText('예정된 일정 일정 앞에 놓기');
+  fireEvent.dragEnter(slot, { dataTransfer });
+  expect(screen.queryByText('여기에 놓기')).not.toBeInTheDocument();
+
+  const surface = screen.getByLabelText('2026-07-14 Todo 놓기');
+  fireEvent.dragOver(surface, { dataTransfer });
+  expect(surface).toHaveAttribute('data-external-drop-active', 'true');
+  fireEvent.drop(surface, { dataTransfer });
+  expect(surface).toHaveAttribute('data-external-drop-active', 'false');
+  expect(onDropItem).toHaveBeenCalledWith('PERSONAL_TODO:external');
+  expect(onReorder).not.toHaveBeenCalled();
+});
+
 it('shows and drops into the exact insertion slot', () => {
   const onReorder = vi.fn();
   const dataTransfer = {

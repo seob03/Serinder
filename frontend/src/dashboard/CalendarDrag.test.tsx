@@ -222,6 +222,7 @@ it('shows and drops into the exact insertion slot', () => {
   render(<TodayPanel date="2026-07-14" items={[item('first', '첫 번째'), item('second', '두 번째')]}
     error="" onToggle={vi.fn()} onSelect={vi.fn()} onCreate={vi.fn()} onReorder={onReorder} />);
 
+  fireEvent.dragStart(screen.getByRole('listitem', { name: '첫 번째 일정' }), { dataTransfer });
   const slot = screen.getByLabelText('두 번째 일정 앞에 놓기');
   fireEvent.dragEnter(slot, { dataTransfer });
   expect(slot).toHaveAttribute('data-active', 'true');
@@ -285,8 +286,9 @@ it('accepts a todo drop on an empty selected date', () => {
   expect(onDropItem).toHaveBeenCalledWith('PERSONAL_TODO:todo-1');
 });
 
-it('keeps the dragged item visible to another week column and preserves the target slot', () => {
+it('moves a weekly card to another day without exposing an exact target slot', () => {
   const onReorder = vi.fn();
+  const onDropItem = vi.fn();
   const source = item('source', '화요일 일정');
   const target = {
     ...item('target', '수요일 일정'),
@@ -300,16 +302,16 @@ it('keeps the dragged item visible to another week column and preserves the targ
   render(<WeekBoard weekStart="2026-07-12" items={[source, target]} selectedDate="2026-07-14"
     onPrevious={vi.fn()} onNext={vi.fn()} onThisWeek={vi.fn()} onShowMonth={vi.fn()}
     onSelectDate={vi.fn()} onSelectItem={vi.fn()} onToggle={vi.fn()} onCreate={vi.fn()}
-    onReorder={onReorder} />);
+    onDropItem={onDropItem} onReorder={onReorder} />);
 
   fireEvent.dragStart(screen.getByRole('listitem', { name: '화요일 일정 일정' }), { dataTransfer });
   const slot = screen.getByLabelText('수요일 일정 일정 앞에 놓기');
   fireEvent.dragEnter(slot, { dataTransfer });
-  expect(slot).toHaveAttribute('data-active', 'true');
-  fireEvent.drop(slot, { dataTransfer });
-  expect(onReorder).toHaveBeenCalledWith(
-    'PERSONAL_TODO:source', '2026-07-15', 0,
-  );
+  expect(slot).toHaveAttribute('data-active', 'false');
+  expect(slot).not.toHaveTextContent('여기에 놓기');
+  fireEvent.drop(screen.getByLabelText('2026-07-15 Todo 놓기'), { dataTransfer });
+  expect(onDropItem).toHaveBeenCalledWith('PERSONAL_TODO:source', '2026-07-15');
+  expect(onReorder).not.toHaveBeenCalled();
 });
 
 it('offers right-click actions for every calendar card on month and day surfaces', () => {

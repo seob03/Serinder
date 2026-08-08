@@ -516,6 +516,7 @@ function TodoCards({
   const orderedKeys = items.map(calendarItemKey);
   orderedKeysRef.current = orderedKeys;
   const draggedIndex = draggedItemKey ? orderedKeys.indexOf(draggedItemKey) : -1;
+  const reorderingWithinList = draggedIndex >= 0;
   const preview = dragLayout && draggedIndex >= 0 && activeInsertion !== null
     ? createTodoTransformPreview(items.length, draggedIndex, activeInsertion, dragLayout.cardDistance)
     : null;
@@ -628,7 +629,7 @@ function TodoCards({
   }
 
   return <ul ref={(node) => { listRef.current = node; surfaceRef.current = node; }} className="sidebar-todo-list"
-    data-dragging={Boolean(draggedItemKey)}
+    data-dragging={reorderingWithinList}
     onDrag={trackDragPointer}
     onDragOver={(event) => {
       const source = event.dataTransfer.getData(CALENDAR_DRAG_TYPE) || draggedKeyRef.current;
@@ -652,7 +653,8 @@ function TodoCards({
       return <Fragment key={itemKey}>
         <LibraryDropGap folderId={folderId} index={renderedIndex} suppressed={activeInsertion !== renderedIndex}
           label={`${item.title} Todo 앞에 놓기`}
-          draggedItemKey={draggedItemKey} activeGap={activeGap} indicatorTop={indicatorTop}
+          draggedItemKey={draggedItemKey} reorderEnabled={reorderingWithinList}
+          activeGap={activeGap} indicatorTop={indicatorTop}
           onActiveGapChange={() => setActiveInsertion(renderedIndex)} onDrop={dropAt} />
         <li draggable aria-label={item.title} title={item.title}
           className={isDragSource ? 'is-drag-source' : ''}
@@ -711,6 +713,7 @@ function TodoCards({
           && <LibraryDropGap folderId={folderId} index={items.length}
             suppressed={activeInsertion !== items.length}
             label={`${item.title} Todo 뒤에 놓기`} draggedItemKey={draggedItemKey}
+            reorderEnabled={reorderingWithinList}
             activeGap={activeGap} indicatorTop={indicatorTop}
             onActiveGapChange={() => setActiveInsertion(items.length)} onDrop={dropAt} />}
       </Fragment>;
@@ -720,12 +723,13 @@ function TodoCards({
 
 function LibraryDropGap({
   folderId, index, label, draggedItemKey, activeGap, suppressed = false, indicatorTop = 0,
-  onActiveGapChange, onDrop,
+  reorderEnabled, onActiveGapChange, onDrop,
 }: {
   folderId: string | null;
   index: number;
   label: string;
   draggedItemKey: string | null;
+  reorderEnabled: boolean;
   activeGap: string | null;
   suppressed?: boolean;
   indicatorTop?: number;
@@ -733,23 +737,25 @@ function LibraryDropGap({
   onDrop(event: DragEvent, index: number): void;
 }) {
   const gapKey = `${folderId ?? 'root'}:${index}`;
-  const active = !suppressed && activeGap === gapKey;
+  const active = reorderEnabled && !suppressed && activeGap === gapKey;
   return <li className={`library-drop-slot${active ? ' is-drop-gap' : ''}`}
-    aria-label={label} data-visible={Boolean(draggedItemKey)}
+    aria-label={label} data-visible={Boolean(draggedItemKey && reorderEnabled)}
     data-active={active} data-gap-open={active} data-suppressed={suppressed}
     style={active ? { '--drop-indicator-top': `${indicatorTop}px` } as React.CSSProperties : undefined}
     onDragEnter={(event) => {
+      if (!reorderEnabled) return;
       if (!draggedItemKey && !event.dataTransfer.getData(CALENDAR_DRAG_TYPE)) return;
       event.preventDefault();
       event.stopPropagation();
       onActiveGapChange(gapKey);
     }}
     onDragOver={(event) => {
+      if (!reorderEnabled) return;
       event.preventDefault();
       event.stopPropagation();
       event.dataTransfer.dropEffect = 'move';
     }}
-    onDrop={(event) => { if (!suppressed) void onDrop(event, index); }}>
+    onDrop={(event) => { if (reorderEnabled && !suppressed) void onDrop(event, index); }}>
     {active && <span>여기에 놓기</span>}
   </li>;
 }

@@ -2291,6 +2291,19 @@ button:disabled {
   padding-right: 0.2rem;
 }
 
+.today-drop-surface {
+  border-radius: 0.5rem;
+  transition: background 120ms ease, outline-color 120ms ease;
+}
+
+.today-drop-surface[data-external-drop-active='true'] {
+  background: #7b233608;
+  outline-width: 1px;
+  outline-style: dashed;
+  outline-color: #7b233659;
+  outline-offset: -2px;
+}
+
 .today-panel header,
 .item-detail header,
 .todo-editor header {
