@@ -378,6 +378,7 @@ export function TodoLibrary({
             {!folder.collapsed && (folderItems.length > 0
               ? <TodoCards items={folderItems} folderId={folder.id} onSelect={onSelectItem}
                 onContextMenu={onContextMenu} onMove={onMove} onReorderItems={onReorderItems}
+                onDropTargetClear={() => setActiveDrop(null)}
                 draggedItemKey={draggedItemKey} onDraggedItemChange={setDraggedItemKey}
                 activeGap={activeItemGap} onActiveGapChange={setActiveItemGap} />
               : null)}
@@ -400,6 +401,7 @@ export function TodoLibrary({
         onDrop={(event) => dropInto(event, null, rootItems.length)}>
         <TodoCards items={rootItems} folderId={null} onSelect={onSelectItem}
           onContextMenu={onContextMenu} onMove={onMove} onReorderItems={onReorderItems}
+          onDropTargetClear={() => setActiveDrop(null)}
           draggedItemKey={draggedItemKey} onDraggedItemChange={setDraggedItemKey}
           activeGap={activeItemGap} onActiveGapChange={setActiveItemGap} />
         {rootItems.length === 0
@@ -495,7 +497,7 @@ function FolderDeleteDialog({
 
 function TodoCards({
   items, folderId, onSelect, onContextMenu, onMove, onReorderItems, draggedItemKey, onDraggedItemChange,
-  activeGap, onActiveGapChange,
+  activeGap, onActiveGapChange, onDropTargetClear,
 }: {
   items: CalendarItem[];
   folderId: string | null;
@@ -503,6 +505,7 @@ function TodoCards({
   onContextMenu?(item: CalendarItem, x: number, y: number): void;
   onMove(itemKey: string, folderId: string | null, displayOrder: number): Promise<void> | void;
   onReorderItems?(folderId: string | null, itemKeys: string[]): Promise<void> | void;
+  onDropTargetClear(): void;
   draggedItemKey: string | null;
   onDraggedItemChange(itemKey: string | null): void;
   activeGap: string | null;
@@ -613,6 +616,7 @@ function TodoCards({
   async function dropAt(event: DragEvent, rawIndex: number) {
     event.preventDefault();
     event.stopPropagation();
+    onDropTargetClear();
     const source = event.dataTransfer.getData(CALENDAR_DRAG_TYPE) || draggedItemKey;
     if (!source) return;
     const sourceIndex = items.findIndex((item) => calendarItemKey(item) === source);

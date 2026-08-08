@@ -99,11 +99,28 @@ it('animates archive card transforms only while a drag is active', () => {
 });
 
 it('highlights the whole selected-day list for an external Todo drop', () => {
-  document.body.innerHTML = '<div class="today-drop-surface" data-external-drop-active="true"></div>';
+  document.body.innerHTML = `<div class="today-drop-surface" data-external-drop-active="true">
+    <div class="today-external-drop-overlay"><span>오늘 할 일에 놓기</span></div>
+    <ul class="today-list"><li class="today-item"></li></ul>
+  </div>`;
 
   const surface = getComputedStyle(document.querySelector('.today-drop-surface')!);
+  const overlay = getComputedStyle(document.querySelector('.today-external-drop-overlay')!);
   expect(surface.backgroundColor).not.toBe('rgba(0, 0, 0, 0)');
-  expect(surface.outlineStyle).toBe('dashed');
+  expect(surface.position).toBe('relative');
+  expect(overlay.position).toBe('absolute');
+  expect(overlay.pointerEvents).toBe('none');
+  expect(Number(overlay.zIndex)).toBeGreaterThan(1);
+  expect(overlay.borderStyle).toBe('dashed');
+  expect(overlay.backgroundColor).not.toBe('rgba(0, 0, 0, 0)');
+});
+
+it('does not visually highlight every archive destination while merely eligible', () => {
+  document.body.innerHTML = '<div class="todo-library-root" data-drop-eligible="true" data-drop-active="false"></div>';
+
+  const destination = getComputedStyle(document.querySelector('.todo-library-root')!);
+  expect(destination.borderColor).toBe('transparent');
+  expect(destination.backgroundColor).toBe('rgba(0, 0, 0, 0)');
 });
 
 it('keeps the temporary Todo title and actions on separate compact rows', () => {
