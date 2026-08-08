@@ -4307,8 +4307,11 @@ button:disabled {
 
 .library-add-card-menu {
   top: auto;
+  left: 0;
   right: 0;
   bottom: calc(100% + 0.35rem);
+  width: 100%;
+  min-width: 0;
   z-index: 40;
 }
 
@@ -4465,23 +4468,7 @@ button:disabled {
   pointer-events: none;
 }
 
-.named-color-editor-hex {
-  position: absolute;
-  right: 0.08rem;
-  bottom: 0.08rem;
-  left: 0.08rem;
-  overflow: hidden;
-  color: var(--color-muted);
-  font-family: ui-monospace, monospace;
-  font-size: 0.42rem;
-  text-align: center;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  pointer-events: none;
-}
-
-.named-color-name-input,
-.named-color-hex-input {
+.named-color-name-input {
   width: 100%;
   min-width: 0;
   padding: 0.32rem 0.34rem !important;
@@ -5083,10 +5070,6 @@ button:disabled {
     grid-template-columns: minmax(0, 1fr) auto;
   }
 
-  .named-color-hex-input {
-    grid-column: 1 / -1;
-  }
-
   .integrations-main .integration-card-grid {
     grid-template-columns: 1fr;
   }
@@ -5130,7 +5113,7 @@ button:disabled {
   margin: 0 !important;
   overflow: hidden;
   background: transparent;
-  border: 1px dashed #7b233675;
+  border: 0;
   border-radius: 0.45rem;
 }
 
@@ -5143,8 +5126,7 @@ button:disabled {
   opacity: 0;
 }
 
-.named-color-item-editor .named-color-name-input,
-.named-color-item-editor .named-color-hex-input {
+.named-color-item-editor .named-color-name-input {
   width: 100%;
   min-width: 0;
   padding: 0.32rem 0.34rem !important;
@@ -5163,4 +5145,14 @@ button:disabled {
   margin: 0;
   padding: 0.22rem 0.25rem;
   font-size: 0.58rem;
+}
+
+/* Final specificity overrides for full-width archive actions and compact color editing. */
+.library-add-control > .library-add-card-menu {
+  top: auto;
+  left: 0;
+  right: 0;
+  bottom: calc(100% + 0.35rem);
+  width: 100%;
+  min-width: 0;
 }

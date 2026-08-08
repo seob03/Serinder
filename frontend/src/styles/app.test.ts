@@ -266,6 +266,33 @@ it('fills the entire color editor picker with its selected color', () => {
   expect(swatch.height).toBe('100%');
 });
 
+it('aligns the archive add menu to the full add-card width', () => {
+  document.body.innerHTML = `
+    <div class="library-add-control">
+      <div class="library-create-menu library-add-card-menu"></div>
+      <button class="library-add-card">일정 또는 폴더 추가하기</button>
+    </div>`;
+
+  const menu = getComputedStyle(document.querySelector('.library-add-card-menu')!);
+  expect(menu.top).toBe('auto');
+  expect(menu.left).toBe('0px');
+  expect(menu.right).toBe('0px');
+  expect(menu.width).toBe('100%');
+  expect(menu.minWidth).toBe('0');
+});
+
+it('renders the inline color picker without a dashed border', () => {
+  document.body.innerHTML = `
+    <div class="named-color-item-editor">
+      <div class="named-color-editor">
+        <label class="named-color-picker"><input type="color" /></label>
+      </div>
+    </div>`;
+
+  const picker = getComputedStyle(document.querySelector('.named-color-picker')!);
+  expect(picker.borderStyle).not.toBe('dashed');
+});
+
 it('lays out the global rail, contextual panel, and workspace as separate layers', () => {
   document.body.innerHTML = `
     <div class="serinder-shell">

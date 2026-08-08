@@ -306,7 +306,7 @@ it('adds a custom color to the signed-in user palette and reuses it in the todo 
   fireEvent.click(screen.getByRole('button', { name: '기본 색상 1 색상 선택 열기' }));
   fireEvent.click(screen.getByRole('button', { name: '색상 추가하기' }));
   fireEvent.change(screen.getByLabelText('색상 이름'), { target: { value: '운영체제' } });
-  fireEvent.change(screen.getByLabelText('HEX 색상'), { target: { value: '#654321' } });
+  fireEvent.change(document.querySelector('input[type="color"]')!, { target: { value: '#654321' } });
   fireEvent.click(screen.getByRole('button', { name: '추가 완료' }));
 
   await waitFor(() => expect(requests.some((request) =>

@@ -141,7 +141,9 @@ export function TodoColorPalette({
     </button>
     {panelOpen && <div className="named-color-popover">
       <div className="named-color-list" id={`${name}-palette`} role="listbox" aria-label="할 일 색상 선택">
-        {palette.map((option) => <div className="named-color-item" key={option.id}>
+        {palette.map((option) => <div
+          className={`named-color-item${editingId === option.id ? ' named-color-item-editor' : ''}`}
+          key={option.id}>
           {editingId === option.id ? <ColorEditor label={label} hex={hex} pending={pending}
             submitLabel="수정 완료" error={error}
             onLabel={setLabel} onHex={setHex} onCancel={() => setEditingId(null)} onSubmit={submit} /> : <>
@@ -204,13 +206,10 @@ function ColorEditor({
       <input aria-label="색상 선택" type="color"
         value={HEX_PATTERN.test(hex.toUpperCase()) ? hex : '#7B2336'}
         onChange={(event) => onHex(event.target.value.toUpperCase())} />
-      <span className="named-color-editor-hex">{hex}</span>
     </label>
     <input className="named-color-name-input" aria-label="색상 이름" maxLength={100}
       placeholder="예: 운영체제, 시험 준비" value={label}
       onChange={(event) => onLabel(event.target.value)} autoFocus />
-    <input className="named-color-hex-input" aria-label="HEX 색상" value={hex}
-      onChange={(event) => onHex(event.target.value.toUpperCase())} />
     <div className="named-color-editor-actions">
       <button className="quiet-button" type="button" disabled={pending} onClick={onCancel}>취소</button>
       <button className="primary-button" type="button" disabled={pending} onClick={onSubmit}>{submitLabel}</button>
