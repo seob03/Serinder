@@ -48,8 +48,10 @@ it('hides exact insertion guides and appends a Todo dragged from another list', 
   const surface = screen.getByLabelText('2026-07-14 Todo 놓기');
   fireEvent.dragOver(surface, { dataTransfer });
   expect(surface).toHaveAttribute('data-external-drop-active', 'true');
+  expect(screen.getByText('오늘 할 일에 놓기')).toBeInTheDocument();
   fireEvent.drop(surface, { dataTransfer });
   expect(surface).toHaveAttribute('data-external-drop-active', 'false');
+  expect(screen.queryByText('오늘 할 일에 놓기')).not.toBeInTheDocument();
   expect(onDropItem).toHaveBeenCalledWith('PERSONAL_TODO:external');
   expect(onReorder).not.toHaveBeenCalled();
 });

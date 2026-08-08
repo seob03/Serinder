@@ -225,6 +225,9 @@ export function DayTodoList(props: DayTodoListProps) {
       }
       finishDrag();
     }}>
+    {externalDropActive && <div className="today-external-drop-overlay" aria-hidden="true">
+      <span>오늘 할 일에 놓기</span>
+    </div>}
     {ordered.length === 0 ? <p className="empty-day">일정이 없습니다.</p> : <ul ref={listRef} className="today-list"
       data-dragging={Boolean(draggedKey)}
       style={dragLayout === null ? undefined : {

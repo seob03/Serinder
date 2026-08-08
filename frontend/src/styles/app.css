@@ -1261,12 +1261,6 @@ button:disabled {
   border-color: #ffffff70;
 }
 
-.todo-library-root[data-drop-eligible='true'],
-.todo-folder[data-drop-eligible='true'] {
-  border-style: dashed;
-  border-color: #ffffff38;
-}
-
 .todo-library-root[data-drop-active='true'],
 .todo-folder[data-drop-active='true'] {
   border-style: solid;
@@ -2292,6 +2286,8 @@ button:disabled {
 }
 
 .today-drop-surface {
+  position: relative;
+  isolation: isolate;
   border-radius: 0.5rem;
   transition: background 120ms ease, outline-color 120ms ease;
 }
@@ -2302,6 +2298,31 @@ button:disabled {
   outline-style: dashed;
   outline-color: #7b233659;
   outline-offset: -2px;
+}
+
+.today-external-drop-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 6;
+  display: grid;
+  place-items: center;
+  border: 2px dashed #7b233680;
+  border-radius: 0.55rem;
+  background: #fffaf0d9;
+  box-shadow: inset 0 0 0 3px #ffffff8f, 0 6px 18px #7b23361f;
+  pointer-events: none;
+}
+
+.today-external-drop-overlay span {
+  padding: 0.52rem 0.9rem;
+  border: 1px solid #7b233647;
+  border-radius: 999px;
+  background: #ffffffeb;
+  box-shadow: 0 5px 14px #7b233624;
+  color: var(--color-burgundy);
+  font-size: 0.78rem;
+  font-weight: 800;
+  letter-spacing: -0.01em;
 }
 
 .today-panel header,
@@ -4690,11 +4711,6 @@ button:disabled {
 .todo-folder[data-drop-active='true'] {
   background: #ffffff8f;
   border-color: #7b23364f;
-}
-
-.todo-library-root[data-drop-eligible='true'],
-.todo-folder[data-drop-eligible='true'] {
-  border-color: #7b233630;
 }
 
 .todo-folder-header {
