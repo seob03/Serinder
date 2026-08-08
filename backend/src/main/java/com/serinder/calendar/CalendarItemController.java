@@ -83,13 +83,14 @@ class CalendarItemController {
     }
 
     @PostMapping("/library/reorder")
-    @ResponseStatus(HttpStatus.NO_CONTENT)
-    void reorderLibrary(
+    List<CalendarItemResponse> reorderLibrary(
             @Valid @RequestBody LibraryReorderRequest request, Authentication authentication) {
-        placementService.reorderLibrary(userId(authentication), request.folderId(), request.items().stream()
+        UUID userId = userId(authentication);
+        placementService.reorderLibrary(userId, request.folderId(), request.items().stream()
                 .map(item -> new CalendarItemPlacementService.LibraryReorderItem(
                         item.type(), item.id(), item.displayOrder()))
                 .toList());
+        return service.library(userId);
     }
 
     private UUID userId(Authentication authentication) {
