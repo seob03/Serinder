@@ -550,6 +550,25 @@ it('exposes the library as an eligible destination for a calendar card dragged f
   expect(screen.getByLabelText('최상위 보관함에 놓기')).toHaveAttribute('data-drop-eligible', 'true');
 });
 
+it('clears the library target highlight when the dragged Todo moves to Today', () => {
+  const dataTransfer = {
+    setData: vi.fn(), getData: vi.fn().mockReturnValue('PERSONAL_TODO:external'),
+    types: ['application/x-serinder-item'], effectAllowed: '', dropEffect: '',
+  };
+  render(<><button draggable>보관함 밖 일정</button><div aria-label="오늘 할 일 드롭 영역" />
+    <TodoLibrary folders={[]} items={[todo('root', '루트', null)]}
+      onCreateTodo={vi.fn()} onCreateFolder={vi.fn()} onUpdateFolder={vi.fn()}
+      onDeleteFolder={vi.fn()} onSelectItem={vi.fn()} onMove={vi.fn()} /></>);
+
+  fireEvent.dragStart(screen.getByRole('button', { name: '보관함 밖 일정' }), { dataTransfer });
+  const library = screen.getByLabelText('최상위 보관함에 놓기');
+  fireEvent.dragEnter(library, { dataTransfer });
+  expect(library).toHaveAttribute('data-drop-active', 'true');
+
+  fireEvent.dragOver(screen.getByLabelText('오늘 할 일 드롭 영역'), { dataTransfer });
+  expect(library).toHaveAttribute('data-drop-active', 'false');
+});
+
 it('hides exact insertion guides and appends an external Todo to the root library', () => {
   const onMove = vi.fn();
   const dataTransfer = {

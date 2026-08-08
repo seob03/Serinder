@@ -171,12 +171,19 @@ export function TodoLibrary({
       setFolderDragLayout(null);
       setActiveFolderInsertion(null);
     };
+    const clearDropTargetOutsideLibrary = (event: globalThis.DragEvent) => {
+      if (libraryRef.current?.contains(event.target as Node | null)) return;
+      setActiveDrop(null);
+      setActiveItemGap(null);
+    };
     document.addEventListener('dragstart', beginItemDrag);
+    document.addEventListener('dragover', clearDropTargetOutsideLibrary, true);
     document.addEventListener('dragend', clearDrag, true);
     // Let the React drop target commit the move before the document-level cleanup runs.
     document.addEventListener('drop', clearDrag);
     return () => {
       document.removeEventListener('dragstart', beginItemDrag);
+      document.removeEventListener('dragover', clearDropTargetOutsideLibrary, true);
       document.removeEventListener('dragend', clearDrag, true);
       document.removeEventListener('drop', clearDrag);
     };

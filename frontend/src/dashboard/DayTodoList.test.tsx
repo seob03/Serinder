@@ -54,6 +54,21 @@ it('hides exact insertion guides and appends a Todo dragged from another list', 
   expect(onReorder).not.toHaveBeenCalled();
 });
 
+it('activates the whole Today surface from the drag type when the browser hides its payload', () => {
+  const dataTransfer = {
+    getData: vi.fn().mockReturnValue(''),
+    types: ['application/x-serinder-item'],
+    dropEffect: '',
+  };
+  render(<DayTodoList date="2026-07-14" items={[item('scheduled', '예정된 일정')]}
+    onToggle={vi.fn()} onSelect={vi.fn()} onDropItem={vi.fn()} />);
+
+  const surface = screen.getByLabelText('2026-07-14 Todo 놓기');
+  fireEvent.dragOver(surface, { dataTransfer });
+
+  expect(surface).toHaveAttribute('data-external-drop-active', 'true');
+});
+
 it('shows and drops into the exact insertion slot', () => {
   const onReorder = vi.fn();
   const dataTransfer = {

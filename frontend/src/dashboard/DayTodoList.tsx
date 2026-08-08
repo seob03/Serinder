@@ -151,11 +151,24 @@ export function DayTodoList(props: DayTodoListProps) {
       const insertionIndex = insertionAtPointer(event.clientY);
       if (insertionIndex !== null) setActiveInsertion(insertionIndex);
     };
+    const trackExternalDropTarget = (event: globalThis.DragEvent) => {
+      const surface = surfaceRef.current;
+      const dataTransfer = event.dataTransfer;
+      if (!surface || !dataTransfer) return;
+      const source = dragData(dataTransfer) || draggedKeyRef.current;
+      const sourceIsInThisList = sourceIndexFor(source) >= 0;
+      const overThisSurface = surface.contains(event.target as Node | null);
+      setExternalDropActive(
+        overThisSurface && !sourceIsInThisList && isCalendarItemDrag(dataTransfer, source),
+      );
+    };
     document.addEventListener('drag', trackDragPointer, true);
+    document.addEventListener('dragover', trackExternalDropTarget, true);
     document.addEventListener('dragend', clearDragState, true);
     document.addEventListener('drop', clearDragState, true);
     return () => {
       document.removeEventListener('drag', trackDragPointer, true);
+      document.removeEventListener('dragover', trackExternalDropTarget, true);
       document.removeEventListener('dragend', clearDragState, true);
       document.removeEventListener('drop', clearDragState, true);
     };
@@ -186,8 +199,11 @@ export function DayTodoList(props: DayTodoListProps) {
     onDragOver={(event) => {
       event.preventDefault();
       event.dataTransfer.dropEffect = 'move';
-      const source = event.dataTransfer.getData(CALENDAR_DRAG_TYPE) || draggedKey;
-      setExternalDropActive(Boolean(source && !orderedKeysRef.current.includes(source)));
+      const source = dragData(event.dataTransfer) || draggedKey;
+      setExternalDropActive(
+        !orderedKeysRef.current.includes(source ?? '')
+        && isCalendarItemDrag(event.dataTransfer, source),
+      );
     }}
     onDragLeave={(event) => {
       if (!event.currentTarget.contains(event.relatedTarget as Node | null)) {
@@ -318,4 +334,15 @@ export function ImportantBadge() {
       <path d="m12 3 2.7 5.5 6.1.9-4.4 4.3 1 6.1-5.4-2.9-5.4 2.9 1-6.1-4.4-4.3 6.1-.9z" />
     </svg>
   </span>;
+}
+
+function dragData(dataTransfer: DataTransfer) {
+  return typeof dataTransfer.getData === 'function'
+    ? dataTransfer.getData(CALENDAR_DRAG_TYPE)
+    : '';
+}
+
+function isCalendarItemDrag(dataTransfer: DataTransfer, source?: string | null) {
+  return Boolean(source)
+    || Array.from(dataTransfer.types ?? []).includes(CALENDAR_DRAG_TYPE);
 }
