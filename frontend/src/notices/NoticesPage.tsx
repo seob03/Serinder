@@ -69,7 +69,8 @@ export function NoticesPage() {
     <aside className="workspace-context-panel notice-filters" aria-label="공지 필터">
       <header className="context-panel-header">
         <p className="eyebrow">NOTICE CENTER</p>
-        <h2>공지 모음</h2>
+        <h1>공지 모음</h1>
+        <p className="context-description">과목별 공지를 한곳에서 훑어보고 중요한 내용만 남겨보세요.</p>
       </header>
       <nav aria-label="공지 상태">
         <FilterButton label="전체" active={status === 'all'} onClick={() => setStatus('all')} />
@@ -86,29 +87,6 @@ export function NoticesPage() {
     </aside>
 
     <main className="workspace-main notice-center">
-      <header className="workspace-page-header">
-        <div>
-          <p className="eyebrow">SEJONG ECAMPUS</p>
-          <h1>공지 모음</h1>
-          <p>과목별 공지를 한곳에서 훑어보고 중요한 내용만 남겨보세요.</p>
-        </div>
-        <div className="notice-header-actions">
-          <span className="notice-last-synced">
-            <span>최근 갱신</span>
-            {lastSyncedAt
-              ? <time dateTime={lastSyncedAt}>{formatLastSyncedAt(lastSyncedAt)}</time>
-              : <span>아직 없음</span>}
-          </span>
-          <button className="notice-refresh-button" type="button"
-            aria-label="공지사항 갱신" title="공지사항 갱신"
-            onClick={() => setSyncDialogOpen(true)}>
-            <svg aria-hidden="true" viewBox="0 0 24 24">
-              <path d="M20 11a8 8 0 0 0-14.9-4M4 4v5h5M4 13a8 8 0 0 0 14.9 4M20 20v-5h-5" />
-            </svg>
-          </button>
-          <span className="result-count">{visibleNotices.length}개 공지</span>
-        </div>
-      </header>
       <div className="notice-content-grid">
         <section className="notice-list" aria-label="공지 목록">
           {loading && <div className="workspace-empty-state" role="status">
@@ -129,8 +107,27 @@ export function NoticesPage() {
               : '필터를 바꾸면 다른 공지를 확인할 수 있어요.'}</span>
           </div>}
         </section>
-        {!loading && !loadError && selected && <NoticeDetail notice={selected} important={importantIds.has(selected.id)}
-          onToggleImportant={() => toggleImportant(selected.id)} />}
+        <div className="notice-detail-stack">
+          <div className="notice-detail-toolbar">
+            <span className="notice-last-synced">
+              <span>최근 갱신</span>
+              {lastSyncedAt
+                ? <time dateTime={lastSyncedAt}>{formatLastSyncedAt(lastSyncedAt)}</time>
+                : <span>아직 없음</span>}
+            </span>
+            <button className="notice-refresh-button" type="button"
+              aria-label="공지사항 갱신" title="공지사항 갱신"
+              onClick={() => setSyncDialogOpen(true)}>
+              <svg aria-hidden="true" viewBox="0 0 24 24">
+                <path d="M20 11a8 8 0 0 0-14.9-4M4 4v5h5M4 13a8 8 0 0 0 14.9 4M20 20v-5h-5" />
+              </svg>
+            </button>
+            <span className="result-count">{visibleNotices.length}개 공지</span>
+          </div>
+          {!loading && !loadError && selected && <NoticeDetail notice={selected}
+            important={importantIds.has(selected.id)}
+            onToggleImportant={() => toggleImportant(selected.id)} />}
+        </div>
       </div>
     </main>
     <EcampusSyncDialog open={syncDialogOpen} mode="notices"

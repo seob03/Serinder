@@ -165,6 +165,24 @@ it('keeps notice refresh as a compact icon control', () => {
   expect(icon.stroke).toBe('currentColor');
 });
 
+it('keeps the notice detail visible while only its body scrolls', () => {
+  document.body.innerHTML = `
+    <section class="notice-list"></section>
+    <div class="notice-detail-stack">
+      <div class="notice-detail-toolbar"></div>
+      <article class="notice-detail"><div class="notice-detail-body"></div></article>
+    </div>`;
+
+  const list = getComputedStyle(document.querySelector('.notice-list')!);
+  const stack = getComputedStyle(document.querySelector('.notice-detail-stack')!);
+  const detail = getComputedStyle(document.querySelector('.notice-detail')!);
+  const body = getComputedStyle(document.querySelector('.notice-detail-body')!);
+  expect(stack.position).toBe('sticky');
+  expect(detail.display).toBe('grid');
+  expect(body.overflowY).toBe('auto');
+  expect(list.paddingTop).toBe('var(--notice-detail-toolbar-space)');
+});
+
 it('gives weekly focus one full-width track and keeps the add control compact', () => {
   document.body.innerHTML = `
     <div class="dashboard-layout weekly-focus"><main class="dashboard-main">

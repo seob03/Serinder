@@ -40,6 +40,15 @@ it('loads stored notices and filters them by course', async () => {
   expect(await screen.findByRole('button', { name: /필수 이수 안내/ })).toBeInTheDocument();
   expect(screen.getByRole('button', { name: /수강 기간 안내/ })).toBeInTheDocument();
   expect(screen.queryByText('목업 데이터')).not.toBeInTheDocument();
+  expect(screen.getAllByText('과목별 공지를 한곳에서 훑어보고 중요한 내용만 남겨보세요.'))
+    .toHaveLength(1);
+  expect(screen.getByRole('heading', { name: '공지 모음', level: 1 }))
+    .toBeInTheDocument();
+
+  const refreshButton = screen.getByRole('button', { name: '공지사항 갱신' });
+  const detailStack = refreshButton.closest('.notice-detail-stack');
+  expect(refreshButton.closest('.notice-detail-toolbar')).toBeInTheDocument();
+  expect(detailStack).toContainElement(screen.getByRole('article', { name: '필수 이수 안내' }));
 
   fireEvent.click(screen.getByRole('button', { name: '폭력예방교육' }));
   expect(screen.getByRole('button', { name: /필수 이수 안내/ })).toBeInTheDocument();

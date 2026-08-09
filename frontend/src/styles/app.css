@@ -3305,6 +3305,7 @@ button:disabled {
   color: var(--color-burgundy);
 }
 
+.context-panel-header h1,
 .context-panel-header h2 {
   margin: 0;
   font-family: Georgia, serif;
@@ -3312,6 +3313,7 @@ button:disabled {
 }
 
 .context-description {
+  margin: 0;
   color: var(--color-muted);
   font-size: 0.78rem;
   line-height: 1.5;
@@ -3483,16 +3485,13 @@ button:disabled {
 }
 
 /* Notice center */
-.notice-center {
-  overflow: hidden;
-}
-
-.notice-header-actions {
+.notice-detail-toolbar {
   display: flex;
   align-items: center;
   justify-content: flex-end;
   gap: 0.65rem;
-  flex-wrap: wrap;
+  height: 2rem;
+  margin-bottom: 0.75rem;
 }
 
 .notice-last-synced {
@@ -3559,6 +3558,7 @@ button:disabled {
 }
 
 .notice-content-grid {
+  --notice-detail-toolbar-space: 2.75rem;
   display: grid;
   grid-template-columns: minmax(19rem, 0.72fr) minmax(24rem, 1.28fr);
   gap: 1rem;
@@ -3571,6 +3571,7 @@ button:disabled {
   align-content: start;
   gap: 0.65rem;
   min-width: 0;
+  padding-top: var(--notice-detail-toolbar-space);
 }
 
 .notice-card {
@@ -3643,12 +3644,19 @@ button:disabled {
   font-size: 0.68rem;
 }
 
-.notice-detail {
+.notice-detail-stack {
   position: sticky;
   top: 1.5rem;
   align-self: start;
   min-width: 0;
+}
+
+.notice-detail {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  height: calc(100vh - 5.75rem);
   min-height: 31rem;
+  max-height: 52rem;
   padding: clamp(1.4rem, 2.5vw, 2.3rem);
   background: var(--color-paper);
   border: 1px solid var(--color-border);
@@ -3703,8 +3711,11 @@ button:disabled {
 }
 
 .notice-detail-body {
+  min-height: 0;
   padding-block: 1.35rem;
+  padding-right: 0.55rem;
   line-height: 1.75;
+  overflow-y: auto;
   overflow-wrap: anywhere;
 }
 
@@ -4293,9 +4304,23 @@ button:disabled {
     grid-template-columns: 1fr;
   }
 
-  .notice-detail {
+  .notice-list {
+    padding-top: 0;
+  }
+
+  .notice-detail-stack {
     position: static;
+  }
+
+  .notice-detail {
+    height: auto;
     min-height: auto;
+    max-height: none;
+  }
+
+  .notice-detail-body {
+    padding-right: 0;
+    overflow-y: visible;
   }
 
   .agent-planner,
