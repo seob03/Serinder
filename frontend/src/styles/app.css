@@ -3175,8 +3175,8 @@ button:disabled {
 
 .app-rail-brand>span img {
   display: block;
-  width: 100%;
-  height: 100%;
+  width: 84%;
+  height: 88%;
   object-fit: contain;
   object-position: center;
   filter: grayscale(1) brightness(0) invert(1);

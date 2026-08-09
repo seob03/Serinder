@@ -409,6 +409,8 @@ it('centers the monochrome SVG mark directly on the burgundy rail', () => {
   expect(mark.backgroundColor).toBe('rgba(0, 0, 0, 0)');
   expect(appCss).toMatch(/\.app-rail-brand>span\s*\{[^}]*background:\s*transparent;[^}]*border:\s*0;/s);
   expect(image.display).toBe('block');
+  expect(image.width).toBe('84%');
+  expect(image.height).toBe('88%');
   expect(image.objectFit).toBe('contain');
   expect(image.objectPosition).toBe('center');
   expect(image.filter).toBe('grayscale(1) brightness(0) invert(1)');
