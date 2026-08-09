@@ -28,11 +28,17 @@ public class EcampusNoticeService {
     }
 
     @Transactional(readOnly = true)
-    public List<EcampusNoticeResponse> list(UUID userId) {
-        return documents.findAllByUserIdAndSourceType(userId, NOTICE).stream()
+    public EcampusNoticeListResponse list(UUID userId) {
+        List<EcampusDocument> stored = documents.findAllByUserIdAndSourceType(userId, NOTICE);
+        List<EcampusNoticeResponse> notices = stored.stream()
                 .sorted(NEWEST_FIRST)
                 .map(this::response)
                 .toList();
+        Instant lastSyncedAt = stored.stream()
+                .map(EcampusDocument::getLastSyncedAt)
+                .max(Comparator.naturalOrder())
+                .orElse(null);
+        return new EcampusNoticeListResponse(notices, lastSyncedAt);
     }
 
     private EcampusNoticeResponse response(EcampusDocument document) {

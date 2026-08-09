@@ -10,16 +10,19 @@ import {
 import {
   connectEcampusSchedules,
   syncEcampusDocuments,
+  syncEcampusNotices,
   type EcampusDocumentSyncResult,
+  type EcampusNoticeSyncResult,
   type EcampusScheduleConnectionResult,
 } from '../api/ecampus';
 import { ApiRequestError } from '../api/client';
 
-export type EcampusSyncMode = 'schedules' | 'documents';
+export type EcampusSyncMode = 'schedules' | 'documents' | 'notices';
 
 type EcampusSyncResult =
   | { mode: 'schedules'; data: EcampusScheduleConnectionResult }
-  | { mode: 'documents'; data: EcampusDocumentSyncResult };
+  | { mode: 'documents'; data: EcampusDocumentSyncResult }
+  | { mode: 'notices'; data: EcampusNoticeSyncResult };
 
 export interface EcampusSyncDialogProps {
   open: boolean;
@@ -87,9 +90,7 @@ export function EcampusSyncDialog({
     setBusy(true);
     setError('');
     try {
-      const synced = mode === 'schedules'
-        ? { mode, data: await connectEcampusSchedules(studentId, password) } as const
-        : { mode, data: await syncEcampusDocuments(studentId, password) } as const;
+      const synced = await synchronize(mode, studentId, password);
       if (requestGeneration !== requestGenerationRef.current) return;
       setStudentId('');
       setPassword('');
@@ -138,16 +139,16 @@ export function EcampusSyncDialog({
       <header className="dialog-header">
         <div>
           <p className="eyebrow">SEJONG ECAMPUS</p>
-          <h2 id={titleId}>{mode === 'schedules' ? 'eCampus 일정 연결' : '검색 자료 가져오기'}</h2>
+          <h2 id={titleId}>{modeTitle(mode)}</h2>
         </div>
         <button ref={closeRef} className="icon-button" type="button"
-          aria-label={`${mode === 'schedules' ? 'eCampus 일정 연결' : '검색 자료 가져오기'} 창 닫기`}
+          aria-label={`${modeTitle(mode)} 창 닫기`}
           onClick={closeDialog}>×</button>
       </header>
       {result ? <SyncResult result={result} />
         : <form className="ecampus-sync-form" onSubmit={(event) => void submit(event)}>
           <p className="dialog-description">
-            세종대학교 포털에 한 번 로그인해 {mode === 'schedules' ? 'eCampus 일정을 연결합니다.' : 'eCampus 검색 자료를 가져옵니다.'}
+            세종대학교 포털에 한 번 로그인해 {modeDescription(mode)}
             입력한 계정과 외부 로그인 세션은 동기화가 끝나면 저장하지 않고 폐기합니다.
           </p>
           <label htmlFor={`${titleId}-student-id`}>학번</label>
@@ -166,7 +167,7 @@ export function EcampusSyncDialog({
           {error && <p className="integration-error" role="alert">{error}</p>}
           <button className="primary-button" type="submit"
             disabled={busy || !studentId || !password}>
-            {busy ? '가져오는 중…' : mode === 'schedules' ? 'eCampus 일정 연결' : '검색 자료 가져오기'}
+            {busy ? '가져오는 중…' : modeTitle(mode)}
           </button>
         </form>}
     </div>
@@ -185,6 +186,20 @@ function SyncResult({ result }: { result: EcampusSyncResult }) {
     </section>;
   }
 
+  if (result.mode === 'notices') {
+    return <section className="ecampus-sync-result" aria-live="polite">
+      <h3>{result.data.partial
+        ? '일부 공지를 가져오지 못했어요'
+        : '공지를 새로 가져왔어요'}</h3>
+      <p>{result.data.partial
+        ? '가져온 공지는 정상적으로 저장했습니다. 나머지는 잠시 후 다시 시도해 주세요.'
+        : '최신 eCampus 공지를 세린더에 반영했습니다.'}</p>
+      <ul className="import-counts">
+        <li>공지 {result.data.noticeCount}개</li>
+      </ul>
+    </section>;
+  }
+
   return <section className="ecampus-sync-result" aria-live="polite">
     <h3>{result.data.partial
       ? '일부 자료를 가져오지 못했어요'
@@ -196,6 +211,32 @@ function SyncResult({ result }: { result: EcampusSyncResult }) {
       <li>검색 자료 {result.data.documentCount}개</li>
     </ul>
   </section>;
+}
+
+async function synchronize(
+  mode: EcampusSyncMode,
+  studentId: string,
+  password: string,
+): Promise<EcampusSyncResult> {
+  if (mode === 'schedules') {
+    return { mode, data: await connectEcampusSchedules(studentId, password) };
+  }
+  if (mode === 'notices') {
+    return { mode, data: await syncEcampusNotices(studentId, password) };
+  }
+  return { mode, data: await syncEcampusDocuments(studentId, password) };
+}
+
+function modeTitle(mode: EcampusSyncMode) {
+  if (mode === 'schedules') return 'eCampus 일정 연결';
+  if (mode === 'notices') return '공지 새로고침';
+  return '검색 자료 가져오기';
+}
+
+function modeDescription(mode: EcampusSyncMode) {
+  if (mode === 'schedules') return 'eCampus 일정을 연결합니다.';
+  if (mode === 'notices') return '최신 공지만 빠르게 가져옵니다.';
+  return 'eCampus 검색 자료를 가져옵니다.';
 }
 
 function syncErrorMessage(cause: unknown, mode: EcampusSyncMode) {
@@ -213,7 +254,11 @@ function syncErrorMessage(cause: unknown, mode: EcampusSyncMode) {
       return '세종대학교 연결이 원활하지 않습니다. 잠시 후 다시 시도해 주세요.';
     }
   }
-  return mode === 'schedules'
-    ? 'eCampus 일정을 연결하지 못했습니다. 잠시 후 다시 시도해 주세요.'
-    : 'eCampus 검색 자료를 가져오지 못했습니다. 잠시 후 다시 시도해 주세요.';
+  if (mode === 'schedules') {
+    return 'eCampus 일정을 연결하지 못했습니다. 잠시 후 다시 시도해 주세요.';
+  }
+  if (mode === 'notices') {
+    return 'eCampus 공지를 새로 가져오지 못했습니다. 잠시 후 다시 시도해 주세요.';
+  }
+  return 'eCampus 검색 자료를 가져오지 못했습니다. 잠시 후 다시 시도해 주세요.';
 }

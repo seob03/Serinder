@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { NoticesPage } from './NoticesPage';
 
@@ -86,13 +86,72 @@ it('shows an actionable empty state when no notices are stored', async () => {
   render(<NoticesPage />);
 
   expect(await screen.findByText('저장된 공지가 없어요.')).toBeInTheDocument();
-  expect(screen.getByText(/검색 자료를 동기화하면/)).toBeInTheDocument();
+  expect(screen.getByText('공지 새로고침을 누르면 최신 공지가 여기에 표시돼요.'))
+    .toBeInTheDocument();
 });
 
-function stubNoticeResponse(body: typeof NOTICES) {
-  vi.stubGlobal('fetch', vi.fn().mockResolvedValue({
-    ok: true,
-    status: 200,
-    json: async () => body,
-  }));
+it('refreshes only notices and reloads the list immediately', async () => {
+  const refreshedNotice = {
+    ...NOTICES[1],
+    id: 'ubboard:article:60:70',
+    title: '새 학기 공지',
+  };
+  let noticeRequests = 0;
+  const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+    const path = new URL(String(input), window.location.origin).pathname;
+    if (path === '/api/auth/csrf') {
+      return json({ token: 'csrf-token' });
+    }
+    if (path === '/api/ecampus/notices/sync') {
+      return json({ noticeCount: 2, partial: false });
+    }
+    if (path === '/api/ecampus/notices') {
+      noticeRequests += 1;
+      return json({
+        notices: noticeRequests === 1 ? [NOTICES[0]] : [refreshedNotice, NOTICES[0]],
+        lastSyncedAt: noticeRequests === 1
+          ? '2026-08-09T07:00:00Z'
+          : '2026-08-09T08:00:00Z',
+      });
+    }
+    throw new Error(`Unexpected request: ${path}`);
+  });
+  vi.stubGlobal('fetch', fetchMock);
+  document.cookie = 'XSRF-TOKEN=csrf-token; Path=/';
+
+  render(<NoticesPage />);
+
+  await screen.findByRole('button', { name: /필수 이수 안내/ });
+  expect(screen.getByText('최근 갱신')).toBeInTheDocument();
+  expect(document.querySelector('time[datetime="2026-08-09T07:00:00Z"]'))
+    .toBeInTheDocument();
+
+  fireEvent.click(screen.getByRole('button', { name: '공지 새로고침' }));
+  fireEvent.change(screen.getByLabelText('세종대학교 학번'), {
+    target: { value: '22010000' },
+  });
+  fireEvent.change(screen.getByLabelText('세종대학교 비밀번호'), {
+    target: { value: 'secret-password' },
+  });
+  fireEvent.click(within(screen.getByRole('dialog'))
+    .getByRole('button', { name: '공지 새로고침' }));
+
+  expect(await screen.findByText('공지를 새로 가져왔어요')).toBeInTheDocument();
+  expect(await screen.findByRole('button', { name: /새 학기 공지/ }))
+    .toBeInTheDocument();
+  await waitFor(() => expect(noticeRequests).toBe(2));
+});
+
+function stubNoticeResponse(body: typeof NOTICES, lastSyncedAt: string | null = null) {
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValue(json({
+    notices: body,
+    lastSyncedAt,
+  })));
+}
+
+function json(body: unknown, status = 200) {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { 'Content-Type': 'application/json' },
+  });
 }

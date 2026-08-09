@@ -239,3 +239,65 @@ class EcampusDocumentSyncServiceTest {
                 URI.create("https://ecampus.sejong.ac.kr/mod/ubboard/article.php?id=1"));
     }
 }
+
+@ExtendWith(MockitoExtension.class)
+class EcampusNoticeSyncServiceTest {
+    @Mock EcampusAuthenticator authenticator;
+    @Mock EcampusContentCollector contentCollector;
+    @Mock EcampusRagIndexer ragIndexer;
+    @Mock EcampusHttpSession session;
+
+    private EcampusNoticeSyncService service;
+    private UUID userId;
+
+    @BeforeEach
+    void setUp() {
+        service = new EcampusNoticeSyncService(authenticator, contentCollector, ragIndexer);
+        userId = UUID.randomUUID();
+    }
+
+    @Test
+    void indexesOnlyCollectedNoticesAndClosesSession() {
+        CollectedDocument notice = notice("article:1");
+        when(authenticator.authenticate("22010000", "pw")).thenReturn(session);
+        when(contentCollector.collectNotices(session))
+                .thenReturn(new ContentCollectionResult(List.of(notice), List.of()));
+        when(ragIndexer.index(userId, List.of(notice)))
+                .thenReturn(new IndexingResult(0, 1, 0));
+
+        EcampusNoticeSyncResponse response = service.sync(userId, "22010000", "pw");
+
+        assertThat(response).isEqualTo(new EcampusNoticeSyncResponse(1, false));
+        verify(contentCollector).collectNotices(session);
+        verify(ragIndexer).index(userId, List.of(notice));
+        verify(session).close();
+    }
+
+    @Test
+    void reportsPartialWhenNoticeCollectionOrIndexingFails() {
+        CollectedDocument notice = notice("article:1");
+        when(authenticator.authenticate("22010000", "pw")).thenReturn(session);
+        when(contentCollector.collectNotices(session)).thenReturn(new ContentCollectionResult(
+                List.of(notice),
+                List.of(new ContentCollectionFailure(
+                        EcampusSourceType.NOTICE, "article:failed", "FETCH_FAILED"))));
+        when(ragIndexer.index(userId, List.of(notice)))
+                .thenReturn(new IndexingResult(0, 1, 1));
+
+        EcampusNoticeSyncResponse response = service.sync(userId, "22010000", "pw");
+
+        assertThat(response).isEqualTo(new EcampusNoticeSyncResponse(1, true));
+        verify(session).close();
+    }
+
+    private static CollectedDocument notice(String externalId) {
+        return new CollectedDocument(
+                EcampusSourceType.NOTICE,
+                externalId,
+                "course:1",
+                "테스트 과목",
+                "테스트 공지",
+                "공지 본문",
+                URI.create("https://ecampus.sejong.ac.kr/mod/ubboard/article.php?id=1"));
+    }
+}

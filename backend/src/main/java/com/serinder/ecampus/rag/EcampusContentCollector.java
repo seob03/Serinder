@@ -84,6 +84,30 @@ public final class EcampusContentCollector {
                 "ecampus-content stage=activity-discovery result=success activities={}",
                 activities.size());
 
+        collectDocuments(session, activities, documents, failures);
+        logCollectionSummary(documents, failures);
+        return new ContentCollectionResult(documents, failures);
+    }
+
+    public ContentCollectionResult collectNotices(EcampusHttpSession session) {
+        List<CollectedDocument> documents = new ArrayList<>();
+        List<ContentCollectionFailure> failures = new ArrayList<>();
+        Map<String, EcampusActivityLink> activities = new LinkedHashMap<>();
+
+        collectNotices(session, activities, failures);
+        log.info(
+                "ecampus-content stage=notice-activity-discovery result=success activities={}",
+                activities.size());
+        collectDocuments(session, activities, documents, failures);
+        logCollectionSummary(documents, failures);
+        return new ContentCollectionResult(documents, failures);
+    }
+
+    private void collectDocuments(
+            EcampusHttpSession session,
+            Map<String, EcampusActivityLink> activities,
+            List<CollectedDocument> documents,
+            List<ContentCollectionFailure> failures) {
         for (EcampusActivityLink activity : activities.values()) {
             String html = null;
             try {
@@ -139,8 +163,6 @@ public final class EcampusContentCollector {
                         htmlShape.bodyNodes());
             }
         }
-        logCollectionSummary(documents, failures);
-        return new ContentCollectionResult(documents, failures);
     }
 
     private void collectCourseActivities(

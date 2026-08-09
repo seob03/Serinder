@@ -98,6 +98,32 @@ it('imports documents without showing schedule results', async () => {
   expect(props.onSynced).toHaveBeenCalledTimes(1);
 });
 
+it('refreshes notices without showing other document results', async () => {
+  fetchMock.mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) => {
+    const request = new Request(input, init);
+    if (new URL(request.url).pathname === '/api/auth/csrf') {
+      return json({ token: 'csrf-token' });
+    }
+    return json({ noticeCount: 3, partial: false });
+  });
+  const props = renderDialog({ mode: 'notices' as const });
+
+  fireEvent.change(screen.getByLabelText('세종대학교 학번'), {
+    target: { value: '22010000' },
+  });
+  fireEvent.change(screen.getByLabelText('세종대학교 비밀번호'), {
+    target: { value: 'secret-password' },
+  });
+  fireEvent.click(screen.getByRole('button', { name: '공지 새로고침' }));
+
+  expect(await screen.findByText('공지를 새로 가져왔어요')).toBeInTheDocument();
+  expect(screen.getByText('공지 3개')).toBeInTheDocument();
+  expect(screen.queryByText(/검색 자료 \d+개/)).not.toBeInTheDocument();
+  expect(fetchMock.mock.calls.filter(([input]) =>
+    new URL(String(input)).pathname === '/api/ecampus/notices/sync')).toHaveLength(1);
+  expect(props.onSynced).toHaveBeenCalledWith('notices');
+});
+
 it('shows a local credential error without expiring the Serinder session', async () => {
   const expired = vi.fn();
   window.addEventListener('auth-expired', expired);

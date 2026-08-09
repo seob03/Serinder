@@ -163,6 +163,57 @@ class EcampusContentCollectorTest {
                 .doesNotContain("과제 본문");
     }
 
+    @Test
+    void collectsOnlyNoticeListAndNoticeArticlesForQuickRefresh() {
+        EcampusProperties properties = properties();
+        EcampusContentCollector collector = new EcampusContentCollector(properties);
+
+        ContentCollectionResult result;
+        try (EcampusHttpSession session = EcampusHttpSession.create(Duration.ofSeconds(2))) {
+            result = collector.collectNotices(session);
+        }
+
+        assertThat(result.documents())
+                .extracting(CollectedDocument::externalId)
+                .containsExactlyInAnyOrder(
+                        "ubboard:article:501:9001",
+                        "ubboard:article:502:9101");
+        assertThat(result.documents())
+                .extracting(CollectedDocument::sourceType)
+                .containsOnly(EcampusSourceType.NOTICE);
+        assertThat(result.failures()).containsExactlyInAnyOrder(
+                new ContentCollectionFailure(
+                        EcampusSourceType.NOTICE,
+                        "ubboard:article:501:9002",
+                        "FETCH_FAILED"),
+                new ContentCollectionFailure(
+                        EcampusSourceType.NOTICE,
+                        "ubboard:article:501:9004",
+                        "NOTICE_TITLE"));
+        assertThat(requestedPaths)
+                .contains("/mod/ubboard/my.php", "/mod/ubboard/article.php")
+                .doesNotContain(
+                        "/dashboard.php",
+                        "/course/view.php",
+                        "/mod/assign/view.php",
+                        "/mod/quiz/view.php",
+                        "/mod/vod/view.php");
+    }
+
+    private EcampusProperties properties() {
+        return new EcampusProperties(
+                baseUri.resolve("/portal"),
+                baseUri.resolve("/login"),
+                "",
+                baseUri.resolve("/portal"),
+                baseUri.resolve("/sso"),
+                baseUri.resolve("/calendar/export.php"),
+                baseUri.resolve("/dashboard.php"),
+                Duration.ofSeconds(2),
+                Duration.ofSeconds(2),
+                64 * 1024);
+    }
+
     private void route(HttpExchange exchange) throws IOException {
         String path = exchange.getRequestURI().getPath();
         requestedPaths.add(path);

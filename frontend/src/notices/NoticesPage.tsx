@@ -1,36 +1,44 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import DOMPurify from 'dompurify';
 import { getEcampusNotices, type EcampusNotice } from '../api/ecampus';
+import { EcampusSyncDialog } from '../import/EcampusSyncDialog';
 
 type StatusFilter = 'all' | 'important';
 
 export function NoticesPage() {
   const [notices, setNotices] = useState<EcampusNotice[]>([]);
+  const [lastSyncedAt, setLastSyncedAt] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState(false);
+  const [syncDialogOpen, setSyncDialogOpen] = useState(false);
   const [status, setStatus] = useState<StatusFilter>('all');
   const [courseId, setCourseId] = useState<string>('all');
   const [selectedId, setSelectedId] = useState('');
   const [importantIds, setImportantIds] = useState(() => new Set<string>());
+  const requestGenerationRef = useRef(0);
+
+  const loadNotices = useCallback(async (showLoading: boolean) => {
+    const requestGeneration = ++requestGenerationRef.current;
+    if (showLoading) setLoading(true);
+    setLoadError(false);
+    try {
+      const result = await getEcampusNotices();
+      if (requestGeneration !== requestGenerationRef.current) return;
+      setNotices(result.notices);
+      setLastSyncedAt(result.lastSyncedAt);
+    } catch {
+      if (requestGeneration === requestGenerationRef.current) setLoadError(true);
+    } finally {
+      if (requestGeneration === requestGenerationRef.current) setLoading(false);
+    }
+  }, []);
 
   useEffect(() => {
-    let active = true;
-    setLoading(true);
-    setLoadError(false);
-    getEcampusNotices()
-      .then((items) => {
-        if (active) setNotices(items);
-      })
-      .catch(() => {
-        if (active) setLoadError(true);
-      })
-      .finally(() => {
-        if (active) setLoading(false);
-      });
+    void loadNotices(true);
     return () => {
-      active = false;
+      requestGenerationRef.current += 1;
     };
-  }, []);
+  }, [loadNotices]);
 
   const courses = useMemo(() => Array.from(new Map(notices.map((notice) => [
     notice.courseId,
@@ -84,7 +92,17 @@ export function NoticesPage() {
           <h1>공지 모음</h1>
           <p>과목별 공지를 한곳에서 훑어보고 중요한 내용만 남겨보세요.</p>
         </div>
-        <span className="result-count">{visibleNotices.length}개 공지</span>
+        <div className="notice-header-actions">
+          <span className="notice-last-synced">
+            <span>최근 갱신</span>
+            {lastSyncedAt
+              ? <time dateTime={lastSyncedAt}>{formatLastSyncedAt(lastSyncedAt)}</time>
+              : <span>아직 없음</span>}
+          </span>
+          <button className="secondary-button notice-refresh-button" type="button"
+            onClick={() => setSyncDialogOpen(true)}>공지 새로고침</button>
+          <span className="result-count">{visibleNotices.length}개 공지</span>
+        </div>
       </header>
       <div className="notice-content-grid">
         <section className="notice-list" aria-label="공지 목록">
@@ -102,7 +120,7 @@ export function NoticesPage() {
           {!loading && !loadError && visibleNotices.length === 0 && <div className="workspace-empty-state">
             <strong>{notices.length === 0 ? '저장된 공지가 없어요.' : '조건에 맞는 공지가 없어요.'}</strong>
             <span>{notices.length === 0
-              ? '연동 관리에서 검색 자료를 동기화하면 공지가 여기에 표시돼요.'
+              ? '공지 새로고침을 누르면 최신 공지가 여기에 표시돼요.'
               : '필터를 바꾸면 다른 공지를 확인할 수 있어요.'}</span>
           </div>}
         </section>
@@ -110,6 +128,9 @@ export function NoticesPage() {
           onToggleImportant={() => toggleImportant(selected.id)} />}
       </div>
     </main>
+    <EcampusSyncDialog open={syncDialogOpen} mode="notices"
+      onClose={() => setSyncDialogOpen(false)}
+      onSynced={() => void loadNotices(false)} />
   </div>;
 }
 
@@ -188,4 +209,20 @@ function formatDateTime(value: string) {
   return new Intl.DateTimeFormat('ko-KR', {
     timeZone: 'Asia/Seoul', year: 'numeric', month: 'long', day: 'numeric', hour: '2-digit', minute: '2-digit',
   }).format(new Date(value));
+}
+
+function formatLastSyncedAt(value: string) {
+  const date = new Date(value);
+  const elapsedMilliseconds = Date.now() - date.getTime();
+  if (elapsedMilliseconds >= 0 && elapsedMilliseconds < 60_000) return '방금 전';
+  if (elapsedMilliseconds >= 60_000 && elapsedMilliseconds < 3_600_000) {
+    return `${Math.floor(elapsedMilliseconds / 60_000)}분 전`;
+  }
+  return new Intl.DateTimeFormat('ko-KR', {
+    timeZone: 'Asia/Seoul',
+    month: 'short',
+    day: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+  }).format(date);
 }

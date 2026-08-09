@@ -16,7 +16,6 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import java.time.Instant;
 import java.time.OffsetDateTime;
-import java.time.ZoneOffset;
 import java.util.UUID;
 import org.hamcrest.Matchers;
 import org.junit.jupiter.api.BeforeEach;
@@ -55,6 +54,7 @@ class EcampusSyncControllerTest {
 
     @MockitoBean EcampusScheduleConnectionService scheduleConnections;
     @MockitoBean EcampusDocumentSyncService documentSync;
+    @MockitoBean EcampusNoticeSyncService noticeSync;
 
     private UUID userId;
 
@@ -62,7 +62,7 @@ class EcampusSyncControllerTest {
     void createUser() {
         jdbc.update("delete from users");
         userId = UUID.randomUUID();
-        OffsetDateTime now = OffsetDateTime.now(ZoneOffset.UTC);
+        OffsetDateTime now = OffsetDateTime.parse("2026-08-09T08:00:00Z");
         jdbc.update("""
                 insert into users (id, email, password_hash, email_verified, created_at, updated_at)
                 values (?, ?, ?, false, ?, ?)
@@ -104,9 +104,25 @@ class EcampusSyncControllerTest {
     }
 
     @Test
+    void authenticatedRequestWithCsrfSyncsOnlyNotices() throws Exception {
+        when(noticeSync.sync(userId, "22010000", "secret-password"))
+                .thenReturn(new EcampusNoticeSyncResponse(3, false));
+
+        mvc.perform(authenticatedPost("/api/ecampus/notices/sync"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.noticeCount").value(3))
+                .andExpect(jsonPath("$.partial").value(false))
+                .andExpect(jsonPath("$.documentCount").doesNotExist())
+                .andExpect(content().string(Matchers.not(
+                        Matchers.containsString("secret-password"))));
+
+        verify(noticeSync).sync(userId, "22010000", "secret-password");
+    }
+
+    @Test
     void listsOnlyTheAuthenticatedUsersStoredNotices() throws Exception {
         OffsetDateTime publishedAt = OffsetDateTime.parse("2026-04-07T17:18:00+09:00");
-        OffsetDateTime now = OffsetDateTime.now(ZoneOffset.UTC);
+        OffsetDateTime now = OffsetDateTime.parse("2026-08-09T08:00:00Z");
         jdbc.update("""
                 insert into ecampus_documents (
                     user_id, external_course_id, course_name, source_type, external_id,
@@ -132,20 +148,21 @@ class EcampusSyncControllerTest {
         mvc.perform(get("/api/ecampus/notices")
                         .with(user("student@example.com")))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$", Matchers.hasSize(1)))
-                .andExpect(jsonPath("$[0].id")
+                .andExpect(jsonPath("$.lastSyncedAt").value(now.toInstant().toString()))
+                .andExpect(jsonPath("$.notices", Matchers.hasSize(1)))
+                .andExpect(jsonPath("$.notices[0].id")
                         .value("ubboard:article:329690:161699"))
-                .andExpect(jsonPath("$[0].courseId").value("31057"))
-                .andExpect(jsonPath("$[0].courseName").value("폭력예방교육"))
-                .andExpect(jsonPath("$[0].title").value("필수 이수 안내"))
-                .andExpect(jsonPath("$[0].body")
+                .andExpect(jsonPath("$.notices[0].courseId").value("31057"))
+                .andExpect(jsonPath("$.notices[0].courseName").value("폭력예방교육"))
+                .andExpect(jsonPath("$.notices[0].title").value("필수 이수 안내"))
+                .andExpect(jsonPath("$.notices[0].body")
                         .value("11월 30일까지 온라인으로 이수하세요."))
-                .andExpect(jsonPath("$[0].bodyHtml")
+                .andExpect(jsonPath("$.notices[0].bodyHtml")
                         .value("<p>11월 30일까지 <strong>온라인</strong>으로 이수하세요.</p>"))
-                .andExpect(jsonPath("$[0].author").value("인권성평등센터 관리자"))
-                .andExpect(jsonPath("$[0].publishedAt")
+                .andExpect(jsonPath("$.notices[0].author").value("인권성평등센터 관리자"))
+                .andExpect(jsonPath("$.notices[0].publishedAt")
                         .value("2026-04-07T08:18:00Z"))
-                .andExpect(jsonPath("$[0].sourceUrl")
+                .andExpect(jsonPath("$.notices[0].sourceUrl")
                         .value("https://ecampus.sejong.ac.kr/mod/ubboard/article.php?id=329690&bwid=161699"));
     }
 
@@ -166,7 +183,9 @@ class EcampusSyncControllerTest {
         String body = "{\"studentId\":\"22010000\",\"password\":\"secret-password\"}";
 
         for (String route : new String[] {
-                "/api/ecampus/schedules/connect", "/api/ecampus/documents/sync"
+                "/api/ecampus/schedules/connect",
+                "/api/ecampus/documents/sync",
+                "/api/ecampus/notices/sync"
         }) {
             mvc.perform(post(route)
                             .with(csrf())

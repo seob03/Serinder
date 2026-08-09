@@ -11,6 +11,11 @@ export interface EcampusDocumentSyncResult {
   partial: boolean;
 }
 
+export interface EcampusNoticeSyncResult {
+  noticeCount: number;
+  partial: boolean;
+}
+
 export interface EcampusNotice {
   id: string;
   courseId: string;
@@ -21,6 +26,11 @@ export interface EcampusNotice {
   author: string;
   publishedAt: string;
   sourceUrl: string;
+}
+
+export interface EcampusNoticeListResult {
+  notices: EcampusNotice[];
+  lastSyncedAt: string | null;
 }
 
 export function connectEcampusSchedules(
@@ -43,6 +53,16 @@ export function syncEcampusDocuments(
   });
 }
 
-export function getEcampusNotices(): Promise<EcampusNotice[]> {
-  return apiRequest<EcampusNotice[]>('/api/ecampus/notices');
+export function syncEcampusNotices(
+  studentId: string,
+  password: string,
+): Promise<EcampusNoticeSyncResult> {
+  return apiRequest<EcampusNoticeSyncResult>('/api/ecampus/notices/sync', {
+    method: 'POST',
+    body: JSON.stringify({ studentId, password }),
+  });
+}
+
+export function getEcampusNotices(): Promise<EcampusNoticeListResult> {
+  return apiRequest<EcampusNoticeListResult>('/api/ecampus/notices');
 }
