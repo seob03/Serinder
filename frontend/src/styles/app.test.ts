@@ -397,3 +397,18 @@ it('gives the extracted RAG chat a full-height column surface', () => {
   expect(getComputedStyle(document.querySelector('.serinder-ai-chat')!).display).toBe('flex');
   expect(getComputedStyle(document.querySelector('.serinder-ai-chat')!).flexDirection).toBe('column');
 });
+
+it('centers the original SVG mark inside the cream rail badge', () => {
+  document.body.innerHTML = `
+    <div class="app-rail-brand">
+      <span><img src="/serinder-logo.svg" alt=""></span>
+    </div>`;
+
+  const badge = getComputedStyle(document.querySelector('.app-rail-brand > span')!);
+  const image = getComputedStyle(document.querySelector('.app-rail-brand > span img')!);
+  expect(badge.backgroundColor).toBe('rgb(245, 238, 232)');
+  expect(badge.overflow).toBe('hidden');
+  expect(image.display).toBe('block');
+  expect(image.objectFit).toBe('contain');
+  expect(image.objectPosition).toBe('center');
+});

@@ -28,3 +28,11 @@ it('switches between global workspaces and exposes the current location', () => 
   expect(integrations).toHaveAttribute('aria-current', 'page');
   expect(screen.getByText('student@serinder.dev')).toBeInTheDocument();
 });
+
+it('renders the selected Serinder logo asset in the rail brand mark', () => {
+  render(<AppShell userEmail="student@serinder.dev" onLogout={vi.fn()} />);
+
+  const brand = screen.getByLabelText('Serinder');
+  expect(brand.querySelector('img')).toHaveAttribute('src', '/serinder-logo.svg');
+  expect(brand.querySelector('img')).toHaveAttribute('alt', '');
+});

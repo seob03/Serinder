@@ -25,7 +25,9 @@ const PRIMARY_ITEMS: { id: WorkspaceId; label: string; icon: ReactNode }[] = [
 export function AppRail({ activeWorkspace, onNavigate, userEmail, onLogout }: AppRailProps) {
   return <aside className="app-rail">
     <div className="app-rail-brand" aria-label="Serinder">
-      <span aria-hidden="true">S</span>
+      <span aria-hidden="true">
+        <img src="/serinder-logo.svg" alt="" />
+      </span>
       <strong>Serinder</strong>
     </div>
     <nav className="app-rail-navigation" aria-label="주 작업공간">
