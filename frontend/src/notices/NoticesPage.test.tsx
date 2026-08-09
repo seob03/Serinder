@@ -126,7 +126,10 @@ it('refreshes only notices and reloads the list immediately', async () => {
   expect(document.querySelector('time[datetime="2026-08-09T07:00:00Z"]'))
     .toBeInTheDocument();
 
-  fireEvent.click(screen.getByRole('button', { name: '공지 새로고침' }));
+  const refreshButton = screen.getByRole('button', { name: '공지사항 갱신' });
+  expect(refreshButton).toHaveTextContent('');
+  expect(refreshButton.querySelector('svg[aria-hidden="true"]')).toBeInTheDocument();
+  fireEvent.click(refreshButton);
   fireEvent.change(screen.getByLabelText('세종대학교 학번'), {
     target: { value: '22010000' },
   });

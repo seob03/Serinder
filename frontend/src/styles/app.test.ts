@@ -150,6 +150,21 @@ it('presents calendar integration as a polished tabbed workspace', () => {
   expect(getComputedStyle(document.querySelector('.subscription-input-row')!).display).toBe('grid');
 });
 
+it('keeps notice refresh as a compact icon control', () => {
+  document.body.innerHTML = `
+    <button class="notice-refresh-button" aria-label="공지사항 갱신">
+      <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 4v5h5"></path></svg>
+    </button>`;
+
+  const button = getComputedStyle(document.querySelector('.notice-refresh-button')!);
+  const icon = getComputedStyle(document.querySelector('.notice-refresh-button svg')!);
+  expect(button.display).toBe('inline-grid');
+  expect(button.width).toBe('2rem');
+  expect(button.height).toBe('2rem');
+  expect(icon.fill).toBe('none');
+  expect(icon.stroke).toBe('currentColor');
+});
+
 it('gives weekly focus one full-width track and keeps the add control compact', () => {
   document.body.innerHTML = `
     <div class="dashboard-layout weekly-focus"><main class="dashboard-main">

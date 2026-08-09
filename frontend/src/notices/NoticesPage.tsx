@@ -99,8 +99,13 @@ export function NoticesPage() {
               ? <time dateTime={lastSyncedAt}>{formatLastSyncedAt(lastSyncedAt)}</time>
               : <span>아직 없음</span>}
           </span>
-          <button className="secondary-button notice-refresh-button" type="button"
-            onClick={() => setSyncDialogOpen(true)}>공지 새로고침</button>
+          <button className="notice-refresh-button" type="button"
+            aria-label="공지사항 갱신" title="공지사항 갱신"
+            onClick={() => setSyncDialogOpen(true)}>
+            <svg aria-hidden="true" viewBox="0 0 24 24">
+              <path d="M20 11a8 8 0 0 0-14.9-4M4 4v5h5M4 13a8 8 0 0 0 14.9 4M20 20v-5h-5" />
+            </svg>
+          </button>
           <span className="result-count">{visibleNotices.length}개 공지</span>
         </div>
       </header>
