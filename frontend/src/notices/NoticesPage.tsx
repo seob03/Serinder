@@ -3,18 +3,14 @@ import DOMPurify from 'dompurify';
 import { getEcampusNotices, type EcampusNotice } from '../api/ecampus';
 import { EcampusSyncDialog } from '../import/EcampusSyncDialog';
 
-type StatusFilter = 'all' | 'important';
-
 export function NoticesPage() {
   const [notices, setNotices] = useState<EcampusNotice[]>([]);
   const [lastSyncedAt, setLastSyncedAt] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState(false);
   const [syncDialogOpen, setSyncDialogOpen] = useState(false);
-  const [status, setStatus] = useState<StatusFilter>('all');
   const [courseId, setCourseId] = useState<string>('all');
   const [selectedId, setSelectedId] = useState('');
-  const [importantIds, setImportantIds] = useState(() => new Set<string>());
   const requestGenerationRef = useRef(0);
 
   const loadNotices = useCallback(async (showLoading: boolean) => {
@@ -44,10 +40,9 @@ export function NoticesPage() {
     notice.courseId,
     { id: notice.courseId, label: notice.courseName },
   ])).values()), [notices]);
-  const visibleNotices = useMemo(() => notices.filter((notice) => {
-    if (courseId !== 'all' && notice.courseId !== courseId) return false;
-    return status !== 'important' || importantIds.has(notice.id);
-  }), [courseId, importantIds, notices, status]);
+  const visibleNotices = useMemo(() => notices.filter((notice) => (
+    courseId === 'all' || notice.courseId === courseId
+  )), [courseId, notices]);
 
   useEffect(() => {
     if (visibleNotices.some((notice) => notice.id === selectedId)) return;
@@ -56,29 +51,33 @@ export function NoticesPage() {
 
   const selected = visibleNotices.find((notice) => notice.id === selectedId) ?? visibleNotices[0];
 
-  function toggleImportant(id: string) {
-    setImportantIds((current) => {
-      const next = new Set(current);
-      if (next.has(id)) next.delete(id);
-      else next.add(id);
-      return next;
-    });
-  }
-
   return <div className="workspace-layout notices-workspace">
     <aside className="workspace-context-panel notice-filters" aria-label="공지 필터">
       <header className="context-panel-header">
         <p className="eyebrow">NOTICE CENTER</p>
         <h1>공지 모음</h1>
-        <p className="context-description">과목별 공지를 한곳에서 훑어보고 중요한 내용만 남겨보세요.</p>
+        <p className="context-description">과목별 공지를 한곳에서 훑어보고 중요한 내용을 확인해 보세요.</p>
       </header>
-      <nav aria-label="공지 상태">
-        <FilterButton label="전체" active={status === 'all'} onClick={() => setStatus('all')} />
-        <FilterButton label="중요" count={importantIds.size}
-          active={status === 'important'} onClick={() => setStatus('important')} />
-      </nav>
-      <div className="context-divider" />
-      <section aria-labelledby="notice-course-filter-title">
+      <section className="notice-sync-panel" aria-labelledby="notice-sync-title">
+        <div className="notice-sync-heading">
+          <strong id="notice-sync-title">공지 연동</strong>
+          <span className="notice-sync-count">{visibleNotices.length}개</span>
+        </div>
+        <p className="notice-sync-time">
+          <span>최근 갱신</span>
+          {lastSyncedAt
+            ? <time dateTime={lastSyncedAt}>{formatLastSyncedAt(lastSyncedAt)}</time>
+            : <strong>아직 없음</strong>}
+        </p>
+        <button className="notice-sync-button" type="button"
+          aria-label="공지사항 갱신" onClick={() => setSyncDialogOpen(true)}>
+          <svg aria-hidden="true" viewBox="0 0 24 24">
+            <path d="M20 11a8 8 0 0 0-14.9-4M4 4v5h5M4 13a8 8 0 0 0 14.9 4M20 20v-5h-5" />
+          </svg>
+          <span>공지 갱신하기</span>
+        </button>
+      </section>
+      <section className="notice-course-filters" aria-labelledby="notice-course-filter-title">
         <h3 id="notice-course-filter-title">강좌</h3>
         <FilterButton label="모든 강좌" active={courseId === 'all'} onClick={() => setCourseId('all')} />
         {courses.map((course) => <FilterButton key={course.id} label={course.label}
@@ -98,7 +97,7 @@ export function NoticesPage() {
             <span>잠시 후 페이지를 새로고침해 주세요.</span>
           </div>}
           {!loading && !loadError && visibleNotices.map((notice) => <NoticeCard key={notice.id} notice={notice}
-            selected={notice.id === selected?.id} important={importantIds.has(notice.id)}
+            selected={notice.id === selected?.id}
             onSelect={() => setSelectedId(notice.id)} />)}
           {!loading && !loadError && visibleNotices.length === 0 && <div className="workspace-empty-state">
             <strong>{notices.length === 0 ? '저장된 공지가 없어요.' : '조건에 맞는 공지가 없어요.'}</strong>
@@ -108,25 +107,7 @@ export function NoticesPage() {
           </div>}
         </section>
         <div className="notice-detail-stack">
-          <div className="notice-detail-toolbar">
-            <span className="notice-last-synced">
-              <span>최근 갱신</span>
-              {lastSyncedAt
-                ? <time dateTime={lastSyncedAt}>{formatLastSyncedAt(lastSyncedAt)}</time>
-                : <span>아직 없음</span>}
-            </span>
-            <button className="notice-refresh-button" type="button"
-              aria-label="공지사항 갱신" title="공지사항 갱신"
-              onClick={() => setSyncDialogOpen(true)}>
-              <svg aria-hidden="true" viewBox="0 0 24 24">
-                <path d="M20 11a8 8 0 0 0-14.9-4M4 4v5h5M4 13a8 8 0 0 0 14.9 4M20 20v-5h-5" />
-              </svg>
-            </button>
-            <span className="result-count">{visibleNotices.length}개 공지</span>
-          </div>
-          {!loading && !loadError && selected && <NoticeDetail notice={selected}
-            important={importantIds.has(selected.id)}
-            onToggleImportant={() => toggleImportant(selected.id)} />}
+          {!loading && !loadError && selected && <NoticeDetail notice={selected} />}
         </div>
       </div>
     </main>
@@ -136,22 +117,19 @@ export function NoticesPage() {
   </div>;
 }
 
-function FilterButton({ label, count, active, onClick }: {
-  label: string; count?: number; active: boolean; onClick(): void;
+function FilterButton({ label, active, onClick }: {
+  label: string; active: boolean; onClick(): void;
 }) {
   return <button className="context-filter-button" type="button" aria-pressed={active} onClick={onClick}>
-    <span>{label}</span>{count !== undefined && <span className="filter-count">{count}</span>}
+    <span>{label}</span>
   </button>;
 }
 
-function NoticeCard({ notice, selected, important, onSelect }: {
-  notice: EcampusNotice; selected: boolean; important: boolean; onSelect(): void;
+function NoticeCard({ notice, selected, onSelect }: {
+  notice: EcampusNotice; selected: boolean; onSelect(): void;
 }) {
   return <button className="notice-card" type="button" data-selected={selected} onClick={onSelect}>
-    <span className="notice-card-meta">
-      <span>공지</span>
-      {important && <span aria-label="중요 공지">★</span>}
-    </span>
+    <span className="notice-card-meta">공지</span>
     <strong>{notice.title}</strong>
     <span className="notice-card-course">{notice.courseName}</span>
     <span className="notice-card-summary">{summarize(notice.body)}</span>
@@ -159,9 +137,7 @@ function NoticeCard({ notice, selected, important, onSelect }: {
   </button>;
 }
 
-function NoticeDetail({ notice, important, onToggleImportant }: {
-  notice: EcampusNotice; important: boolean; onToggleImportant(): void;
-}) {
+function NoticeDetail({ notice }: { notice: EcampusNotice }) {
   return <article className="notice-detail" aria-label={notice.title}>
     <header>
       <div>
@@ -169,10 +145,6 @@ function NoticeDetail({ notice, important, onToggleImportant }: {
         <h2>{notice.title}</h2>
         <p>{notice.author} · <time dateTime={notice.publishedAt}>{formatDateTime(notice.publishedAt)}</time></p>
       </div>
-      <button className="notice-important-button" type="button" aria-pressed={important}
-        aria-label={important ? '중요 표시 해제' : '중요 표시'} onClick={onToggleImportant}>
-        <span aria-hidden="true">{important ? '★' : '☆'}</span>
-      </button>
     </header>
     <NoticeBody notice={notice} />
     <footer><a className="notice-source-link" href={notice.sourceUrl} target="_blank" rel="noreferrer">

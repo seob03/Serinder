@@ -40,15 +40,18 @@ it('loads stored notices and filters them by course', async () => {
   expect(await screen.findByRole('button', { name: /필수 이수 안내/ })).toBeInTheDocument();
   expect(screen.getByRole('button', { name: /수강 기간 안내/ })).toBeInTheDocument();
   expect(screen.queryByText('목업 데이터')).not.toBeInTheDocument();
-  expect(screen.getAllByText('과목별 공지를 한곳에서 훑어보고 중요한 내용만 남겨보세요.'))
+  expect(screen.getAllByText('과목별 공지를 한곳에서 훑어보고 중요한 내용을 확인해 보세요.'))
     .toHaveLength(1);
   expect(screen.getByRole('heading', { name: '공지 모음', level: 1 }))
     .toBeInTheDocument();
 
   const refreshButton = screen.getByRole('button', { name: '공지사항 갱신' });
-  const detailStack = refreshButton.closest('.notice-detail-stack');
-  expect(refreshButton.closest('.notice-detail-toolbar')).toBeInTheDocument();
-  expect(detailStack).toContainElement(screen.getByRole('article', { name: '필수 이수 안내' }));
+  const filters = screen.getByRole('complementary', { name: '공지 필터' });
+  expect(refreshButton.closest('.notice-sync-panel')).toBeInTheDocument();
+  expect(filters).toContainElement(refreshButton);
+  expect(within(filters).getByText('2개')).toBeInTheDocument();
+  expect(screen.queryByRole('navigation', { name: '공지 상태' })).not.toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: '중요 표시' })).not.toBeInTheDocument();
 
   fireEvent.click(screen.getByRole('button', { name: '폭력예방교육' }));
   expect(screen.getByRole('button', { name: /필수 이수 안내/ })).toBeInTheDocument();
@@ -74,19 +77,16 @@ it('falls back to plain text when stored html is unavailable', async () => {
     .toBeInTheDocument();
 });
 
-it('keeps importance filtering for the notices currently displayed', async () => {
+it('shows only course filters without importance controls', async () => {
   stubNoticeResponse(NOTICES);
   render(<NoticesPage />);
 
   await screen.findByRole('button', { name: /수강 기간 안내/ });
-  fireEvent.click(screen.getByRole('button', { name: /필수 이수 안내/ }));
-  const detail = screen.getByRole('article', { name: '필수 이수 안내' });
-  fireEvent.click(within(detail).getByRole('button', { name: '중요 표시' }));
-
-  const statusFilters = within(screen.getByRole('navigation', { name: '공지 상태' }));
-  fireEvent.click(statusFilters.getByRole('button', { name: /중요/ }));
+  expect(screen.queryByRole('navigation', { name: '공지 상태' })).not.toBeInTheDocument();
+  expect(screen.queryByLabelText('중요 공지')).not.toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: /중요 표시/ })).not.toBeInTheDocument();
   expect(screen.getByRole('button', { name: /필수 이수 안내/ })).toBeInTheDocument();
-  expect(screen.queryByRole('button', { name: /수강 기간 안내/ })).not.toBeInTheDocument();
+  expect(screen.getByRole('button', { name: /수강 기간 안내/ })).toBeInTheDocument();
 });
 
 it('shows an actionable empty state when no notices are stored', async () => {
@@ -136,7 +136,7 @@ it('refreshes only notices and reloads the list immediately', async () => {
     .toBeInTheDocument();
 
   const refreshButton = screen.getByRole('button', { name: '공지사항 갱신' });
-  expect(refreshButton).toHaveTextContent('');
+  expect(refreshButton).toHaveTextContent('공지 갱신하기');
   expect(refreshButton.querySelector('svg[aria-hidden="true"]')).toBeInTheDocument();
   fireEvent.click(refreshButton);
   fireEvent.change(screen.getByLabelText('세종대학교 학번'), {

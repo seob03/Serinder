@@ -150,17 +150,28 @@ it('presents calendar integration as a polished tabbed workspace', () => {
   expect(getComputedStyle(document.querySelector('.subscription-input-row')!).display).toBe('grid');
 });
 
-it('keeps notice refresh as a compact icon control', () => {
+it('presents notice refresh as a full-width sidebar action', () => {
   document.body.innerHTML = `
-    <button class="notice-refresh-button" aria-label="공지사항 갱신">
-      <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 4v5h5"></path></svg>
-    </button>`;
+    <aside class="notice-filters">
+      <section class="notice-sync-panel">
+        <button class="notice-sync-button" aria-label="공지사항 갱신">
+          <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 4v5h5"></path></svg>
+          <span>공지 갱신하기</span>
+        </button>
+      </section>
+      <section class="notice-course-filters">
+        <button class="context-filter-button">모든 강좌</button>
+      </section>
+    </aside>`;
 
-  const button = getComputedStyle(document.querySelector('.notice-refresh-button')!);
-  const icon = getComputedStyle(document.querySelector('.notice-refresh-button svg')!);
-  expect(button.display).toBe('inline-grid');
-  expect(button.width).toBe('2rem');
-  expect(button.height).toBe('2rem');
+  const panel = getComputedStyle(document.querySelector('.notice-sync-panel')!);
+  const button = getComputedStyle(document.querySelector('.notice-sync-button')!);
+  const icon = getComputedStyle(document.querySelector('.notice-sync-button svg')!);
+  const course = getComputedStyle(document.querySelector('.notice-course-filters .context-filter-button')!);
+  expect(panel.display).toBe('grid');
+  expect(button.width).toBe('100%');
+  expect(course.fontSize).toBe('0.75rem');
+  expect(course.paddingTop).toBe('0.625rem');
   expect(icon.fill).toBe('none');
   expect(icon.stroke).toBe('currentColor');
 });
@@ -169,7 +180,6 @@ it('keeps the notice detail visible while only its body scrolls', () => {
   document.body.innerHTML = `
     <section class="notice-list"></section>
     <div class="notice-detail-stack">
-      <div class="notice-detail-toolbar"></div>
       <article class="notice-detail"><div class="notice-detail-body"></div></article>
     </div>`;
 
@@ -179,8 +189,13 @@ it('keeps the notice detail visible while only its body scrolls', () => {
   const body = getComputedStyle(document.querySelector('.notice-detail-body')!);
   expect(stack.position).toBe('sticky');
   expect(detail.display).toBe('grid');
+  expect(detail.backgroundColor).toBe('rgba(0, 0, 0, 0)');
+  expect(detail.boxShadow).toBe('none');
+  expect(detail.borderLeftWidth).toBe('1px');
+  expect(detail.borderRightWidth).toBe('1px');
+  expect(detail.borderTopWidth).toBe('0px');
   expect(body.overflowY).toBe('auto');
-  expect(list.paddingTop).toBe('var(--notice-detail-toolbar-space)');
+  expect(list.paddingTop).toBe('0px');
 });
 
 it('gives weekly focus one full-width track and keeps the add control compact', () => {
