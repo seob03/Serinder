@@ -3595,6 +3595,7 @@ button:disabled {
   gap: 2.25rem;
   max-width: 92rem;
   margin: 0 auto;
+  padding-top: 0.25rem;
 }
 
 .notice-list {

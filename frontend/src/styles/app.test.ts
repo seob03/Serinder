@@ -178,11 +178,14 @@ it('presents notice refresh as a full-width sidebar action', () => {
 
 it('keeps the notice detail visible while only its body scrolls', () => {
   document.body.innerHTML = `
-    <section class="notice-list"></section>
-    <div class="notice-detail-stack">
-      <article class="notice-detail"><div class="notice-detail-body"></div></article>
+    <div class="notice-content-grid">
+      <section class="notice-list"></section>
+      <div class="notice-detail-stack">
+        <article class="notice-detail"><div class="notice-detail-body"></div></article>
+      </div>
     </div>`;
 
+  const grid = getComputedStyle(document.querySelector('.notice-content-grid')!);
   const list = getComputedStyle(document.querySelector('.notice-list')!);
   const stack = getComputedStyle(document.querySelector('.notice-detail-stack')!);
   const detail = getComputedStyle(document.querySelector('.notice-detail')!);
@@ -196,6 +199,7 @@ it('keeps the notice detail visible while only its body scrolls', () => {
   expect(detail.borderTopWidth).toBe('0px');
   expect(body.overflowY).toBe('auto');
   expect(list.paddingTop).toBe('0px');
+  expect(grid.paddingTop).toBe('0.25rem');
 });
 
 it('gives weekly focus one full-width track and keeps the add control compact', () => {
