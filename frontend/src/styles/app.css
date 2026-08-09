@@ -3487,7 +3487,7 @@ button:disabled {
 /* Notice center */
 .notice-center {
   padding-top: 1.5rem;
-  padding-bottom: 1.5rem;
+  padding-bottom: 0.5rem;
 }
 
 .notice-detail-toolbar {
@@ -3659,7 +3659,7 @@ button:disabled {
 .notice-detail {
   display: grid;
   grid-template-rows: auto minmax(0, 1fr) auto;
-  height: calc(100vh - 5.375rem);
+  height: calc(100vh - 4.375rem);
   min-height: 31rem;
   padding: clamp(1.4rem, 2.5vw, 2.3rem);
   background: var(--color-paper);
