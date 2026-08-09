@@ -43,6 +43,12 @@ public class EcampusDocument {
     @Column(nullable = false, columnDefinition = "text")
     private String body;
 
+    @Column(length = 255)
+    private String author;
+
+    @Column(name = "published_at")
+    private Instant publishedAt;
+
     @Column(name = "source_url", nullable = false, columnDefinition = "text")
     private String sourceUrl;
 
@@ -109,6 +115,8 @@ public class EcampusDocument {
         this.externalId = document.externalId();
         this.title = document.title();
         this.body = document.body();
+        this.author = document.author();
+        this.publishedAt = document.publishedAt();
         this.sourceUrl = document.sourceUrl().toString();
     }
 
@@ -127,6 +135,8 @@ public class EcampusDocument {
     public String getExternalId() { return externalId; }
     public String getTitle() { return title; }
     public String getBody() { return body; }
+    public String getAuthor() { return author; }
+    public Instant getPublishedAt() { return publishedAt; }
     public String getSourceUrl() { return sourceUrl; }
     public String getContentHash() { return contentHash; }
     public Instant getLastSyncedAt() { return lastSyncedAt; }

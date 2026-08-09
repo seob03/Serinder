@@ -11,6 +11,17 @@ export interface EcampusDocumentSyncResult {
   partial: boolean;
 }
 
+export interface EcampusNotice {
+  id: string;
+  courseId: string;
+  courseName: string;
+  title: string;
+  body: string;
+  author: string;
+  publishedAt: string;
+  sourceUrl: string;
+}
+
 export function connectEcampusSchedules(
   studentId: string,
   password: string,
@@ -29,4 +40,8 @@ export function syncEcampusDocuments(
     method: 'POST',
     body: JSON.stringify({ studentId, password }),
   });
+}
+
+export function getEcampusNotices(): Promise<EcampusNotice[]> {
+  return apiRequest<EcampusNotice[]>('/api/ecampus/notices');
 }

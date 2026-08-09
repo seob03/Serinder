@@ -1,7 +1,6 @@
 package com.serinder.ecampus.rag.parser;
 
 import static com.serinder.ecampus.rag.EcampusSourceType.ASSIGNMENT;
-import static com.serinder.ecampus.rag.EcampusSourceType.NOTICE;
 import static com.serinder.ecampus.rag.EcampusSourceType.ONLINE_LECTURE;
 import static com.serinder.ecampus.rag.EcampusSourceType.QUIZ;
 
@@ -36,20 +35,6 @@ public final class EcampusCourseParser {
         return List.copyOf(courses.values());
     }
 
-    public List<URI> parseNoticeBoardLinks(String html, URI pageUri) {
-        Document page = Jsoup.parse(html, pageUri.toString());
-        Map<String, URI> boards = new LinkedHashMap<>();
-        for (Element anchor : page.select(
-                ".activity a[href*=/mod/ubboard/view.php]")) {
-            URI sourceUrl = resolve(pageUri, anchor.attr("href"));
-            String boardId = query(sourceUrl).get("id");
-            if ("/mod/ubboard/view.php".equals(sourceUrl.getPath()) && hasText(boardId)) {
-                boards.putIfAbsent(boardId, sourceUrl);
-            }
-        }
-        return List.copyOf(boards.values());
-    }
-
     public List<EcampusActivityLink> parseActivityLinks(
             String html,
             URI pageUri,
@@ -62,7 +47,7 @@ public final class EcampusCourseParser {
             ActivityIdentity identity = identity(sourceUrl);
             String title = linkText(anchor);
             if (identity == null
-                    || !allowedOnPage(identity.sourceType(), pageUri)
+                    || !"/course/view.php".equals(pageUri.getPath())
                     || !hasText(title)) {
                 continue;
             }
@@ -78,25 +63,10 @@ public final class EcampusCourseParser {
         return List.copyOf(activities.values());
     }
 
-    private boolean allowedOnPage(EcampusSourceType sourceType, URI pageUri) {
-        String pagePath = pageUri.getPath();
-        if (sourceType == NOTICE) {
-            return "/mod/ubboard/view.php".equals(pagePath);
-        }
-        return "/course/view.php".equals(pagePath);
-    }
-
     private ActivityIdentity identity(URI sourceUrl) {
         Map<String, String> query = query(sourceUrl);
         String path = sourceUrl.getPath();
         String id = query.get("id");
-        if ("/mod/ubboard/article.php".equals(path)
-                && hasText(id)
-                && hasText(query.get("bwid"))) {
-            return new ActivityIdentity(
-                    NOTICE,
-                    "ubboard:article:" + id + ":" + query.get("bwid"));
-        }
         if ("/mod/assign/view.php".equals(path) && hasText(id)) {
             return new ActivityIdentity(ASSIGNMENT, "assign:" + id);
         }

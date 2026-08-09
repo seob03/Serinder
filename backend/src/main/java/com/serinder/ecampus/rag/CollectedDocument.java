@@ -1,6 +1,7 @@
 package com.serinder.ecampus.rag;
 
 import java.net.URI;
+import java.time.Instant;
 import java.util.Objects;
 
 public record CollectedDocument(
@@ -10,7 +11,9 @@ public record CollectedDocument(
         String courseName,
         String title,
         String body,
-        URI sourceUrl) {
+        URI sourceUrl,
+        String author,
+        Instant publishedAt) {
 
     public CollectedDocument {
         Objects.requireNonNull(sourceType, "sourceType must not be null");
@@ -18,6 +21,26 @@ public record CollectedDocument(
         requireText(title, "title");
         requireText(body, "body");
         validateSourceUrl(sourceUrl);
+    }
+
+    public CollectedDocument(
+            EcampusSourceType sourceType,
+            String externalId,
+            String externalCourseId,
+            String courseName,
+            String title,
+            String body,
+            URI sourceUrl) {
+        this(
+                sourceType,
+                externalId,
+                externalCourseId,
+                courseName,
+                title,
+                body,
+                sourceUrl,
+                null,
+                null);
     }
 
     private static void requireText(String value, String field) {

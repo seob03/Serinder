@@ -2,6 +2,7 @@ package com.serinder.ecampus.rag.parser;
 
 import com.serinder.ecampus.rag.EcampusSourceType;
 import java.net.URI;
+import java.time.Instant;
 import java.util.Objects;
 
 public record EcampusActivityLink(
@@ -11,7 +12,9 @@ public record EcampusActivityLink(
         String courseName,
         String title,
         URI sourceUrl,
-        URI referrerUrl) {
+        URI referrerUrl,
+        String author,
+        Instant publishedAt) {
 
     public EcampusActivityLink {
         Objects.requireNonNull(sourceType, "sourceType must not be null");
@@ -35,7 +38,29 @@ public record EcampusActivityLink(
                 courseName,
                 title,
                 sourceUrl,
-                sourceUrl);
+                sourceUrl,
+                null,
+                null);
+    }
+
+    public EcampusActivityLink(
+            EcampusSourceType sourceType,
+            String externalId,
+            String externalCourseId,
+            String courseName,
+            String title,
+            URI sourceUrl,
+            URI referrerUrl) {
+        this(
+                sourceType,
+                externalId,
+                externalCourseId,
+                courseName,
+                title,
+                sourceUrl,
+                referrerUrl,
+                null,
+                null);
     }
 
     private static void requireText(String value, String field) {

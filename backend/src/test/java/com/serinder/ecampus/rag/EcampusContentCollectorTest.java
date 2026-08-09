@@ -91,6 +91,7 @@ class EcampusContentCollectorTest {
                 .extracting(CollectedDocument::externalId)
                 .containsExactlyInAnyOrder(
                         "ubboard:article:501:9001",
+                        "ubboard:article:502:9101",
                         "assign:601",
                         "quiz:701",
                         "vod:801");
@@ -101,10 +102,6 @@ class EcampusContentCollectorTest {
                         "FETCH_FAILED"),
                 new ContentCollectionFailure(
                         EcampusSourceType.NOTICE,
-                        "ubboard:list:502",
-                        "FETCH_FAILED"),
-                new ContentCollectionFailure(
-                        EcampusSourceType.NOTICE,
                         "ubboard:article:501:9004",
                         "NOTICE_TITLE"));
         assertThat(requestedPaths)
@@ -112,11 +109,17 @@ class EcampusContentCollectorTest {
         assertThat(requestedTargets)
                 .doesNotContain(
                         "/mod/ubboard/view.php?id=1",
+                        "/mod/ubboard/view.php?id=501",
+                        "/mod/ubboard/view.php?id=502",
                         "/mod/ubboard/article.php?id=1&bwid=159892",
                         "/mod/assign/view.php?id=999");
+        assertThat(requestedTargets)
+                .contains(
+                        "/mod/ubboard/my.php?type=notice&ls=15&page=1",
+                        "/mod/ubboard/my.php?type=notice&ls=15&page=2");
         assertThat(outsideRequested).isFalse();
         assertThat(noticeReferer).hasValue(baseUri.resolve(
-                "/mod/ubboard/view.php?id=501").toString());
+                "/mod/ubboard/my.php?type=notice&ls=15&page=1").toString());
         assertThat(noticeUserAgent.get())
                 .startsWith("Mozilla/5.0")
                 .contains("Chrome/151.0.0.0", "Serinder-eCampus-Connector/1.0");
@@ -129,21 +132,17 @@ class EcampusContentCollectorTest {
                 .contains("stage=course-discovery result=success courses=2")
                 .contains(
                         "stage=course-activity-discovery result=success courseId=10 "
-                                + "courseName='테스트 과목 A' directActivities=1 "
-                                + "noticeBoards=1 noticeArticles=4")
+                                + "courseName='테스트 과목 A' directActivities=1")
                 .contains(
-                        "stage=course-activity-discovery result=partial courseId=20 "
-                                + "courseName='테스트 과목 B' directActivities=2 "
-                                + "noticeBoards=1 noticeArticles=0")
-                .contains("stage=activity-discovery result=success activities=7")
+                        "stage=course-activity-discovery result=success courseId=20 "
+                                + "courseName='테스트 과목 B' directActivities=2")
+                .contains(
+                        "stage=notice-list-discovery result=success pages=2 notices=5")
+                .contains("stage=activity-discovery result=success activities=8")
                 .contains(
                         "stage=document-fetch result=failed sourceType=NOTICE "
                                 + "externalId=ubboard:article:501:9002 courseId=10 "
                                 + "courseName='테스트 과목 A' title='실패 공지' "
-                                + "reason=FETCH_FAILED")
-                .contains(
-                        "stage=notice-board-fetch result=failed courseId=20 "
-                                + "courseName='테스트 과목 B' boardId=502 "
                                 + "reason=FETCH_FAILED")
                 .contains(
                         "stage=document-parse result=skipped sourceType=NOTICE "
@@ -157,8 +156,8 @@ class EcampusContentCollectorTest {
                                 + "reason=NOTICE_TITLE pageTitle='로그인' "
                                 + "ubboardViews=0 subjectHeadings=0 bodyNodes=0")
                 .contains(
-                        "stage=document-collection result=partial documents=4 failures=3 "
-                                + "notices=1 assignments=1 quizzes=1 onlineLectures=1")
+                        "stage=document-collection result=partial documents=5 failures=2 "
+                                + "notices=2 assignments=1 quizzes=1 onlineLectures=1")
                 .doesNotContain("private upstream body")
                 .doesNotContain("공지 본문")
                 .doesNotContain("과제 본문");
@@ -203,19 +202,10 @@ class EcampusContentCollectorTest {
                             """);
                 }
             }
-            case "/mod/ubboard/view.php" -> {
-                if ("id=502".equals(exchange.getRequestURI().getQuery())) {
-                    respond(exchange, 503, "private board failure body");
-                } else {
-                    respond(exchange, 200, """
-                            <a href="/mod/ubboard/article.php?id=501&amp;bwid=9001">정상 공지</a>
-                            <a href="/mod/ubboard/article.php?id=501&amp;bwid=9002">실패 공지</a>
-                            <a href="/mod/ubboard/article.php?id=501&amp;bwid=9003">권한 없는 공지</a>
-                            <a href="/mod/ubboard/article.php?id=501&amp;bwid=9004">구조가 다른 공지</a>
-                            <a href="/mod/assign/view.php?id=999">게시판 안의 과제 링크</a>
-                            """);
-                }
-            }
+            case "/mod/ubboard/my.php" -> respond(
+                    exchange,
+                    200,
+                    noticeListPage(exchange.getRequestURI().getQuery()));
             case "/mod/ubboard/article.php" -> {
                 if (exchange.getRequestURI().getQuery().contains("9001")) {
                     noticeReferer.set(exchange.getRequestHeaders().getFirst("Referer"));
@@ -248,6 +238,49 @@ class EcampusContentCollectorTest {
                     respond(exchange, 200, vod("출석 인정 기간", "2026-09-10까지"));
             default -> respond(exchange, 404, "not found");
         }
+    }
+
+    private String noticeListPage(String query) {
+        String rows;
+        String page;
+        if (query != null && query.contains("page=2")) {
+            page = "2";
+            rows = noticeRow(
+                    "테스트 과목 B", "502", "9101", "두 번째 공지", "조교", "2026-08-02");
+        } else {
+            page = "1";
+            rows = String.join("\n",
+                    noticeRow("테스트 과목 A", "501", "9001", "정상 공지", "교수 A", "2026-08-01"),
+                    noticeRow("테스트 과목 A", "501", "9002", "실패 공지", "교수 A", "2026-08-01"),
+                    noticeRow("테스트 과목 A", "501", "9003", "권한 없는 공지", "교수 A", "2026-08-01"),
+                    noticeRow("테스트 과목 A", "501", "9004", "구조가 다른 공지", "교수 A", "2026-08-01"));
+        }
+        return """
+                <select name="mc">
+                  <option value="10">테스트 과목 A</option>
+                  <option value="20">테스트 과목 B</option>
+                </select>
+                <div>전체 페이지 : %s / 2</div>
+                <table class="ubboard_table"><tbody>%s</tbody></table>
+                """.formatted(page, rows);
+    }
+
+    private String noticeRow(
+            String courseName,
+            String boardId,
+            String articleId,
+            String title,
+            String author,
+            String publishedDate) {
+        return """
+                <tr>
+                  <td>1</td>
+                  <td><a href="/mod/ubboard/article.php?ls=15&amp;id=%s&amp;bwid=%s">
+                    <strong>[%s]</strong> %s
+                  </a></td>
+                  <td>%s</td><td>%s</td><td>0</td>
+                </tr>
+                """.formatted(boardId, articleId, courseName, title, author, publishedDate);
     }
 
     private String ubboard(String title, String body) {

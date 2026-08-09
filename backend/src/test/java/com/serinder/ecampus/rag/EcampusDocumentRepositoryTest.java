@@ -82,6 +82,30 @@ class EcampusDocumentRepositoryTest {
     }
 
     @Test
+    void persistsNoticePresentationMetadata() {
+        Instant publishedAt = Instant.parse("2026-04-07T08:18:00Z");
+        CollectedDocument collected = new CollectedDocument(
+                NOTICE,
+                "article:metadata",
+                "course:10",
+                "컴퓨터구조",
+                "공지 제목",
+                "공지 본문",
+                URI.create("https://ecampus.sejong.ac.kr/mod/ubboard/article.php?id=10&bwid=20"),
+                "테스트 교수",
+                publishedAt);
+
+        EcampusDocument saved = repository.saveAndFlush(new EcampusDocument(
+                userA,
+                collected,
+                hash('9'),
+                Instant.parse("2026-08-09T00:00:00Z")));
+
+        assertThat(saved.getAuthor()).isEqualTo("테스트 교수");
+        assertThat(saved.getPublishedAt()).isEqualTo(publishedAt);
+    }
+
+    @Test
     void observingUnchangedContentOnlyAdvancesSyncTime() {
         Instant firstSync = Instant.parse("2026-07-30T01:00:00Z");
         Instant secondSync = Instant.parse("2026-07-30T02:00:00Z");

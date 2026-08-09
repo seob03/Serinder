@@ -7,7 +7,7 @@ import org.springframework.stereotype.Component;
 
 @Component
 public final class DocumentContentHasher {
-    private static final String INDEX_FORMAT_VERSION = "metadata-v1";
+    private static final String INDEX_FORMAT_VERSION = "metadata-v2";
 
     public String hash(CollectedDocument document) {
         String canonical = String.join("\u001f",
@@ -17,6 +17,8 @@ public final class DocumentContentHasher {
                 normalize(document.courseName()),
                 normalize(document.title()),
                 normalize(document.body()),
+                normalize(document.author()),
+                document.publishedAt() == null ? "" : document.publishedAt().toString(),
                 normalize(document.sourceUrl().toString()));
         return hex(sha256(canonical));
     }

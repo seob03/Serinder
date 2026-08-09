@@ -12,23 +12,20 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
+import java.time.Instant;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 
 class EcampusDocumentParserTest {
     private static final URI COURSE_PAGE =
             URI.create("https://ecampus.sejong.ac.kr/course/view.php?id=10");
-    private static final URI NOTICE_BOARD_PAGE =
-            URI.create("https://ecampus.sejong.ac.kr/mod/ubboard/view.php?id=501");
-
     private final EcampusCourseParser courseParser = new EcampusCourseParser();
 
     @Test
-    void discoversCoursesNoticeBoardsAndSupportedActivitiesOnly() {
+    void discoversCoursesAndSupportedActivitiesOnly() {
         String html = fixture("course-page.html");
 
         List<EcampusCourseLink> courses = courseParser.parseCourseLinks(html, COURSE_PAGE);
-        List<URI> noticeBoards = courseParser.parseNoticeBoardLinks(html, COURSE_PAGE);
         List<EcampusActivityLink> activities = courseParser.parseActivityLinks(
                 html, COURSE_PAGE, "10", "테스트 컴퓨터구조");
 
@@ -36,8 +33,6 @@ class EcampusDocumentParserTest {
                 "10",
                 "테스트 컴퓨터구조",
                 URI.create("https://ecampus.sejong.ac.kr/course/view.php?id=10")));
-        assertThat(noticeBoards).containsExactly(
-                URI.create("https://ecampus.sejong.ac.kr/mod/ubboard/view.php?id=501"));
         assertThat(activities)
                 .extracting(EcampusActivityLink::sourceType)
                 .containsExactly(ASSIGNMENT, QUIZ, ONLINE_LECTURE);
@@ -55,41 +50,6 @@ class EcampusDocumentParserTest {
     }
 
     @Test
-    void discoversNoticeArticlesOnlyFromNoticeBoardPage() {
-        String html = """
-                <a href="/mod/ubboard/article.php?id=501&amp;bwid=9001">정상 공지</a>
-                <a href="/mod/assign/view.php?id=999">게시판 안의 과제 링크</a>
-                """;
-
-        List<EcampusActivityLink> activities = courseParser.parseActivityLinks(
-                html, NOTICE_BOARD_PAGE, "10", "테스트 컴퓨터구조");
-
-        assertThat(activities)
-                .extracting(EcampusActivityLink::sourceType)
-                .containsExactly(NOTICE);
-        assertThat(activities)
-                .extracting(EcampusActivityLink::externalId)
-                .containsExactly("ubboard:article:501:9001");
-    }
-
-    @Test
-    void discoversNoticeBoardWhenCourseActivityOmitsModuleTypeClass() {
-        String html = """
-                <nav><a href="/mod/ubboard/view.php?id=1">공통 이용안내</a></nav>
-                <li class="activity">
-                  <div class="activityinstance">
-                    <a href="/mod/ubboard/view.php?id=777">공지사항</a>
-                  </div>
-                </li>
-                """;
-
-        List<URI> noticeBoards = courseParser.parseNoticeBoardLinks(html, COURSE_PAGE);
-
-        assertThat(noticeBoards).containsExactly(
-                URI.create("https://ecampus.sejong.ac.kr/mod/ubboard/view.php?id=777"));
-    }
-
-    @Test
     void parsesUbboardArticleWithoutAttachmentsOrPageChrome() {
         EcampusActivityLink activity = activity(
                 NOTICE,
@@ -104,6 +64,9 @@ class EcampusDocumentParserTest {
         assertThat(document.body())
                 .contains("시험 범위는 1장부터 5장입니다.", "시험실은 추후 공지합니다.")
                 .doesNotContain("첨부 파일 내용", "doNotIndex", "테스트 교수");
+        assertThat(document.author()).isEqualTo("테스트 교수");
+        assertThat(document.publishedAt())
+                .isEqualTo(Instant.parse("2026-04-07T08:18:00Z"));
         assertThat(document.sourceUrl()).isEqualTo(activity.sourceUrl());
     }
 

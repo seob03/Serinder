@@ -62,7 +62,9 @@ abstract class AbstractDocumentParser {
                 activity.courseName(),
                 title,
                 body,
-                activity.sourceUrl());
+                activity.sourceUrl(),
+                activity.author(),
+                activity.publishedAt());
     }
 
     protected String firstText(Document page, String selector) {

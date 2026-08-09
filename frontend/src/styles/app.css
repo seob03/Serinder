@@ -3646,6 +3646,25 @@ button:disabled {
   justify-content: flex-end;
 }
 
+.notice-source-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 2.25rem;
+  padding: 0.45rem 0.8rem;
+  color: var(--color-burgundy);
+  background: #7b23360a;
+  border: 1px solid #7b233638;
+  border-radius: 0.65rem;
+  font-size: 0.75rem;
+  font-weight: 800;
+  text-decoration: none;
+}
+
+.notice-source-link:hover {
+  background: #7b233612;
+  border-color: #a35c6c;
+}
+
 /* AI workspace */
 .agent-context-note {
   padding: 0.9rem;
