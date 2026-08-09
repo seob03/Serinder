@@ -406,6 +406,7 @@ it('centers the monochrome SVG mark directly on the burgundy rail', () => {
 
   const mark = getComputedStyle(document.querySelector('.app-rail-brand > span')!);
   const image = getComputedStyle(document.querySelector('.app-rail-brand > span img')!);
+  expect(appCss).toMatch(/\.app-rail-brand\s*\{[^}]*gap:\s*0\.08rem;/s);
   expect(mark.backgroundColor).toBe('rgba(0, 0, 0, 0)');
   expect(appCss).toMatch(/\.app-rail-brand>span\s*\{[^}]*background:\s*transparent;[^}]*border:\s*0;/s);
   expect(image.display).toBe('block');
