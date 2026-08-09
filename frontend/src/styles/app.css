@@ -3167,12 +3167,10 @@ button:disabled {
   display: grid;
   place-items: center;
   width: 2.35rem;
-  height: 2.35rem;
-  padding: 0.28rem;
-  overflow: hidden;
-  background: #f5eee8;
-  border: 1px solid #ffffff80;
-  border-radius: 0.8rem;
+  height: 2.55rem;
+  padding: 0.08rem;
+  background: transparent;
+  border: 0;
 }
 
 .app-rail-brand>span img {
@@ -3181,6 +3179,8 @@ button:disabled {
   height: 100%;
   object-fit: contain;
   object-position: center;
+  filter: grayscale(1) brightness(0) invert(1);
+  opacity: 0.95;
 }
 
 .app-rail-brand strong {
