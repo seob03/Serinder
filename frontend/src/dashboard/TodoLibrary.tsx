@@ -404,11 +404,6 @@ export function TodoLibrary({
           onDropTargetClear={() => setActiveDrop(null)}
           draggedItemKey={draggedItemKey} onDraggedItemChange={setDraggedItemKey}
           activeGap={activeItemGap} onActiveGapChange={setActiveItemGap} />
-        {rootItems.length === 0
-          && <p className="todo-library-empty">
-            <span>나중에 정할 일정을</span>
-            <span>여기로 드래그 하거나 추가해 보세요.</span>
-          </p>}
         <div className="library-add-control">
           <button className="library-add-card" type="button" aria-label="일정 또는 폴더 추가하기"
             aria-expanded={createMenuOpen} onClick={() => setCreateMenuOpen((value) => !value)}>

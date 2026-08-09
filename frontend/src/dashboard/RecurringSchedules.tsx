@@ -86,7 +86,7 @@ export function RecurringSchedules({
           </div>}
         </li>)}
         <li className="recurring-add-card-wrap">
-          <button className="recurring-add-card" type="button" aria-label="반복 일정 추가하기"
+          <button className="library-add-card recurring-add-card" type="button" aria-label="반복 일정 추가하기"
             onClick={() => setEditing('new')}>
             <span aria-hidden="true">＋</span>
             <span>반복 일정 추가하기</span>

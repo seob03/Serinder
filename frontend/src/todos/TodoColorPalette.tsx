@@ -12,6 +12,10 @@ interface TodoColorPaletteProps {
 }
 
 const HEX_PATTERN = /^#[0-9A-F]{6}$/;
+const COLOR_RECOMMENDATIONS = [
+  '#2563EB', '#16A34A', '#D97706', '#9333EA',
+  '#DB2777', '#0891B2', '#EA580C', '#4F46E5',
+];
 
 export function TodoColorPalette({
   palette, value, name, onChange, onAddColor, onUpdateColor, onDeleteColor,
@@ -64,7 +68,10 @@ export function TodoColorPalette({
     setEditingId('new');
     setOpenMenuId(null);
     setLabel('');
-    setHex('#7B2336');
+    const available = COLOR_RECOMMENDATIONS.filter((candidate) =>
+      !palette.some((entry) => entry.color.toUpperCase() === candidate));
+    const recommendations = available.length > 0 ? available : COLOR_RECOMMENDATIONS;
+    setHex(recommendations[Math.floor(Math.random() * recommendations.length)]);
     setError('');
   }
 

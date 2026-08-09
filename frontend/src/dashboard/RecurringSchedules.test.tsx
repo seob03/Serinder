@@ -102,6 +102,7 @@ it('hides the empty helper after the first recurring schedule and shows an in-li
   }]} onCreate={vi.fn()} onUpdate={vi.fn()} onDelete={vi.fn()} />);
 
   expect(screen.queryByText('매주 올라오는 강의를 미리 등록해 보세요.')).not.toBeInTheDocument();
-  expect(screen.getByRole('button', { name: '반복 일정 추가하기' })).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: '반복 일정 추가하기' }))
+    .toHaveClass('library-add-card');
   expect(screen.queryByRole('button', { name: '새 반복 일정' })).not.toBeInTheDocument();
 });

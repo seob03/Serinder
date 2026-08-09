@@ -188,10 +188,28 @@ it('uses a narrower monthly sidebar, wider today panel, and scroll-contained day
     </div>`;
 
   const layout = getComputedStyle(document.querySelector('.dashboard-layout')!);
-  expect(layout.getPropertyValue('--left-panel-width').trim()).toBe('15rem');
+  expect(layout.gridTemplateColumns).toContain('var(--left-panel-width)');
   expect(layout.getPropertyValue('--right-panel-width').trim()).toBe('24rem');
   expect(getComputedStyle(document.querySelector('.today-panel')!).maxHeight).toContain('100vh');
   expect(getComputedStyle(document.querySelector('.today-drop-surface')!).overflowY).toBe('auto');
+});
+
+it('keeps color add and editor cards aligned to the same compact height', () => {
+  document.body.innerHTML = `
+    <button class="named-color-add-card">색상 추가하기</button>
+    <div class="named-color-item named-color-item-editor">
+      <div class="named-color-editor">
+        <label class="named-color-picker"><input type="color"></label>
+        <input class="named-color-name-input">
+      </div>
+    </div>`;
+
+  const add = getComputedStyle(document.querySelector('.named-color-add-card')!);
+  const editor = getComputedStyle(document.querySelector('.named-color-item-editor')!);
+  const picker = getComputedStyle(document.querySelector('.named-color-picker')!);
+  const input = getComputedStyle(document.querySelector('.named-color-name-input')!);
+  expect(add.minHeight).toBe(editor.minHeight);
+  expect(picker.height).toBe(input.height);
 });
 
 it('indents temporary todos nested inside a folder', () => {

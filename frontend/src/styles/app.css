@@ -684,7 +684,7 @@ button:disabled {
 }
 
 .dashboard-layout.left-panel-open {
-  --left-panel-width: 17rem;
+  --left-panel-width: 13.5rem;
 }
 
 .dashboard-layout.left-panel-closed {
@@ -696,11 +696,11 @@ button:disabled {
 }
 
 .dashboard-layout.right-panel-open.left-panel-open {
-  --left-panel-width: 15rem;
+  --left-panel-width: 13.5rem;
 }
 
 .dashboard-layout.right-panel-open.left-panel-open {
-  grid-template-columns: 15rem minmax(35rem, 1fr) 24rem;
+  grid-template-columns: var(--left-panel-width) minmax(35rem, 1fr) 24rem;
 }
 
 .dashboard-layout.right-panel-open.left-panel-closed {
@@ -1512,19 +1512,6 @@ button:disabled {
   opacity: 0.65;
 }
 
-.todo-library-empty {
-  display: grid;
-  place-items: center;
-  gap: 0.08rem;
-  min-height: 3rem;
-  margin: 0;
-  padding: 0.45rem 0.2rem;
-  color: #ffffffa3;
-  text-align: center;
-  font-size: 0.68rem;
-  line-height: 1.35;
-}
-
 .recurring-schedules {
   margin-top: 1.4rem;
   padding-top: 1rem;
@@ -1985,7 +1972,7 @@ button:disabled {
 }
 
 .dashboard-layout.weekly-focus.left-panel-open {
-  grid-template-columns: 15rem minmax(0, 1fr);
+  grid-template-columns: var(--left-panel-width) minmax(0, 1fr);
 }
 
 .dashboard-layout.weekly-focus.left-panel-closed {
@@ -3002,7 +2989,7 @@ button:disabled {
   }
 
   .dashboard-layout.left-panel-open {
-    --left-panel-width: 12rem;
+    --left-panel-width: 13.5rem;
   }
 
   .dashboard-layout.right-panel-open {
@@ -3010,7 +2997,7 @@ button:disabled {
   }
 
   .dashboard-layout.right-panel-open.left-panel-open {
-    grid-template-columns: 12rem minmax(32rem, 1fr) 19rem;
+    grid-template-columns: var(--left-panel-width) minmax(32rem, 1fr) 19rem;
   }
 
   .dashboard-layout.right-panel-open.left-panel-closed {
@@ -3018,11 +3005,14 @@ button:disabled {
   }
 
   .dashboard-layout.weekly-focus.left-panel-open {
-    grid-template-columns: 12rem minmax(0, 1fr);
+    grid-template-columns: var(--left-panel-width) minmax(0, 1fr);
   }
 }
 
 @media (max-width: 900px) {
+  .sidebar-resize-handle {
+    display: none;
+  }
   .session-bar {
     position: static;
     justify-content: flex-end;
@@ -4349,10 +4339,6 @@ button:disabled {
   z-index: 40;
 }
 
-.todo-library-empty {
-  min-height: 3.4rem;
-}
-
 .sidebar-todo-list .library-todo-content .overflow-title,
 .sidebar-todo-list .library-todo-content .overflow-title-track {
   font-weight: 800;
@@ -4368,12 +4354,11 @@ button:disabled {
 
 @media (min-width: 901px) {
   .dashboard-layout.right-panel-open.left-panel-open {
-    --left-panel-width: 14rem;
-    grid-template-columns: 14rem minmax(35rem, 1fr) 24rem;
+    grid-template-columns: var(--left-panel-width) minmax(35rem, 1fr) 24rem;
   }
 
   .dashboard-layout.weekly-focus.left-panel-open {
-    grid-template-columns: 14rem minmax(0, 1fr);
+    grid-template-columns: var(--left-panel-width) minmax(0, 1fr);
   }
 }
 
@@ -4404,19 +4389,7 @@ button:disabled {
 }
 
 .recurring-add-card {
-  display: grid;
-  place-items: center;
-  gap: 0.12rem;
-  width: 100%;
-  min-height: 2.65rem;
-  margin-block: 0.28rem;
-  padding: 0.45rem;
-  color: var(--color-burgundy);
-  background: #ffffff58;
-  border: 1px dashed #7b233659;
-  border-radius: 0.5rem;
-  font-size: 0.68rem;
-  font-weight: 800;
+  margin-block: 0.35rem 0;
 }
 
 .recurring-add-card > span:first-child {
@@ -4777,8 +4750,7 @@ button:disabled {
   color: #7b233670;
 }
 
-.empty-folder,
-.todo-library-empty {
+.empty-folder {
   color: var(--color-muted);
 }
 
@@ -5184,4 +5156,62 @@ button:disabled {
   bottom: calc(100% + 0.35rem);
   width: 100%;
   min-width: 0;
+}
+
+/* User-resizable calendar context sidebar. */
+.sidebar-resize-handle {
+  position: absolute;
+  z-index: 46;
+  top: 0;
+  right: 0;
+  width: 0.55rem;
+  height: 100%;
+  cursor: col-resize;
+  touch-action: none;
+}
+
+.sidebar-resize-handle::after {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: 2px;
+  content: '';
+  background: transparent;
+  transition: background 120ms ease;
+}
+
+.sidebar-resize-handle:hover::after,
+.sidebar-resize-handle:focus-visible::after,
+.dashboard-layout[data-sidebar-resizing='true'] .sidebar-resize-handle::after {
+  background: #7b23365c;
+}
+
+.sidebar-resize-handle:focus-visible {
+  outline: 2px solid #7b23366b;
+  outline-offset: -3px;
+}
+
+.dashboard-layout[data-sidebar-resizing='true'] {
+  cursor: col-resize;
+  user-select: none;
+  transition: none;
+}
+
+/* All named-color cells share one rhythm, including add and edit states. */
+.named-color-item,
+.named-color-add-card,
+.named-color-item-editor {
+  box-sizing: border-box;
+  min-height: 3.8rem;
+}
+
+.named-color-item-editor .named-color-editor {
+  min-height: 3.8rem;
+}
+
+.named-color-item-editor .named-color-picker,
+.named-color-item-editor .named-color-name-input {
+  box-sizing: border-box;
+  height: 1.75rem;
 }
