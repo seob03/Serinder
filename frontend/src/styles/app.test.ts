@@ -223,6 +223,9 @@ it('keeps the recurring add card visibly distinct from recurring todo cards', ()
   const button = getComputedStyle(document.querySelector('.recurring-add-card')!);
   expect(button.borderStyle).toBe('dashed');
   expect(button.color).toBe('var(--color-burgundy)');
+  expect(appCss).toMatch(
+    /\.recurring-list\s*>\s*li\s*>\s*button\.recurring-add-card:hover,[\s\S]*?\.recurring-list\s*>\s*li\s*>\s*button\.recurring-add-card:focus-visible\s*\{[^}]*background:\s*#ffffffa8;[^}]*border-color:\s*#7b233699;/,
+  );
 });
 
 it('indents temporary todos nested inside a folder', () => {

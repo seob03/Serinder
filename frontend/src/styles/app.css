@@ -4788,6 +4788,12 @@ button:disabled {
   border: 1px dashed #7b233659;
 }
 
+.recurring-list > li > button.recurring-add-card:hover,
+.recurring-list > li > button.recurring-add-card:focus-visible {
+  background: #ffffffa8;
+  border-color: #7b233699;
+}
+
 .recurring-card {
   grid-template-columns: minmax(0, 1fr) auto;
   padding: 0;
