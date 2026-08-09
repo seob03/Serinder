@@ -4781,6 +4781,13 @@ button:disabled {
   color: var(--color-navy);
 }
 
+/* Keep the add card visually distinct from recurring todo cards. */
+.recurring-list > li > button.recurring-add-card {
+  color: var(--color-burgundy);
+  background: #ffffff58;
+  border: 1px dashed #7b233659;
+}
+
 .recurring-card {
   grid-template-columns: minmax(0, 1fr) auto;
   padding: 0;

@@ -212,6 +212,19 @@ it('keeps color add and editor cards aligned to the same compact height', () => 
   expect(picker.height).toBe(input.height);
 });
 
+it('keeps the recurring add card visibly distinct from recurring todo cards', () => {
+  document.body.innerHTML = `
+    <ul class="recurring-list">
+      <li class="recurring-add-card-wrap">
+        <button class="library-add-card recurring-add-card">반복 일정 추가하기</button>
+      </li>
+    </ul>`;
+
+  const button = getComputedStyle(document.querySelector('.recurring-add-card')!);
+  expect(button.borderStyle).toBe('dashed');
+  expect(button.color).toBe('var(--color-burgundy)');
+});
+
 it('indents temporary todos nested inside a folder', () => {
   document.body.innerHTML = `
     <section class="todo-folder"><ul class="sidebar-todo-list"><li>할 일</li></ul></section>`;
