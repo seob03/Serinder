@@ -91,6 +91,7 @@ class EcampusDocumentRepositoryTest {
                 "컴퓨터구조",
                 "공지 제목",
                 "공지 본문",
+                "<p><strong>공지</strong> 본문</p>",
                 URI.create("https://ecampus.sejong.ac.kr/mod/ubboard/article.php?id=10&bwid=20"),
                 "테스트 교수",
                 publishedAt);
@@ -103,6 +104,7 @@ class EcampusDocumentRepositoryTest {
 
         assertThat(saved.getAuthor()).isEqualTo("테스트 교수");
         assertThat(saved.getPublishedAt()).isEqualTo(publishedAt);
+        assertThat(saved.getBodyHtml()).isEqualTo("<p><strong>공지</strong> 본문</p>");
     }
 
     @Test

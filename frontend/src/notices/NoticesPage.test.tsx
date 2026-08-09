@@ -9,6 +9,8 @@ const NOTICES = [
     courseName: '폭력예방교육',
     title: '필수 이수 안내',
     body: '11월 30일까지 온라인으로 이수하세요.',
+    bodyHtml: '<p>11월 30일까지 <strong>온라인</strong>으로 이수하세요.</p>'
+      + '<img src="x" onerror="stealSession()"><script>stealSession()</script>',
     author: '인권성평등센터 관리자',
     publishedAt: '2026-04-07T08:18:00Z',
     sourceUrl: 'https://ecampus.sejong.ac.kr/mod/ubboard/article.php?id=329690&bwid=161699',
@@ -44,10 +46,23 @@ it('loads stored notices and filters them by course', async () => {
   expect(screen.queryByRole('button', { name: /수강 기간 안내/ })).not.toBeInTheDocument();
 
   const detail = screen.getByRole('article', { name: '필수 이수 안내' });
-  expect(within(detail).getByText('11월 30일까지 온라인으로 이수하세요.')).toBeInTheDocument();
+  expect(within(detail).getByText('온라인').tagName).toBe('STRONG');
+  expect(detail.querySelector('script')).not.toBeInTheDocument();
+  expect(detail.querySelector('img')).not.toHaveAttribute('onerror');
   expect(within(detail).getByText(/인권성평등센터 관리자/)).toBeInTheDocument();
   expect(within(detail).getByRole('link', { name: 'eCampus 원문 보기' }))
     .toHaveAttribute('href', NOTICES[0].sourceUrl);
+
+});
+
+it('falls back to plain text when stored html is unavailable', async () => {
+  stubNoticeResponse([NOTICES[1]]);
+
+  render(<NoticesPage />);
+
+  const detail = await screen.findByRole('article', { name: '수강 기간 안내' });
+  expect(within(detail).getByText('8월 20일까지 모든 영상을 시청하세요.'))
+    .toBeInTheDocument();
 });
 
 it('keeps importance filtering for the notices currently displayed', async () => {

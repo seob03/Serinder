@@ -110,9 +110,9 @@ class EcampusSyncControllerTest {
         jdbc.update("""
                 insert into ecampus_documents (
                     user_id, external_course_id, course_name, source_type, external_id,
-                    title, body, author, published_at, source_url, content_hash,
+                    title, body, body_html, author, published_at, source_url, content_hash,
                     last_synced_at, created_at, updated_at)
-                values (?, ?, ?, 'NOTICE', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                values (?, ?, ?, 'NOTICE', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 userId,
                 "31057",
@@ -120,6 +120,7 @@ class EcampusSyncControllerTest {
                 "ubboard:article:329690:161699",
                 "필수 이수 안내",
                 "11월 30일까지 온라인으로 이수하세요.",
+                "<p>11월 30일까지 <strong>온라인</strong>으로 이수하세요.</p>",
                 "인권성평등센터 관리자",
                 publishedAt,
                 "https://ecampus.sejong.ac.kr/mod/ubboard/article.php?id=329690&bwid=161699",
@@ -139,6 +140,8 @@ class EcampusSyncControllerTest {
                 .andExpect(jsonPath("$[0].title").value("필수 이수 안내"))
                 .andExpect(jsonPath("$[0].body")
                         .value("11월 30일까지 온라인으로 이수하세요."))
+                .andExpect(jsonPath("$[0].bodyHtml")
+                        .value("<p>11월 30일까지 <strong>온라인</strong>으로 이수하세요.</p>"))
                 .andExpect(jsonPath("$[0].author").value("인권성평등센터 관리자"))
                 .andExpect(jsonPath("$[0].publishedAt")
                         .value("2026-04-07T08:18:00Z"))

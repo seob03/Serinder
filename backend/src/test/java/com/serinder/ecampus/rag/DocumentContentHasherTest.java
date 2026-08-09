@@ -37,6 +37,14 @@ class DocumentContentHasherTest {
     }
 
     @Test
+    void changesWhenNoticePresentationHtmlChanges() {
+        CollectedDocument original = documentWithHtml("<p><strong>공지</strong> 본문</p>");
+        CollectedDocument reformatted = documentWithHtml("<p><em>공지</em> 본문</p>");
+
+        assertThat(hasher.hash(reformatted)).isNotEqualTo(hasher.hash(original));
+    }
+
+    @Test
     void normalizesLineEndingsAndTrailingWhitespace() {
         CollectedDocument windows = document(
                 "컴퓨터구조  ",
@@ -77,5 +85,17 @@ class DocumentContentHasherTest {
                 title,
                 body,
                 URI.create(sourceUrl));
+    }
+
+    private CollectedDocument documentWithHtml(String bodyHtml) {
+        return new CollectedDocument(
+                NOTICE,
+                "article:20",
+                "course:10",
+                "컴퓨터구조",
+                "중간고사 안내",
+                "공지 본문",
+                bodyHtml,
+                URI.create("https://ecampus.sejong.ac.kr/mod/ubboard/article.php?id=10&bwid=20"));
     }
 }

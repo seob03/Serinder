@@ -43,6 +43,9 @@ public class EcampusDocument {
     @Column(nullable = false, columnDefinition = "text")
     private String body;
 
+    @Column(name = "body_html", columnDefinition = "text")
+    private String bodyHtml;
+
     @Column(length = 255)
     private String author;
 
@@ -115,6 +118,7 @@ public class EcampusDocument {
         this.externalId = document.externalId();
         this.title = document.title();
         this.body = document.body();
+        this.bodyHtml = document.bodyHtml();
         this.author = document.author();
         this.publishedAt = document.publishedAt();
         this.sourceUrl = document.sourceUrl().toString();
@@ -135,6 +139,7 @@ public class EcampusDocument {
     public String getExternalId() { return externalId; }
     public String getTitle() { return title; }
     public String getBody() { return body; }
+    public String getBodyHtml() { return bodyHtml; }
     public String getAuthor() { return author; }
     public Instant getPublishedAt() { return publishedAt; }
     public String getSourceUrl() { return sourceUrl; }

@@ -13,6 +13,7 @@ import java.util.regex.Pattern;
 import org.jsoup.Jsoup;
 import org.jsoup.nodes.Document;
 import org.jsoup.nodes.Element;
+import org.jsoup.safety.Safelist;
 
 public final class UbboardDocumentParser extends AbstractDocumentParser {
     private static final String PERMISSION_DENIED_MESSAGE =
@@ -22,6 +23,11 @@ public final class UbboardDocumentParser extends AbstractDocumentParser {
     private static final DateTimeFormatter WRITTEN_AT_FORMAT =
             DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm");
     private static final ZoneId SEOUL = ZoneId.of("Asia/Seoul");
+    private static final Safelist NOTICE_HTML = Safelist.relaxed()
+            .addTags("h1", "h2", "h3", "h4", "h5", "h6", "hr", "pre", "code")
+            .addAttributes("a", "target")
+            .addEnforcedAttribute("a", "target", "_blank")
+            .addEnforcedAttribute("a", "rel", "noopener noreferrer");
 
     public CollectedDocument parse(String html, EcampusActivityLink activity) {
         requireType(activity, NOTICE);
@@ -33,10 +39,15 @@ public final class UbboardDocumentParser extends AbstractDocumentParser {
         if (title.isBlank()) {
             throw new EcampusDocumentParsingException("NOTICE_TITLE");
         }
-        String body = combinedText(page.select(".ubboard_view .content .text_to_html"));
+        var bodyElements = page.select(".ubboard_view .content .text_to_html");
+        String body = combinedText(bodyElements);
         if (body.isBlank()) {
             throw new EcampusDocumentParsingException("NOTICE_BODY");
         }
+        String bodyHtml = combinedSafeHtml(
+                bodyElements,
+                activity.sourceUrl().toString(),
+                NOTICE_HTML);
         return new CollectedDocument(
                 activity.sourceType(),
                 activity.externalId(),
@@ -44,6 +55,7 @@ public final class UbboardDocumentParser extends AbstractDocumentParser {
                 activity.courseName(),
                 title,
                 body,
+                bodyHtml,
                 activity.sourceUrl(),
                 author(page, activity.author()),
                 publishedAt(page, activity.publishedAt()));

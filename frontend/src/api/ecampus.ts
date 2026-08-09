@@ -17,6 +17,7 @@ export interface EcampusNotice {
   courseName: string;
   title: string;
   body: string;
+  bodyHtml?: string | null;
   author: string;
   publishedAt: string;
   sourceUrl: string;

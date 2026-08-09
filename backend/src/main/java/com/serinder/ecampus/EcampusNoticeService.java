@@ -45,6 +45,7 @@ public class EcampusNoticeService {
                 valueOrEmpty(document.getCourseName()),
                 document.getTitle(),
                 document.getBody(),
+                document.getBodyHtml(),
                 valueOrDefault(document.getAuthor(), "eCampus"),
                 publishedAt,
                 document.getSourceUrl());

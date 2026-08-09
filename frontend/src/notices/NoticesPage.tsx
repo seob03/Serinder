@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import DOMPurify from 'dompurify';
 import { getEcampusNotices, type EcampusNotice } from '../api/ecampus';
 
 type StatusFilter = 'all' | 'important';
@@ -150,13 +151,27 @@ function NoticeDetail({ notice, important, onToggleImportant }: {
         <span aria-hidden="true">{important ? '★' : '☆'}</span>
       </button>
     </header>
-    <div className="notice-detail-body">
-      {notice.body.split(/\n{2,}/).filter(Boolean).map((paragraph, index) => <p key={`${index}-${paragraph}`}>{paragraph}</p>)}
-    </div>
+    <NoticeBody notice={notice} />
     <footer><a className="notice-source-link" href={notice.sourceUrl} target="_blank" rel="noreferrer">
       eCampus 원문 보기
     </a></footer>
   </article>;
+}
+
+function NoticeBody({ notice }: { notice: EcampusNotice }) {
+  if (notice.bodyHtml?.trim()) {
+    const sanitizedHtml = DOMPurify.sanitize(notice.bodyHtml, {
+      USE_PROFILES: { html: true },
+      ADD_ATTR: ['target'],
+    });
+    return <div className="notice-detail-body notice-detail-body-html"
+      dangerouslySetInnerHTML={{ __html: sanitizedHtml }} />;
+  }
+
+  return <div className="notice-detail-body">
+    {notice.body.split(/\n{2,}/).filter(Boolean)
+      .map((paragraph, index) => <p key={`${index}-${paragraph}`}>{paragraph}</p>)}
+  </div>;
 }
 
 function summarize(body: string) {

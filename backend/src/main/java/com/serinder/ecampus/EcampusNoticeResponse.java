@@ -8,6 +8,7 @@ public record EcampusNoticeResponse(
         String courseName,
         String title,
         String body,
+        String bodyHtml,
         String author,
         Instant publishedAt,
         String sourceUrl) {}

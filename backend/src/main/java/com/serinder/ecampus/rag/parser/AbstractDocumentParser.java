@@ -7,6 +7,7 @@ import java.util.List;
 import org.jsoup.Jsoup;
 import org.jsoup.nodes.Document;
 import org.jsoup.nodes.Element;
+import org.jsoup.safety.Safelist;
 import org.jsoup.select.Elements;
 
 abstract class AbstractDocumentParser {
@@ -88,10 +89,32 @@ abstract class AbstractDocumentParser {
         return String.join("\n", parts);
     }
 
+    protected String combinedSafeHtml(
+            Elements elements,
+            String baseUri,
+            Safelist safelist) {
+        List<String> parts = new ArrayList<>();
+        Document.OutputSettings outputSettings = new Document.OutputSettings()
+                .prettyPrint(false);
+        for (Element element : elements) {
+            Element copy = cleanCopy(element);
+            String html = Jsoup.clean(copy.html(), baseUri, safelist, outputSettings).trim();
+            if (!html.isBlank() && parts.stream().noneMatch(html::equals)) {
+                parts.add(html);
+            }
+        }
+        return String.join("\n", parts);
+    }
+
     private String cleanText(Element element) {
+        Element copy = cleanCopy(element);
+        return copy.text().replaceAll("\\s+", " ").trim();
+    }
+
+    private Element cleanCopy(Element element) {
         Element copy = element.clone();
         copy.select(EXCLUDED).remove();
-        return copy.text().replaceAll("\\s+", " ").trim();
+        return copy;
     }
 
     protected void requireType(

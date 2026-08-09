@@ -11,6 +11,7 @@ public record CollectedDocument(
         String courseName,
         String title,
         String body,
+        String bodyHtml,
         URI sourceUrl,
         String author,
         Instant publishedAt) {
@@ -38,9 +39,55 @@ public record CollectedDocument(
                 courseName,
                 title,
                 body,
+                null,
                 sourceUrl,
                 null,
                 null);
+    }
+
+    public CollectedDocument(
+            EcampusSourceType sourceType,
+            String externalId,
+            String externalCourseId,
+            String courseName,
+            String title,
+            String body,
+            String bodyHtml,
+            URI sourceUrl) {
+        this(
+                sourceType,
+                externalId,
+                externalCourseId,
+                courseName,
+                title,
+                body,
+                bodyHtml,
+                sourceUrl,
+                null,
+                null);
+    }
+
+    public CollectedDocument(
+            EcampusSourceType sourceType,
+            String externalId,
+            String externalCourseId,
+            String courseName,
+            String title,
+            String body,
+            URI sourceUrl,
+            String author,
+            Instant publishedAt) {
+        this(
+                sourceType,
+                externalId,
+                externalCourseId,
+                courseName,
+                title,
+                body,
+                null,
+                sourceUrl,
+                author,
+                publishedAt);
     }
 
     private static void requireText(String value, String field) {

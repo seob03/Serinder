@@ -62,8 +62,13 @@ class EcampusDocumentParserTest {
 
         assertThat(document.title()).isEqualTo("중간고사 안내");
         assertThat(document.body())
-                .contains("시험 범위는 1장부터 5장입니다.", "시험실은 추후 공지합니다.")
-                .doesNotContain("첨부 파일 내용", "doNotIndex", "테스트 교수");
+                .contains("시험 범위는 1장부터 5장입니다.", "시험실은 추후 공지합니다.",
+                        "준비물: 학생증", "강좌로 이동")
+                .doesNotContain("<strong>", "첨부 파일 내용", "doNotIndex", "테스트 교수");
+        assertThat(document.bodyHtml())
+                .contains("<strong>시험 범위</strong>", "<ul>", "<li>준비물: 학생증</li>")
+                .contains("href=\"https://ecampus.sejong.ac.kr/course/view.php?id=10\"")
+                .doesNotContain("onclick", "stealSession", "script", "attachments", "pluginfile");
         assertThat(document.author()).isEqualTo("테스트 교수");
         assertThat(document.publishedAt())
                 .isEqualTo(Instant.parse("2026-04-07T08:18:00Z"));
