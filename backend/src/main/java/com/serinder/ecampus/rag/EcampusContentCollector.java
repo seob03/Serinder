@@ -228,7 +228,8 @@ public final class EcampusContentCollector {
                 "/mod/ubboard/my.php?type=notice&ls="
                         + NOTICE_PAGE_SIZE
                         + "&page="
-                        + pageNumber);
+                        + pageNumber
+                        + "&lang=ko");
     }
 
     private void logCollectionSummary(

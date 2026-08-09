@@ -115,11 +115,11 @@ class EcampusContentCollectorTest {
                         "/mod/assign/view.php?id=999");
         assertThat(requestedTargets)
                 .contains(
-                        "/mod/ubboard/my.php?type=notice&ls=15&page=1",
-                        "/mod/ubboard/my.php?type=notice&ls=15&page=2");
+                        "/mod/ubboard/my.php?type=notice&ls=15&page=1&lang=ko",
+                        "/mod/ubboard/my.php?type=notice&ls=15&page=2&lang=ko");
         assertThat(outsideRequested).isFalse();
         assertThat(noticeReferer).hasValue(baseUri.resolve(
-                "/mod/ubboard/my.php?type=notice&ls=15&page=1").toString());
+                "/mod/ubboard/my.php?type=notice&ls=15&page=1&lang=ko").toString());
         assertThat(noticeUserAgent.get())
                 .startsWith("Mozilla/5.0")
                 .contains("Chrome/151.0.0.0", "Serinder-eCampus-Connector/1.0");
