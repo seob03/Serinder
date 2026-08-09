@@ -3662,6 +3662,7 @@ button:disabled {
   height: calc(100vh - 4.375rem);
   min-height: 31rem;
   padding: clamp(1.4rem, 2.5vw, 2.3rem);
+  padding-bottom: 0.75rem;
   background: var(--color-paper);
   border: 1px solid var(--color-border);
   border-radius: 1rem;
@@ -3821,6 +3822,7 @@ button:disabled {
 .notice-detail footer {
   display: flex;
   justify-content: flex-end;
+  padding-top: 0.5rem;
 }
 
 .notice-source-link {
