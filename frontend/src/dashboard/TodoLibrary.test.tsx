@@ -645,13 +645,12 @@ it('shows importance in the library metadata without prefixing the title', () =>
   vi.useRealTimers();
 });
 
-it('shows one-line guidance when the library has no todos', () => {
+it('does not show helper copy when the library has no todos', () => {
   render(<TodoLibrary folders={folders} items={[]} onCreateTodo={vi.fn()}
     onCreateFolder={vi.fn()} onUpdateFolder={vi.fn()} onDeleteFolder={vi.fn()}
     onSelectItem={vi.fn()} onMove={vi.fn()} />);
-  const dropZone = screen.getByLabelText('최상위 보관함에 놓기');
-  expect(dropZone).toContainElement(screen.getByText('나중에 정할 일정을').closest('p'));
-  expect(dropZone).toHaveTextContent('나중에 정할 일정을여기로 드래그 하거나 추가해 보세요.');
+  expect(screen.getByLabelText('최상위 보관함에 놓기'))
+    .not.toHaveTextContent('나중에 정할 일정');
 });
 
 it('opens a context menu request from a whole library card', () => {
@@ -665,13 +664,13 @@ it('opens a context menu request from a whole library card', () => {
   expect(onContextMenu).toHaveBeenCalledWith(root, 15, 25);
 });
 
-it('keeps the root guidance visible when only a folder contains todos', () => {
+it('does not show root helper copy when only a folder contains todos', () => {
   render(<TodoLibrary folders={folders} items={[todo('nested', '폴더 안 Todo', 'physics')]}
     onCreateTodo={vi.fn()} onCreateFolder={vi.fn()} onUpdateFolder={vi.fn()}
     onDeleteFolder={vi.fn()} onSelectItem={vi.fn()} onMove={vi.fn()} />);
 
   expect(screen.getByLabelText('최상위 보관함에 놓기'))
-    .toHaveTextContent('나중에 정할 일정을여기로 드래그 하거나 추가해 보세요.');
+    .not.toHaveTextContent('나중에 정할 일정');
   expect(screen.queryByText('이 폴더는 비어 있습니다.')).not.toBeInTheDocument();
 });
 

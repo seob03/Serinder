@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type CSSProperties,
+  type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent } from 'react';
 import {
   createLibraryTodo, createRecurringSchedule, createTodo, createTodoColor, createTodoFolder,
   deleteRecurringSchedule, deleteTodo, deleteTodoColor,
@@ -25,6 +26,11 @@ import { ItemContextMenu } from './ItemContextMenu';
 import { ChevronIcon } from './Icons';
 import { ConfirmDialog } from './ConfirmDialog';
 
+const SIDEBAR_WIDTH_STORAGE_KEY = 'serinder.dashboard-sidebar-width';
+const DEFAULT_SIDEBAR_WIDTH = 216;
+const MIN_SIDEBAR_WIDTH = 184;
+const MAX_SIDEBAR_WIDTH = 288;
+
 export function DashboardPage() {
   const today = useMemo(() => new Date(), []);
   const todayKey = useMemo(() => seoulDateKey(today.toISOString()), [today]);
@@ -41,6 +47,8 @@ export function DashboardPage() {
   const [dataRevision, setDataRevision] = useState(0);
   const [view, setView] = useState<'all' | 'remaining'>('all');
   const [leftPanelOpen, setLeftPanelOpen] = useState(true);
+  const [leftPanelWidth, setLeftPanelWidth] = useState(readSidebarWidth);
+  const [resizingLeftPanel, setResizingLeftPanel] = useState(false);
   const [selectedItem, setSelectedItem] = useState<CalendarItem | null>(null);
   const [creating, setCreating] = useState(false);
   const [libraryCreating, setLibraryCreating] = useState(false);
@@ -48,6 +56,7 @@ export function DashboardPage() {
   const [deleteCandidate, setDeleteCandidate] = useState<CalendarItem | null>(null);
   const [error, setError] = useState('');
   const weeklyDialogWasOpen = useRef(false);
+  const sidebarResizeOrigin = useRef<{ x: number; width: number } | null>(null);
   const placementSequence = useRef(new Map<string, number>());
   const calendarCache = useRef(new Map<string, CalendarItem[]>());
   const calendarCacheGeneration = useRef(0);
@@ -120,6 +129,31 @@ export function DashboardPage() {
     }).catch(() => { if (active) setError('일정을 불러오지 못했습니다.'); });
     return () => { active = false; };
   }, [calendarView, dataRevision, month, weekStart]);
+
+  useEffect(() => {
+    localStorage.setItem(SIDEBAR_WIDTH_STORAGE_KEY, String(leftPanelWidth));
+  }, [leftPanelWidth]);
+
+  useEffect(() => {
+    if (!resizingLeftPanel) return undefined;
+    function resize(event: PointerEvent) {
+      const origin = sidebarResizeOrigin.current;
+      if (!origin) return;
+      setLeftPanelWidth(clampSidebarWidth(origin.width + event.clientX - origin.x));
+    }
+    function stopResizing() {
+      sidebarResizeOrigin.current = null;
+      setResizingLeftPanel(false);
+    }
+    window.addEventListener('pointermove', resize);
+    window.addEventListener('pointerup', stopResizing);
+    window.addEventListener('pointercancel', stopResizing);
+    return () => {
+      window.removeEventListener('pointermove', resize);
+      window.removeEventListener('pointerup', stopResizing);
+      window.removeEventListener('pointercancel', stopResizing);
+    };
+  }, [resizingLeftPanel]);
 
   const visibleItems = items.filter((item) => view === 'all' || !item.completed);
   const dayItems = itemsForDate(visibleItems, selectedDate);
@@ -568,10 +602,34 @@ export function DashboardPage() {
     setLeftPanelOpen(open);
   }
 
+  function startSidebarResize(event: ReactPointerEvent<HTMLDivElement>) {
+    event.preventDefault();
+    sidebarResizeOrigin.current = { x: event.clientX, width: leftPanelWidth };
+    setResizingLeftPanel(true);
+  }
+
+  function resizeSidebarWithKeyboard(event: ReactKeyboardEvent<HTMLDivElement>) {
+    const widths: Partial<Record<string, number>> = {
+      ArrowLeft: leftPanelWidth - 8,
+      ArrowRight: leftPanelWidth + 8,
+      Home: MIN_SIDEBAR_WIDTH,
+      End: MAX_SIDEBAR_WIDTH,
+    };
+    const next = widths[event.key];
+    if (next === undefined) return;
+    event.preventDefault();
+    setLeftPanelWidth(clampSidebarWidth(next));
+  }
+
   const layoutClass = `dashboard-layout ${leftPanelVisible ? 'left-panel-open' : 'left-panel-closed'} ${
     calendarView === 'week' ? 'weekly-focus' : 'right-panel-open'}`;
 
-  return <><div className={layoutClass}>
+  const layoutStyle = {
+    '--left-panel-width': `${leftPanelVisible ? leftPanelWidth : 0}px`,
+  } as CSSProperties;
+
+  return <><div className={layoutClass} style={layoutStyle}
+    data-sidebar-resizing={resizingLeftPanel}>
     <div className="dashboard-left">
       <PanelToggle side="left" expanded={leftPanelVisible} controls="dashboard-sidebar"
         onToggle={() => setLeftPanelVisible(!leftPanelVisible)} />
@@ -588,6 +646,11 @@ export function DashboardPage() {
         palette={palette} onAddColor={addPaletteColor} onUpdateColor={changePaletteColor}
         onDeleteColor={removePaletteColor}
         onSelectTodo={selectItem} onTodoContextMenu={showContextMenu} /></div>
+      {leftPanelVisible && <div className="sidebar-resize-handle" role="separator"
+        aria-label="캘린더 사이드바 너비 조절" aria-orientation="vertical"
+        aria-valuemin={MIN_SIDEBAR_WIDTH} aria-valuemax={MAX_SIDEBAR_WIDTH}
+        aria-valuenow={leftPanelWidth} tabIndex={0}
+        onPointerDown={startSidebarResize} onKeyDown={resizeSidebarWithKeyboard} />}
     </div>
     <main className="dashboard-main">
       {calendarView === 'month' ? <CalendarBoard month={month} items={visibleItems} selectedDate={selectedDate}
@@ -687,6 +750,15 @@ function PanelToggle({ side, expanded, controls, onToggle }: PanelToggleProps) {
 function dateFromKey(date: string) {
   const [year, month, day] = date.split('-').map(Number);
   return new Date(year, month - 1, day);
+}
+
+function clampSidebarWidth(width: number) {
+  return Math.min(MAX_SIDEBAR_WIDTH, Math.max(MIN_SIDEBAR_WIDTH, Math.round(width)));
+}
+
+function readSidebarWidth() {
+  const saved = Number(localStorage.getItem(SIDEBAR_WIDTH_STORAGE_KEY));
+  return Number.isFinite(saved) && saved > 0 ? clampSidebarWidth(saved) : DEFAULT_SIDEBAR_WIDTH;
 }
 
 function weeklyAddLabel(date: string) {

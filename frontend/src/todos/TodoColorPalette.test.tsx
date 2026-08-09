@@ -77,3 +77,23 @@ it('keeps add and edit controls inside card-sized palette items', () => {
   expect(screen.queryByText('색상 선택', { selector: 'label' })).not.toBeInTheDocument();
   expect(screen.queryByText('HEX 색상', { selector: 'label' })).not.toBeInTheDocument();
 });
+
+it('recommends a fresh random color whenever the add card is opened', () => {
+  const random = vi.spyOn(Math, 'random')
+    .mockReturnValueOnce(0)
+    .mockReturnValueOnce(0.75);
+  render(<TodoColorPalette palette={palette} value="#7B2336" name="todo-color"
+    onChange={vi.fn()} onAddColor={vi.fn()} />);
+
+  fireEvent.click(screen.getByRole('button', { name: '기본 색상 1 색상 선택 열기' }));
+  fireEvent.click(screen.getByRole('button', { name: '색상 추가하기' }));
+  const first = document.querySelector<HTMLInputElement>('.named-color-picker input[type="color"]')?.value;
+  expect(first).toBeTruthy();
+  expect(first?.toUpperCase()).not.toBe('#7B2336');
+
+  fireEvent.click(screen.getByRole('button', { name: '취소' }));
+  fireEvent.click(screen.getByRole('button', { name: '색상 추가하기' }));
+  const second = document.querySelector<HTMLInputElement>('.named-color-picker input[type="color"]')?.value;
+  expect(second?.toUpperCase()).not.toBe(first?.toUpperCase());
+  random.mockRestore();
+});
