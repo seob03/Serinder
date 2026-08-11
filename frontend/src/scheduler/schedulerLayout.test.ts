@@ -4,14 +4,22 @@ import {
   ddayLabel,
   layoutOverlaps,
   minutesFromPlannedInstant,
+  plannedMinutesRange,
+  planStartFromPointer,
   snapMinutes,
 } from './schedulerLayout';
 
 describe('weekly scheduler layout', () => {
-  it('snaps to 30-minute rows and keeps plans inside 08:00–22:00', () => {
+  it('snaps to 30-minute rows and keeps plans inside 08:00–24:00', () => {
     expect(snapMinutes(8 * 60 + 14)).toBe(8 * 60);
     expect(snapMinutes(8 * 60 + 16)).toBe(8 * 60 + 30);
-    expect(snapMinutes(23 * 60)).toBe(21 * 60 + 30);
+    expect(snapMinutes(24 * 60)).toBe(23 * 60 + 30);
+  });
+
+  it('places a dragged block by its original grab point and preserves its duration at boundaries', () => {
+    expect(planStartFromPointer(14 * 60, 90, 120)).toBe(12 * 60 + 30);
+    expect(planStartFromPointer(8 * 60, 90, 120)).toBe(8 * 60);
+    expect(planStartFromPointer(24 * 60, 30, 120)).toBe(22 * 60);
   });
 
   it('creates a one-hour Seoul plan and preserves duration when moved', () => {
@@ -24,6 +32,13 @@ describe('weekly scheduler layout', () => {
 
     const moved = buildPlan('2026-08-13', 14 * 60, 90);
     expect(moved.plannedEndAt).toBe('2026-08-13T06:30:00.000Z');
+  });
+
+  it('keeps a block ending at midnight inside the current day grid', () => {
+    expect(plannedMinutesRange(
+      '2026-08-12T14:00:00.000Z',
+      '2026-08-12T15:00:00.000Z',
+    )).toEqual({ start: 23 * 60, end: 24 * 60, duration: 60 });
   });
 
   it('formats deadline distance without changing the deadline meaning', () => {

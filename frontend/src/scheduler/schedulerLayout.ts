@@ -1,5 +1,5 @@
 export const SCHEDULER_START_MINUTES = 8 * 60;
-export const SCHEDULER_END_MINUTES = 22 * 60;
+export const SCHEDULER_END_MINUTES = 24 * 60;
 export const SCHEDULER_SLOT_MINUTES = 30;
 export const SCHEDULER_DEFAULT_DURATION = 60;
 
@@ -16,12 +16,21 @@ export function snapMinutes(minutes: number) {
   );
 }
 
-export function buildPlan(dateKey: string, startMinutes: number,
-  durationMinutes = SCHEDULER_DEFAULT_DURATION): PlannedRange {
-  const start = snapMinutes(startMinutes);
+export function planStartFromPointer(pointerMinutes: number, grabOffsetMinutes: number,
+  durationMinutes = SCHEDULER_DEFAULT_DURATION) {
   const duration = Math.max(SCHEDULER_SLOT_MINUTES,
     Math.round(durationMinutes / SCHEDULER_SLOT_MINUTES) * SCHEDULER_SLOT_MINUTES);
-  const end = Math.min(SCHEDULER_END_MINUTES, start + duration);
+  const snapped = Math.round((pointerMinutes - grabOffsetMinutes) / SCHEDULER_SLOT_MINUTES)
+    * SCHEDULER_SLOT_MINUTES;
+  return Math.max(SCHEDULER_START_MINUTES, Math.min(SCHEDULER_END_MINUTES - duration, snapped));
+}
+
+export function buildPlan(dateKey: string, startMinutes: number,
+  durationMinutes = SCHEDULER_DEFAULT_DURATION): PlannedRange {
+  const duration = Math.max(SCHEDULER_SLOT_MINUTES,
+    Math.round(durationMinutes / SCHEDULER_SLOT_MINUTES) * SCHEDULER_SLOT_MINUTES);
+  const start = planStartFromPointer(startMinutes, 0, duration);
+  const end = start + duration;
   return {
     plannedStartAt: seoulInstant(dateKey, start),
     plannedEndAt: seoulInstant(dateKey, end),
@@ -34,6 +43,12 @@ export function minutesFromPlannedInstant(value: string) {
   }).formatToParts(new Date(value));
   const number = (type: string) => Number(parts.find((part) => part.type === type)?.value ?? 0);
   return number('hour') * 60 + number('minute');
+}
+
+export function plannedMinutesRange(startValue: string, endValue: string) {
+  const start = minutesFromPlannedInstant(startValue);
+  const duration = Math.round((Date.parse(endValue) - Date.parse(startValue)) / 60_000);
+  return { start, end: start + duration, duration };
 }
 
 export function ddayLabel(deadlineDate: string, todayDate: string) {

@@ -33,6 +33,9 @@ it('shows the whole week, groups unassigned Todos and persists a one-hour drop',
 
   render(<SchedulerPage />);
   expect(await screen.findByText('운영체제 과제')).toBeInTheDocument();
+  expect(screen.getByRole('heading', { name: 'Weekly Scheduler' })).toBeInTheDocument();
+  expect(screen.getByText(/배치한 Todo를 바탕으로 한 주의 흐름을 계획해 보세요/)).toBeInTheDocument();
+  expect(screen.getByText(/요일과 시간을 옮기면 캘린더와 Todo에도 함께 반영돼요/)).toBeInTheDocument();
   expect(screen.getByRole('heading', { name: '미배치 Todo' })).toBeInTheDocument();
   expect(screen.getByLabelText('2026-08-12 시간 배치')).toBeInTheDocument();
   expect(screen.getByText('D-1')).toBeInTheDocument();
@@ -43,6 +46,8 @@ it('shows the whole week, groups unassigned Todos and persists a one-hour drop',
   vi.spyOn(lane, 'getBoundingClientRect').mockReturnValue({
     top: 0, left: 0, right: 100, bottom: 1176, width: 100, height: 1176, x: 0, y: 0, toJSON: () => ({}),
   });
+  fireEvent.dragOver(lane, { dataTransfer: transfer, clientY: 168 });
+  expect(screen.getByLabelText('배치 미리보기')).toBeInTheDocument();
   fireEvent.drop(lane, { dataTransfer: transfer, clientY: 168 });
 
   await waitFor(() => expect(requests.some((request) => request.method === 'PATCH')).toBe(true));
@@ -51,6 +56,20 @@ it('shows the whole week, groups unassigned Todos and persists a one-hour drop',
   await expect(patch.clone().json()).resolves.toEqual({
     plannedStartAt: '2026-08-11T23:00:00.000Z', plannedEndAt: '2026-08-12T00:00:00.000Z',
   });
+});
+
+it('collapses the unassigned Todo panel and uses week-neutral empty copy', async () => {
+  vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
+    const request = new Request(input);
+    if (new URL(request.url).pathname === '/api/auth/csrf') return new Response(null, { status: 204 });
+    return json([]);
+  }));
+
+  render(<SchedulerPage />);
+  expect(await screen.findByText('이 주의 Todo를 모두 배치했어요.')).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: '미배치 Todo 패널 닫기' }));
+  expect(screen.queryByRole('heading', { name: '미배치 Todo' })).not.toBeInTheDocument();
+  expect(screen.getByRole('button', { name: '미배치 Todo 패널 열기' })).toBeInTheDocument();
 });
 
 function json(body: unknown) {

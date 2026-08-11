@@ -1,19 +1,22 @@
 import { useMemo, useRef, useState, type CSSProperties, type DragEvent, type PointerEvent } from 'react';
 import type { CalendarItem, ScheduleInput } from '../api/calendar';
 import { addDaysToDateKey, seoulDateKey } from '../dashboard/CalendarBoard';
+import { ChevronIcon } from '../dashboard/Icons';
 import {
   buildPlan,
   ddayLabel,
   layoutOverlaps,
   minutesFromPlannedInstant,
+  plannedMinutesRange,
+  planStartFromPointer,
+  SCHEDULER_DEFAULT_DURATION,
   SCHEDULER_END_MINUTES,
   SCHEDULER_SLOT_MINUTES,
   SCHEDULER_START_MINUTES,
-  snapMinutes,
 } from './schedulerLayout';
 
 const DRAG_TYPE = 'application/x-serinder-scheduler-item';
-const SLOT_HEIGHT = 42;
+const SLOT_HEIGHT = 54;
 const DAY_NAMES = ['일', '월', '화', '수', '목', '금', '토'];
 
 interface WeeklySchedulerProps {
@@ -27,9 +30,26 @@ interface WeeklySchedulerProps {
   onUpdatePlan(item: CalendarItem, plan: ScheduleInput): void;
 }
 
+interface SchedulerDragState {
+  key: string;
+  duration: number;
+  grabOffsetMinutes: number;
+  fromGrid: boolean;
+}
+
+interface DropPreview {
+  date: string;
+  start: number;
+  duration: number;
+  color: string;
+}
+
 export function WeeklyScheduler(props: WeeklySchedulerProps) {
-  const [draggedKey, setDraggedKey] = useState<string | null>(null);
+  const [trayOpen, setTrayOpen] = useState(true);
+  const [dragState, setDragState] = useState<SchedulerDragState | null>(null);
+  const dragStateRef = useRef<SchedulerDragState | null>(null);
   const [trayActive, setTrayActive] = useState(false);
+  const [dropPreview, setDropPreview] = useState<DropPreview | null>(null);
   const today = seoulDateKey(new Date().toISOString());
   const planned = props.items.filter((item) => item.plannedStartAt && item.plannedEndAt);
   const unplanned = props.items.filter((item) => !item.plannedStartAt || !item.plannedEndAt);
@@ -41,13 +61,51 @@ export function WeeklyScheduler(props: WeeklySchedulerProps) {
   })).filter((group) => group.items.length), [props.weekDates, unplanned]);
 
   const findDragged = (event: DragEvent) => {
-    const key = event.dataTransfer.getData(DRAG_TYPE) || draggedKey;
+    const key = event.dataTransfer.getData(DRAG_TYPE) || dragStateRef.current?.key;
     return props.items.find((item) => itemKey(item) === key);
   };
 
-  return <div className="weekly-scheduler">
-    <aside className={`scheduler-tray${trayActive ? ' is-drop-active' : ''}`}
-      onDragOver={(event) => { event.preventDefault(); setTrayActive(true); }}
+  function beginDrag(item: CalendarItem, event: DragEvent<HTMLDivElement>, fromGrid: boolean) {
+    const duration = item.plannedStartAt && item.plannedEndAt
+      ? (Date.parse(item.plannedEndAt) - Date.parse(item.plannedStartAt)) / 60_000
+      : SCHEDULER_DEFAULT_DURATION;
+    const rect = event.currentTarget.getBoundingClientRect();
+    const pointerOffset = fromGrid && event.clientY > 0
+      ? Math.max(0, Math.min(rect.height, event.clientY - rect.top))
+      : 0;
+    const next = {
+      key: itemKey(item), duration,
+      grabOffsetMinutes: pointerOffset / SLOT_HEIGHT * SCHEDULER_SLOT_MINUTES,
+      fromGrid,
+    };
+    event.dataTransfer.setData(DRAG_TYPE, next.key);
+    event.dataTransfer.effectAllowed = 'move';
+    dragStateRef.current = next;
+    setDragState(next);
+  }
+
+  function finishDrag() {
+    dragStateRef.current = null;
+    setDragState(null);
+    setDropPreview(null);
+    setTrayActive(false);
+  }
+
+  const trayClass = [
+    'scheduler-tray',
+    trayOpen ? 'is-open' : 'is-collapsed',
+    trayActive ? 'is-drop-active' : '',
+    dragState?.fromGrid ? 'is-return-ready' : '',
+  ].filter(Boolean).join(' ');
+
+  return <div className={`weekly-scheduler${trayOpen ? '' : ' is-tray-collapsed'}`}>
+    <aside id="scheduler-tray" className={trayClass}
+      onDragOver={(event) => {
+        if (!dragStateRef.current?.fromGrid) return;
+        event.preventDefault();
+        setTrayActive(true);
+        setDropPreview(null);
+      }}
       onDragLeave={(event) => {
         if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setTrayActive(false);
       }}
@@ -55,66 +113,79 @@ export function WeeklyScheduler(props: WeeklySchedulerProps) {
         event.preventDefault();
         const item = findDragged(event);
         if (item?.plannedStartAt) props.onUpdatePlan(item, { plannedStartAt: null, plannedEndAt: null });
-        setTrayActive(false); setDraggedKey(null);
+        finishDrag();
       }}>
-      <div className="scheduler-week-switcher" aria-label="주차 이동">
-        <button type="button" aria-label="이전 주" onClick={props.onPreviousWeek}>‹</button>
-        <button className="scheduler-week-current" type="button" onClick={props.onCurrentWeek}>
-          <span>{rangeLabel}</span><small>이번 주로 이동</small>
-        </button>
-        <button type="button" aria-label="다음 주" onClick={props.onNextWeek}>›</button>
-      </div>
-      <header className="scheduler-tray-heading">
-        <div><span className="eyebrow">WEEKLY PLAN</span><h2>미배치 Todo</h2></div>
-        <span>{unplanned.length}</span>
-      </header>
-      <div className="scheduler-unplanned-list">
-        {props.loading && <p className="scheduler-state">불러오는 중…</p>}
-        {!props.loading && groupedUnplanned.length === 0
-          && <p className="scheduler-state">이번 주 Todo를 모두 배치했어요.</p>}
-        {groupedUnplanned.map((group) => <section key={group.date} className="scheduler-date-group">
-          <h3>{dateHeading(group.date, today)}</h3>
-          {group.items.map((item) => <UnplannedCard key={itemKey(item)} item={item} today={today}
-            onDragStart={(event) => {
-              event.dataTransfer.setData(DRAG_TYPE, itemKey(item));
-              event.dataTransfer.effectAllowed = 'move';
-              setDraggedKey(itemKey(item));
-            }} onDragEnd={() => { setDraggedKey(null); setTrayActive(false); }} />)}
-        </section>)}
-      </div>
-      {props.error && <p className="scheduler-error" role="alert">{props.error}</p>}
+      <button type="button" className="scheduler-tray-toggle"
+        aria-label={`미배치 Todo 패널 ${trayOpen ? '닫기' : '열기'}`}
+        aria-controls="scheduler-tray" aria-expanded={trayOpen}
+        onClick={() => setTrayOpen((open) => !open)}>
+        <ChevronIcon direction={trayOpen ? 'left' : 'right'} />
+      </button>
+
+      {trayOpen ? <>
+        <header className="scheduler-intro">
+          <span className="eyebrow">TIME TABLE</span>
+          <h1>Weekly Scheduler</h1>
+          <p>배치한 Todo를 바탕으로 한 주의 흐름을 계획해 보세요.</p>
+          <small>요일과 시간을 옮기면 캘린더와 Todo에도 함께 반영돼요.</small>
+        </header>
+        <div className="scheduler-week-switcher" aria-label="주차 이동">
+          <button type="button" aria-label="이전 주" onClick={props.onPreviousWeek}>‹</button>
+          <button className="scheduler-week-current" type="button" onClick={props.onCurrentWeek}>
+            <span>{rangeLabel}</span><small>이번 주로 이동</small>
+          </button>
+          <button type="button" aria-label="다음 주" onClick={props.onNextWeek}>›</button>
+        </div>
+        <header className="scheduler-tray-heading">
+          <div><span className="eyebrow">UNSCHEDULED</span><h2>미배치 Todo</h2></div>
+          <span>{unplanned.length}</span>
+        </header>
+        <div className="scheduler-unplanned-list">
+          {props.loading && <p className="scheduler-state">불러오는 중…</p>}
+          {!props.loading && groupedUnplanned.length === 0
+            && <p className="scheduler-state">이 주의 Todo를 모두 배치했어요.</p>}
+          {groupedUnplanned.map((group) => <section key={group.date} className="scheduler-date-group">
+            <h3>{dateHeading(group.date, today)}</h3>
+            {group.items.map((item) => <UnplannedCard key={itemKey(item)} item={item} today={today}
+              onDragStart={(event) => beginDrag(item, event, false)} onDragEnd={finishDrag} />)}
+          </section>)}
+        </div>
+        {props.error && <p className="scheduler-error" role="alert">{props.error}</p>}
+      </> : <span className="scheduler-collapsed-label">미배치</span>}
+      {dragState?.fromGrid && <div className="scheduler-return-overlay" aria-hidden="true">
+        <span>시간표에서 빼려면</span><strong>여기에 놓기</strong>
+      </div>}
     </aside>
 
     <section className="scheduler-grid-section" aria-label="주간 시간표">
       <div className="scheduler-day-headers">
         <span aria-hidden="true" />
         {props.weekDates.map((date, index) => <div key={date} className={date === today ? 'is-today' : ''}>
-          <span>{DAY_NAMES[index]}</span><strong>{Number(date.slice(-2))}</strong>
+          <span>{DAY_NAMES[index]}요일</span><strong>{Number(date.slice(-2))}</strong>
           {date === today && <small>오늘</small>}
         </div>)}
+        <span className="scheduler-header-gutter" aria-hidden="true" />
       </div>
       <div className="scheduler-scroll">
         <div className="scheduler-time-axis">
           {timeLabels().map(({ minute, label }) => <span key={minute}
+            className={minute === SCHEDULER_START_MINUTES ? 'is-first' : minute === SCHEDULER_END_MINUTES ? 'is-last' : ''}
             style={{ top: minuteOffset(minute) }}>{label}</span>)}
         </div>
         <div className="scheduler-days">
           {props.weekDates.map((date) => <DayLane key={date} date={date} today={today}
-            items={planned.filter((item) => item.plannedStartAt
-              && seoulDateKey(item.plannedStartAt) === date)}
-            onDragStart={(item, event) => {
-              event.dataTransfer.setData(DRAG_TYPE, itemKey(item));
-              event.dataTransfer.effectAllowed = 'move';
-              setDraggedKey(itemKey(item));
-            }}
-            onDragEnd={() => { setDraggedKey(null); setTrayActive(false); }}
+            items={planned.filter((item) => item.plannedStartAt && seoulDateKey(item.plannedStartAt) === date)}
+            preview={dropPreview?.date === date ? dropPreview : null}
+            dragState={dragState}
+            onDragStart={(item, event) => beginDrag(item, event, true)}
+            onDragEnd={finishDrag}
+            onPreview={setDropPreview}
             onDrop={(event, minutes) => {
               const item = findDragged(event);
               if (!item) return;
-              const duration = item.plannedStartAt && item.plannedEndAt
-                ? (Date.parse(item.plannedEndAt) - Date.parse(item.plannedStartAt)) / 60_000 : 60;
+              const duration = dragStateRef.current?.duration ?? SCHEDULER_DEFAULT_DURATION;
               props.onUpdatePlan(item, buildPlan(date, minutes, duration));
-              setDraggedKey(null);
+              finishDrag();
             }}
             onResize={(item, minutes) => {
               if (!item.plannedStartAt) return;
@@ -139,44 +210,67 @@ function UnplannedCard({ item, today, onDragStart, onDragEnd }: {
   </div>;
 }
 
-function DayLane({ date, today, items, onDrop, onDragStart, onDragEnd, onResize }: {
-  date: string; today: string; items: CalendarItem[];
+function DayLane({ date, today, items, preview, dragState, onDrop, onPreview, onDragStart, onDragEnd, onResize }: {
+  date: string; today: string; items: CalendarItem[]; preview: DropPreview | null;
+  dragState: SchedulerDragState | null;
   onDrop(event: DragEvent<HTMLDivElement>, minutes: number): void;
+  onPreview(preview: DropPreview | null): void;
   onDragStart(item: CalendarItem, event: DragEvent<HTMLDivElement>): void;
   onDragEnd(): void; onResize(item: CalendarItem, endMinutes: number): void;
 }) {
-  const laneRef = useRef<HTMLDivElement>(null);
   const layout = layoutOverlaps(items.map((item) => ({ id: itemKey(item),
-    start: minutesFromPlannedInstant(item.plannedStartAt!),
-    end: minutesFromPlannedInstant(item.plannedEndAt!),
+    ...plannedMinutesRange(item.plannedStartAt!, item.plannedEndAt!),
   })));
-  return <div ref={laneRef} aria-label={`${date} 시간 배치`}
+
+  function previewFor(event: DragEvent<HTMLDivElement>) {
+    if (!dragState) return null;
+    const rect = event.currentTarget.getBoundingClientRect();
+    const pointerY = Number.isFinite(event.clientY) ? event.clientY : rect.top;
+    const pointerMinutes = SCHEDULER_START_MINUTES
+      + ((pointerY - rect.top) / SLOT_HEIGHT) * SCHEDULER_SLOT_MINUTES;
+    const start = planStartFromPointer(pointerMinutes, dragState.grabOffsetMinutes, dragState.duration);
+    return { date, start, duration: dragState.duration, color: '#7b2336' };
+  }
+
+  return <div aria-label={`${date} 시간 배치`}
     className={`scheduler-day-lane${date === today ? ' is-today' : ''}`}
-    onDragOver={(event) => { event.preventDefault(); event.dataTransfer.dropEffect = 'move'; }}
+    onDragOver={(event) => {
+      event.preventDefault();
+      event.dataTransfer.dropEffect = 'move';
+      const next = previewFor(event);
+      if (next && (!preview || preview.start !== next.start || preview.duration !== next.duration)) onPreview(next);
+    }}
+    onDragLeave={(event) => {
+      if (!event.currentTarget.contains(event.relatedTarget as Node | null)) onPreview(null);
+    }}
     onDrop={(event) => {
       event.preventDefault();
-      const rect = event.currentTarget.getBoundingClientRect();
-      const pointerY = Number.isFinite(event.clientY) ? event.clientY : rect.top;
-      const minutes = SCHEDULER_START_MINUTES
-        + ((pointerY - rect.top) / SLOT_HEIGHT) * SCHEDULER_SLOT_MINUTES;
-      onDrop(event, snapMinutes(minutes));
+      const next = previewFor(event);
+      if (next) onDrop(event, next.start);
     }}>
+    {preview && <div className="scheduler-drop-preview" aria-label="배치 미리보기"
+      style={{ top: minuteOffset(preview.start), height: preview.duration / 30 * SLOT_HEIGHT }} />}
     {items.map((item) => {
-      const start = minutesFromPlannedInstant(item.plannedStartAt!);
-      const end = minutesFromPlannedInstant(item.plannedEndAt!);
+      const { start, end, duration } = plannedMinutesRange(item.plannedStartAt!, item.plannedEndAt!);
+      const overdue = isOverdue(item, date);
       const position = layout.get(itemKey(item)) ?? { lane: 0, laneCount: 1 };
       const width = 100 / position.laneCount;
-      return <div key={itemKey(item)} className="scheduler-block" draggable
-        onDragStart={(event) => onDragStart(item, event)} onDragEnd={onDragEnd}
+      return <div key={itemKey(item)}
+        className={`scheduler-block${duration <= 60 ? ' is-compact' : ''}${duration === 30 ? ' is-half-hour' : ''}${overdue ? ' is-overdue' : ''}`}
+        draggable onDragStart={(event) => onDragStart(item, event)} onDragEnd={onDragEnd}
         style={{
           '--item-color': item.color,
-          top: minuteOffset(start), height: Math.max(SLOT_HEIGHT, (end - start) / 30 * SLOT_HEIGHT),
+          top: minuteOffset(start), height: Math.max(SLOT_HEIGHT, duration / 30 * SLOT_HEIGHT),
           left: `calc(${position.lane * width}% + 0.2rem)`,
           width: `calc(${width}% - 0.4rem)`,
         } as CSSProperties}>
-        <span>{timeText(start)}–{timeText(end)}</span><strong>{item.title}</strong>
-        <small>{item.courseName ?? '미분류•기타'} · {ddayForItem(item, today)}</small>
-        {isOverdue(item, date) && <em>마감 이후 계획</em>}
+        <div className="scheduler-block-topline">
+          <span>{timeText(start)}–{timeText(end)}</span><em>{ddayForItem(item, today)}</em>
+        </div>
+        <strong>{item.title}</strong>
+        {overdue
+          ? <small className="scheduler-block-warning">마감 이후 계획</small>
+          : <small className="scheduler-block-course">{item.courseName ?? '미분류•기타'}</small>}
         <ResizeHandle item={item} start={start} end={end} onResize={onResize} />
       </div>;
     })}
@@ -208,8 +302,17 @@ function ResizeHandle({ item, start, end, onResize }: {
 
 function itemKey(item: CalendarItem) { return `${item.type}:${item.id}`; }
 function minuteOffset(minutes: number) { return (minutes - SCHEDULER_START_MINUTES) / 30 * SLOT_HEIGHT; }
-function timeText(minutes: number) { return `${String(Math.floor(minutes / 60)).padStart(2, '0')}:${String(minutes % 60).padStart(2, '0')}`; }
-function timeLabels() { return Array.from({ length: 15 }, (_, i) => ({ minute: (8 + i) * 60, label: `${8 + i}:00` })); }
+function timeText(minutes: number) {
+  if (minutes === 24 * 60) return '24:00';
+  return `${String(Math.floor(minutes / 60)).padStart(2, '0')}:${String(minutes % 60).padStart(2, '0')}`;
+}
+function timeLabels() {
+  return Array.from({ length: 17 }, (_, index) => {
+    const hour = 8 + index;
+    const displayHour = hour === 24 ? 12 : hour > 12 ? hour - 12 : hour;
+    return { minute: hour * 60, label: `${hour < 12 ? 'AM' : 'PM'} ${displayHour}` };
+  });
+}
 function shortDate(date: string) { return `${Number(date.slice(5, 7))}월 ${Number(date.slice(8))}일`; }
 function dateHeading(date: string, today: string) {
   const index = new Date(`${date}T00:00:00Z`).getUTCDay();
