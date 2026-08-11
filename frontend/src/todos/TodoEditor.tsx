@@ -37,17 +37,12 @@ export function TodoEditor({
   const [subject, setSubject] = useState(
     item?.courseName === DEFAULT_TODO_SUBJECT ? '' : item?.courseName ?? '',
   );
-  const initialStartDate = item ? seoulDateKey(item.startsAt) : selectedDate;
+  const initialStartDate = item ? seoulDateKey(item.originalStartsAt ?? item.startsAt) : selectedDate;
   const initialEndDate = item?.endsAt
     ? (item.allDay ? addDaysToDateKey(seoulDateKey(item.endsAt), -1) : seoulDateKey(item.endsAt))
     : initialStartDate;
   const [startDate, setStartDate] = useState(initialStartDate);
   const [endDate, setEndDate] = useState(initialEndDate);
-  const [startTime, setStartTime] = useState(item && !item.allDay ? seoulTime(item.startsAt) : '09:00');
-  const [endTime, setEndTime] = useState(item && !item.allDay
-    ? (item.endsAt ? seoulTime(item.endsAt) : addMinutes(seoulTime(item.startsAt), 60))
-    : '10:00');
-  const [allDay, setAllDay] = useState(item?.allDay ?? true);
   const [color, setColor] = useState(item?.color ?? palette[0]?.color ?? TODO_COLORS[0].value);
   const [important, setImportant] = useState(item?.important ?? false);
   const [pending, setPending] = useState(false);
@@ -59,16 +54,15 @@ export function TodoEditor({
     setPending(true);
     setError('');
     try {
-      const dueValue = allDay ? startDate : new Date(`${startDate}T${startTime}:00+09:00`).toISOString();
-      const endsValue = allDay
-        ? addDaysToDateKey(endDate, 1)
-        : new Date(`${endDate}T${endTime}:00+09:00`).toISOString();
-      if (new Date(endsValue).getTime() <= new Date(allDay ? `${startDate}T00:00:00+09:00` : dueValue).getTime()) {
+      const dueValue = startDate;
+      const endsValue = addDaysToDateKey(endDate, 1);
+      if (new Date(`${endsValue}T00:00:00+09:00`).getTime()
+          <= new Date(`${startDate}T00:00:00+09:00`).getTime()) {
         setError('종료 일시는 시작 일시보다 뒤여야 합니다.');
         return;
       }
       await onSave({
-        title, subject: subject.trim() || null, dueAt: dueValue, endsAt: endsValue, allDay,
+        title, subject: subject.trim() || null, dueAt: dueValue, endsAt: endsValue, allDay: true,
         color, important, folderId: null,
       });
     } catch {
@@ -107,13 +101,6 @@ export function TodoEditor({
         <label>종료 날짜<input aria-label="종료 날짜" type="date" required min={startDate} value={endDate}
           onChange={(event) => setEndDate(event.target.value)} /></label>
       </div>
-      <label className="all-day-toggle"><input aria-label="하루 종일" type="checkbox" checked={allDay}
-        onChange={(event) => setAllDay(event.target.checked)} />
-        <span className="toggle-track" aria-hidden="true"><span /></span><span>하루 종일</span></label>
-      {!allDay && <div className="todo-date-grid">
-        <label>시작 시간<input aria-label="시작 시간" type="time" required value={startTime} onChange={(event) => setStartTime(event.target.value)} /></label>
-        <label>종료 시간<input aria-label="종료 시간" type="time" required value={endTime} onChange={(event) => setEndTime(event.target.value)} /></label>
-      </div>}
       <fieldset className="todo-palette"><legend>할 일 색상</legend>
         <TodoColorPalette palette={palette} value={color} name="todo-color" onChange={setColor}
           onAddColor={onAddColor} onUpdateColor={onUpdateColor} onDeleteColor={onDeleteColor} />
@@ -130,18 +117,4 @@ export function TodoEditor({
       message="삭제하면 복구할 수 없습니다." pending={pending}
       onCancel={() => setConfirming(false)} onConfirm={() => void remove()} />
   </section>;
-}
-
-function seoulTime(value: string) {
-  const parts = new Intl.DateTimeFormat('en-GB', {
-    timeZone: 'Asia/Seoul', hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
-  }).formatToParts(new Date(value));
-  const part = (type: string) => parts.find((entry) => entry.type === type)?.value ?? '00';
-  return `${part('hour')}:${part('minute')}`;
-}
-
-function addMinutes(value: string, minutes: number) {
-  const [hour, minute] = value.split(':').map(Number);
-  const total = hour * 60 + minute + minutes;
-  return `${String(Math.floor(total / 60) % 24).padStart(2, '0')}:${String(total % 60).padStart(2, '0')}`;
 }

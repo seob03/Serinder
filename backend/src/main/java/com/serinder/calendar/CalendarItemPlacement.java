@@ -31,6 +31,12 @@ public class CalendarItemPlacement {
     @Column(name = "scheduled_date")
     private LocalDate scheduledDate;
 
+    @Column(name = "planned_start_at")
+    private Instant plannedStartAt;
+
+    @Column(name = "planned_end_at")
+    private Instant plannedEndAt;
+
     @Column(name = "folder_id")
     private UUID folderId;
 
@@ -65,9 +71,29 @@ public class CalendarItemPlacement {
     }
 
     void move(LocalDate scheduledDate, UUID folderId, int displayOrder, Instant now) {
+        if (scheduledDate == null) {
+            plannedStartAt = null;
+            plannedEndAt = null;
+        } else if (plannedStartAt != null && this.scheduledDate != null
+                && !scheduledDate.equals(this.scheduledDate)) {
+            long days = java.time.temporal.ChronoUnit.DAYS.between(this.scheduledDate, scheduledDate);
+            plannedStartAt = plannedStartAt.plus(days, java.time.temporal.ChronoUnit.DAYS);
+            plannedEndAt = plannedEndAt.plus(days, java.time.temporal.ChronoUnit.DAYS);
+        }
         this.scheduledDate = scheduledDate;
         this.folderId = folderId;
         this.displayOrder = displayOrder;
+        this.userModified = true;
+        this.updatedAt = now;
+    }
+
+    void schedule(Instant plannedStartAt, Instant plannedEndAt, LocalDate scheduledDate, Instant now) {
+        this.plannedStartAt = plannedStartAt;
+        this.plannedEndAt = plannedEndAt;
+        if (plannedStartAt != null) {
+            this.scheduledDate = scheduledDate;
+            this.folderId = null;
+        }
         this.userModified = true;
         this.updatedAt = now;
     }
@@ -77,6 +103,8 @@ public class CalendarItemPlacement {
     public CalendarItemOrderOverride.ItemType getItemType() { return itemType; }
     public UUID getItemId() { return itemId; }
     public LocalDate getScheduledDate() { return scheduledDate; }
+    public Instant getPlannedStartAt() { return plannedStartAt; }
+    public Instant getPlannedEndAt() { return plannedEndAt; }
     public UUID getFolderId() { return folderId; }
     public int getDisplayOrder() { return displayOrder; }
     public boolean isUserModified() { return userModified; }

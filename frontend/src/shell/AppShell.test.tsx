@@ -7,6 +7,7 @@ it('switches between global workspaces and exposes the current location', () => 
 
   const navigation = within(screen.getByRole('navigation', { name: '주 작업공간' }));
   const calendar = navigation.getByRole('button', { name: '캘린더' });
+  const scheduler = navigation.getByRole('button', { name: '시간표' });
   const notices = navigation.getByRole('button', { name: '공지' });
   const agent = navigation.getByRole('button', { name: 'Serinder AI' });
   const integrations = screen.getByRole('button', { name: '연동 관리' });
@@ -14,6 +15,10 @@ it('switches between global workspaces and exposes the current location', () => 
   expect(screen.getByRole('heading', { name: '내 캘린더', level: 2 })).toBeInTheDocument();
   expect(calendar).toHaveAttribute('aria-current', 'page');
   expect(notices).not.toHaveAttribute('aria-current');
+
+  fireEvent.click(scheduler);
+  expect(screen.getByRole('heading', { name: '미배치 Todo', level: 2 })).toBeInTheDocument();
+  expect(scheduler).toHaveAttribute('aria-current', 'page');
 
   fireEvent.click(notices);
   expect(screen.getByRole('heading', { name: '공지 모음', level: 1 })).toBeInTheDocument();

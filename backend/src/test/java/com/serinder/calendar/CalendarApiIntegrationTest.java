@@ -591,6 +591,91 @@ class CalendarApiIntegrationTest {
     }
 
     @Test
+    void scheduleAssignsAPlannedTimeWithoutChangingTheOriginalDeadline() throws Exception {
+        String originalStart = eventA.getStartsAt().toString();
+        String deadline = eventA.getEndsAt().toString();
+
+        mvc.perform(patch("/api/calendar-items/IMPORTED_EVENT/" + eventA.getId() + "/schedule")
+                        .with(user("a@example.com")).with(csrf())
+                        .contentType(APPLICATION_JSON)
+                        .content("""
+                                {"plannedStartAt":"2026-07-23T01:30:00Z",
+                                 "plannedEndAt":"2026-07-23T02:30:00Z"}
+                                """))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.plannedStartAt").value("2026-07-23T01:30:00Z"))
+                .andExpect(jsonPath("$.plannedEndAt").value("2026-07-23T02:30:00Z"))
+                .andExpect(jsonPath("$.scheduledDate").value("2026-07-23"))
+                .andExpect(jsonPath("$.startsAt").value("2026-07-23T01:00:00Z"))
+                .andExpect(jsonPath("$.originalStartsAt").value(originalStart))
+                .andExpect(jsonPath("$.endsAt").value(deadline));
+
+        mvc.perform(get("/api/calendar-items").with(user("a@example.com"))
+                        .param("from", "2026-07-22T15:00:00Z")
+                        .param("to", "2026-07-23T15:00:00Z"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[?(@.id == '" + eventA.getId() + "')].plannedStartAt")
+                        .value(hasItem("2026-07-23T01:30:00Z")));
+    }
+
+    @Test
+    void scheduleCanMoveAcrossDaysAndClearWhileKeepingItsTodoDay() throws Exception {
+        mvc.perform(patch("/api/calendar-items/IMPORTED_EVENT/" + eventA.getId() + "/schedule")
+                        .with(user("a@example.com")).with(csrf())
+                        .contentType(APPLICATION_JSON)
+                        .content("""
+                                {"plannedStartAt":"2026-07-23T01:30:00Z",
+                                 "plannedEndAt":"2026-07-23T02:30:00Z"}
+                                """))
+                .andExpect(status().isOk());
+
+        mvc.perform(patch("/api/calendar-items/IMPORTED_EVENT/" + eventA.getId() + "/schedule")
+                        .with(user("a@example.com")).with(csrf())
+                        .contentType(APPLICATION_JSON)
+                        .content("""
+                                {"plannedStartAt":"2026-07-24T05:00:00Z",
+                                 "plannedEndAt":"2026-07-24T06:30:00Z"}
+                                """))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.scheduledDate").value("2026-07-24"))
+                .andExpect(jsonPath("$.plannedStartAt").value("2026-07-24T05:00:00Z"))
+                .andExpect(jsonPath("$.plannedEndAt").value("2026-07-24T06:30:00Z"));
+
+        mvc.perform(patch("/api/calendar-items/IMPORTED_EVENT/" + eventA.getId() + "/schedule")
+                        .with(user("a@example.com")).with(csrf())
+                        .contentType(APPLICATION_JSON)
+                        .content("{\"plannedStartAt\":null,\"plannedEndAt\":null}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.scheduledDate").value("2026-07-24"))
+                .andExpect(jsonPath("$.plannedStartAt").value(nullValue()))
+                .andExpect(jsonPath("$.plannedEndAt").value(nullValue()));
+    }
+
+    @Test
+    void scheduleRejectsPartialReversedAndNonHalfHourPlans() throws Exception {
+        String endpoint = "/api/calendar-items/IMPORTED_EVENT/" + eventA.getId() + "/schedule";
+
+        mvc.perform(patch(endpoint).with(user("a@example.com")).with(csrf())
+                        .contentType(APPLICATION_JSON)
+                        .content("{\"plannedStartAt\":\"2026-07-23T01:30:00Z\",\"plannedEndAt\":null}"))
+                .andExpect(status().isBadRequest());
+        mvc.perform(patch(endpoint).with(user("a@example.com")).with(csrf())
+                        .contentType(APPLICATION_JSON)
+                        .content("""
+                                {"plannedStartAt":"2026-07-23T02:30:00Z",
+                                 "plannedEndAt":"2026-07-23T01:30:00Z"}
+                                """))
+                .andExpect(status().isBadRequest());
+        mvc.perform(patch(endpoint).with(user("a@example.com")).with(csrf())
+                        .contentType(APPLICATION_JSON)
+                        .content("""
+                                {"plannedStartAt":"2026-07-23T01:10:00Z",
+                                 "plannedEndAt":"2026-07-23T02:10:00Z"}
+                                """))
+                .andExpect(status().isBadRequest());
+    }
+
+    @Test
     void folderContainingImportedEventMustBeEmptiedBeforeDeletion() throws Exception {
         String folderResponse = mvc.perform(post("/api/todo-folders")
                         .with(user("a@example.com")).with(csrf())

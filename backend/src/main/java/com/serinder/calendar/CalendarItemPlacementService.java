@@ -8,6 +8,7 @@ import com.serinder.todo.TodoFolderRepository;
 import com.serinder.todo.TodoRepository;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
@@ -18,6 +19,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 @Service
 public class CalendarItemPlacementService {
+    private static final ZoneId SEOUL = ZoneId.of("Asia/Seoul");
     private final CalendarItemPlacementRepository placements;
     private final EventRepository events;
     private final TodoRepository todos;
@@ -59,6 +61,45 @@ public class CalendarItemPlacementService {
                 .orElseGet(() -> new CalendarItemPlacement(UUID.randomUUID(), userId, type, itemId, now));
         placement.move(scheduledDate, folderId, displayOrder, now);
         return placements.saveAndFlush(placement);
+    }
+
+    @Transactional
+    public CalendarItemPlacement schedule(
+            UUID userId,
+            CalendarItemOrderOverride.ItemType type,
+            UUID itemId,
+            Instant plannedStartAt,
+            Instant plannedEndAt) {
+        requireOwnedItem(userId, type, itemId);
+        validatePlan(plannedStartAt, plannedEndAt);
+        Instant now = Instant.now();
+        CalendarItemPlacement placement = placements
+                .findByUserIdAndItemTypeAndItemId(userId, type, itemId)
+                .orElseGet(() -> new CalendarItemPlacement(UUID.randomUUID(), userId, type, itemId, now));
+        LocalDate scheduledDate = plannedStartAt == null
+                ? placement.getScheduledDate()
+                : plannedStartAt.atZone(SEOUL).toLocalDate();
+        placement.schedule(plannedStartAt, plannedEndAt, scheduledDate, now);
+        return placements.saveAndFlush(placement);
+    }
+
+    private static void validatePlan(Instant start, Instant end) {
+        if ((start == null) != (end == null)) {
+            throw new RequestValidationException(
+                    "INVALID_SCHEDULE", "plannedStartAt and plannedEndAt must be provided together");
+        }
+        if (start == null) return;
+        if (!end.isAfter(start)) {
+            throw new RequestValidationException("INVALID_SCHEDULE", "plannedEndAt must be after plannedStartAt");
+        }
+        if (!isHalfHourAligned(start) || !isHalfHourAligned(end)) {
+            throw new RequestValidationException("INVALID_SCHEDULE", "planned times must use 30-minute increments");
+        }
+    }
+
+    private static boolean isHalfHourAligned(Instant instant) {
+        var time = instant.atZone(SEOUL).toLocalTime();
+        return time.getSecond() == 0 && time.getNano() == 0 && time.getMinute() % 30 == 0;
     }
 
     @Transactional

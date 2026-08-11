@@ -23,6 +23,7 @@ export const StarIcon = ({ filled = false }: { filled?: boolean }) =>
   <Icon fill={filled ? 'currentColor' : 'none'}><path d="m12 3 2.7 5.5 6.1.9-4.4 4.3 1 6.1-5.4-2.9-5.4 2.9 1-6.1-4.4-4.3 6.1-.9z" /></Icon>;
 export const LogoutIcon = () => <Icon><path d="M10 5H5v14h5M14 8l4 4-4 4M18 12H9" /></Icon>;
 export const CalendarIcon = () => <Icon><rect x="3.5" y="5" width="17" height="15" rx="2" /><path d="M8 3v4M16 3v4M3.5 9.5h17" /></Icon>;
+export const SchedulerIcon = () => <Icon><path d="M5 3v3M19 3v3M3.5 8h17v12h-17z" /><path d="M8 11v6M12 11v6M16 11v6" /></Icon>;
 export const NoticeIcon = () => <Icon><path d="M5 4h14v16H5zM8 8h8M8 12h8M8 16h5" /></Icon>;
 export const AiIcon = () => <Icon><path d="m12 3 1.4 4.1L17.5 8.5l-4.1 1.4L12 14l-1.4-4.1-4.1-1.4 4.1-1.4zM18.5 14l.7 2.3 2.3.7-2.3.7-.7 2.3-.7-2.3-2.3-.7 2.3-.7z" /></Icon>;
 export const ConnectionsIcon = () => <Icon><path d="M8 7V4M16 7V4M6 7h12v4a6 6 0 0 1-12 0zM12 17v3" /></Icon>;

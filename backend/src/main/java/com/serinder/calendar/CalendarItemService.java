@@ -167,7 +167,8 @@ public class CalendarItemService {
                 event.isAllDay(), state != null && state.isCompleted(), state == null ? null : state.getCompletedAt(),
                 course.getColor(), course.getId(), course.getName(),
                 state != null && state.isImportant(), null, null, baselineOrder,
-                baselineOrderForStart(event.getStartsAt(), baselineOrder), seoulDate(event.getStartsAt()), false, false);
+                baselineOrderForStart(event.getStartsAt(), baselineOrder), seoulDate(event.getStartsAt()), false, false,
+                null, null);
     }
 
     public static CalendarItemResponse todo(PersonalTodo todo, TodoFolder folder) {
@@ -177,7 +178,7 @@ public class CalendarItemService {
                 todo.isCompleted(), todo.getCompletedAt(), todo.getColor(), null, todoSubject(todo),
                 todo.isImportant(), todo.getFolderId(), folder == null ? null : folder.getName(),
                 todo.getDisplayOrder(), baselineOrderForStart(todo.getDueAt(), todo.getDisplayOrder()),
-                seoulDate(todo.getDueAt()), false, false);
+                seoulDate(todo.getDueAt()), false, false, null, null);
     }
 
     private CalendarItemResponse eventResponse(
@@ -208,7 +209,9 @@ public class CalendarItemService {
                 folder == null ? null : folder.getName(), effectiveOrder, orders,
                 placement == null ? seoulDate(event.getStartsAt()) : placement.getScheduledDate(),
                 placement != null && placement.getScheduledDate() == null,
-                placement != null && placement.isUserModified());
+                placement != null && placement.isUserModified(),
+                placement == null ? null : placement.getPlannedStartAt(),
+                placement == null ? null : placement.getPlannedEndAt());
     }
 
     private CalendarItemResponse todoResponse(
@@ -233,7 +236,9 @@ public class CalendarItemService {
                 todo.isImportant(), folderId, folder == null ? null : folder.getName(), effectiveOrder, orders,
                 placement == null ? seoulDate(todo.getDueAt()) : placement.getScheduledDate(),
                 placement != null && placement.getScheduledDate() == null,
-                placement != null && placement.isUserModified());
+                placement != null && placement.isUserModified(),
+                placement == null ? null : placement.getPlannedStartAt(),
+                placement == null ? null : placement.getPlannedEndAt());
     }
 
     private static String todoSubject(PersonalTodo todo) {

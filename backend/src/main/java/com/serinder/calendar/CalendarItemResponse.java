@@ -25,4 +25,6 @@ public record CalendarItemResponse(
         Map<String, Integer> displayOrderByDate,
         LocalDate scheduledDate,
         boolean inLibrary,
-        boolean userModified) {}
+        boolean userModified,
+        Instant plannedStartAt,
+        Instant plannedEndAt) {}

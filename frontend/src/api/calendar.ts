@@ -43,6 +43,8 @@ export interface CalendarItem {
   scheduledDate?: string | null;
   inLibrary?: boolean;
   userModified?: boolean;
+  plannedStartAt?: string | null;
+  plannedEndAt?: string | null;
 }
 
 export interface TodoInput {
@@ -167,6 +169,17 @@ export interface PlacementInput {
 
 export function moveCalendarItem(type: CalendarItem['type'], id: string, input: PlacementInput) {
   return apiRequest<CalendarItem>(`/api/calendar-items/${type}/${id}/placement`, {
+    method: 'PATCH', body: JSON.stringify(input),
+  });
+}
+
+export interface ScheduleInput {
+  plannedStartAt: string | null;
+  plannedEndAt: string | null;
+}
+
+export function scheduleCalendarItem(type: CalendarItem['type'], id: string, input: ScheduleInput) {
+  return apiRequest<CalendarItem>(`/api/calendar-items/${type}/${id}/schedule`, {
     method: 'PATCH', body: JSON.stringify(input),
   });
 }

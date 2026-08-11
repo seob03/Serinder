@@ -4,10 +4,11 @@ import {
   CalendarIcon,
   ConnectionsIcon,
   NoticeIcon,
+  SchedulerIcon,
 } from '../dashboard/Icons';
 import { ProfileMenu } from '../dashboard/ProfileMenu';
 
-export type WorkspaceId = 'calendar' | 'notices' | 'agent' | 'integrations';
+export type WorkspaceId = 'calendar' | 'scheduler' | 'notices' | 'agent' | 'integrations';
 
 interface AppRailProps {
   activeWorkspace: WorkspaceId;
@@ -18,6 +19,7 @@ interface AppRailProps {
 
 const PRIMARY_ITEMS: { id: WorkspaceId; label: string; icon: ReactNode }[] = [
   { id: 'calendar', label: '캘린더', icon: <CalendarIcon /> },
+  { id: 'scheduler', label: '시간표', icon: <SchedulerIcon /> },
   { id: 'notices', label: '공지', icon: <NoticeIcon /> },
   { id: 'agent', label: 'Serinder AI', icon: <AiIcon /> },
 ];

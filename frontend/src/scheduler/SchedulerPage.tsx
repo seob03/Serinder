@@ -1,0 +1,65 @@
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import {
+  getCalendarItems,
+  scheduleCalendarItem,
+  type CalendarItem,
+  type ScheduleInput,
+} from '../api/calendar';
+import { addDaysToDateKey, seoulDateKey, seoulMidnight, startOfWeekKey } from '../dashboard/CalendarBoard';
+import { WeeklyScheduler } from './WeeklyScheduler';
+
+export function SchedulerPage() {
+  const [weekStart, setWeekStart] = useState(() => startOfWeekKey(seoulDateKey(new Date().toISOString())));
+  const [items, setItems] = useState<CalendarItem[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    setError('');
+    try {
+      const from = seoulMidnight(weekStart);
+      const to = seoulMidnight(addDaysToDateKey(weekStart, 7));
+      setItems(await getCalendarItems(from, to));
+    } catch {
+      setError('시간표를 불러오지 못했어요. 잠시 후 다시 시도해 주세요.');
+    } finally {
+      setLoading(false);
+    }
+  }, [weekStart]);
+
+  useEffect(() => { void load(); }, [load]);
+
+  const weekDates = useMemo(() => Array.from({ length: 7 }, (_, index) =>
+    addDaysToDateKey(weekStart, index)), [weekStart]);
+
+  async function updatePlan(item: CalendarItem, plan: ScheduleInput) {
+    const previous = items;
+    const scheduledDate = plan.plannedStartAt ? seoulDateKey(plan.plannedStartAt) : item.scheduledDate;
+    setItems((current) => current.map((entry) => sameItem(entry, item)
+      ? { ...entry, ...plan, scheduledDate } : entry));
+    try {
+      const updated = await scheduleCalendarItem(item.type, item.id, plan);
+      setItems((current) => current.map((entry) => sameItem(entry, item) ? updated : entry));
+    } catch {
+      setItems(previous);
+      setError('계획 시간을 저장하지 못했어요. 다시 시도해 주세요.');
+    }
+  }
+
+  return <main className="scheduler-page">
+    <WeeklyScheduler
+      weekDates={weekDates}
+      items={items.filter((item) => !item.inLibrary)}
+      loading={loading}
+      error={error}
+      onPreviousWeek={() => setWeekStart(addDaysToDateKey(weekStart, -7))}
+      onCurrentWeek={() => setWeekStart(startOfWeekKey(seoulDateKey(new Date().toISOString())))}
+      onNextWeek={() => setWeekStart(addDaysToDateKey(weekStart, 7))}
+      onUpdatePlan={(item, plan) => void updatePlan(item, plan)} />
+  </main>;
+}
+
+function sameItem(a: CalendarItem, b: CalendarItem) {
+  return a.type === b.type && a.id === b.id;
+}

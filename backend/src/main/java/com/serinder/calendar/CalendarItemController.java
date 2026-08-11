@@ -60,6 +60,18 @@ class CalendarItemController {
         return service.item(userId, type, itemId);
     }
 
+    @PatchMapping("/{type}/{itemId}/schedule")
+    CalendarItemResponse schedule(
+            @PathVariable CalendarItemOrderOverride.ItemType type,
+            @PathVariable UUID itemId,
+            @RequestBody ScheduleRequest request,
+            Authentication authentication) {
+        UUID userId = userId(authentication);
+        placementService.schedule(
+                userId, type, itemId, request.plannedStartAt(), request.plannedEndAt());
+        return service.item(userId, type, itemId);
+    }
+
     @GetMapping
     List<CalendarItemResponse> items(
             @RequestParam Instant from,
@@ -115,4 +127,6 @@ class CalendarItemController {
             LocalDate scheduledDate,
             UUID folderId,
             @NotNull @Min(0) Integer displayOrder) {}
+
+    record ScheduleRequest(Instant plannedStartAt, Instant plannedEndAt) {}
 }

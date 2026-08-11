@@ -5,7 +5,7 @@ import { TodoEditor } from './TodoEditor';
 
 afterEach(() => sessionStorage.clear());
 
-it('preserves an existing timed todo time and submits a Seoul time as an ISO instant', async () => {
+it('edits an existing timed todo as a date-only deadline and hides time controls', async () => {
   const onSave = vi.fn().mockResolvedValue(undefined);
   const item: CalendarItem = {
     type: 'PERSONAL_TODO', id: 'todo-1', title: '발표 준비',     startsAt: '2026-07-14T00:30:00Z', endsAt: null, allDay: false,
@@ -15,13 +15,13 @@ it('preserves an existing timed todo time and submits a Seoul time as an ISO ins
   };
   render(<TodoEditor item={item} selectedDate="2026-07-14" onSave={onSave} onDelete={vi.fn()} onClose={vi.fn()} />);
 
-  expect(screen.getByLabelText('시작 시간')).toHaveValue('09:30');
-  fireEvent.change(screen.getByLabelText('시작 시간'), { target: { value: '10:15' } });
+  expect(screen.queryByLabelText('시작 시간')).not.toBeInTheDocument();
+  expect(screen.queryByLabelText('하루 종일')).not.toBeInTheDocument();
   fireEvent.click(screen.getByRole('button', { name: '변경 저장' }));
 
   await waitFor(() => expect(onSave).toHaveBeenCalledWith(expect.objectContaining({
-    allDay: false,
-    dueAt: '2026-07-14T01:15:00.000Z',
+    allDay: true,
+    dueAt: '2026-07-14',
   })));
 });
 
@@ -148,12 +148,13 @@ it('shows a brief notice instead of deleting the final color', () => {
   expect(onDeleteColor).not.toHaveBeenCalled();
 });
 
-it('keeps start and end dates in one grid and exposes the styled all-day switch', () => {
+it('keeps start and end dates in one grid without exposing time assignment controls', () => {
   render(<TodoEditor selectedDate="2026-07-14" onSave={vi.fn()} onClose={vi.fn()} />);
 
   const dates = screen.getByLabelText('할 일 날짜').closest('.todo-date-grid');
   expect(dates).toContainElement(screen.getByLabelText('종료 날짜'));
-  expect(screen.getByLabelText('하루 종일').closest('label')).toHaveClass('all-day-toggle');
+  expect(screen.queryByLabelText('하루 종일')).not.toBeInTheDocument();
+  expect(screen.queryByLabelText('시작 시간')).not.toBeInTheDocument();
 });
 
 it('submits an inclusive all-day range without mixing in library folder assignment', async () => {
@@ -180,19 +181,23 @@ it('submits an inclusive all-day range without mixing in library folder assignme
   })));
 });
 
-it('submits timed start and end instants in Korea time', async () => {
+it('uses the original deadline date when editing an item planned onto another day', async () => {
   const onSave = vi.fn().mockResolvedValue(undefined);
-  render(<TodoEditor selectedDate="2026-07-14" onSave={onSave} onClose={vi.fn()} />);
+  const item: CalendarItem = {
+    type: 'PERSONAL_TODO', id: 'planned', title: '발표 연습',
+    startsAt: '2026-07-20T15:00:00Z', originalStartsAt: '2026-07-13T15:00:00Z',
+    endsAt: '2026-07-14T15:00:00Z', allDay: true, completed: false, completedAt: null,
+    color: '#7B2336', courseId: null, courseName: null, important: false,
+    folderId: null, folderName: null, displayOrder: 0, displayOrderByDate: {},
+    scheduledDate: '2026-07-21', plannedStartAt: '2026-07-21T01:00:00Z',
+    plannedEndAt: '2026-07-21T02:00:00Z',
+  };
+  render(<TodoEditor item={item} selectedDate="2026-07-21" onSave={onSave} onClose={vi.fn()} />);
 
-  fireEvent.change(screen.getByLabelText('할 일 제목'), { target: { value: '발표 연습' } });
-  fireEvent.click(screen.getByLabelText('하루 종일'));
-  fireEvent.change(screen.getByLabelText('시작 시간'), { target: { value: '10:30' } });
-  fireEvent.change(screen.getByLabelText('종료 시간'), { target: { value: '12:00' } });
-  fireEvent.click(screen.getByRole('button', { name: '할 일 저장' }));
+  expect(screen.getByLabelText('할 일 날짜')).toHaveValue('2026-07-14');
+  fireEvent.click(screen.getByRole('button', { name: '변경 저장' }));
 
   await waitFor(() => expect(onSave).toHaveBeenCalledWith(expect.objectContaining({
-    dueAt: '2026-07-14T01:30:00.000Z',
-    endsAt: '2026-07-14T03:00:00.000Z',
-    allDay: false,
+    dueAt: '2026-07-14', endsAt: '2026-07-15', allDay: true,
   })));
 });
