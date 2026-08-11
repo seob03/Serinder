@@ -202,6 +202,52 @@ it('keeps the notice detail visible while only its body scrolls', () => {
   expect(grid.paddingTop).toBe('0.25rem');
 });
 
+it('uses one typography rhythm for contextual page introductions', () => {
+  document.body.innerHTML = `
+    <aside class="workspace-context-panel">
+      <header class="context-panel-header"><p class="eyebrow">NOTICE CENTER</p><h1>공지 모음</h1>
+        <p class="context-description">안내 문구</p></header>
+    </aside>
+    <aside class="scheduler-tray"><header class="scheduler-intro context-panel-header">
+      <p class="eyebrow">TIME TABLE</p><h1>Weekly Scheduler</h1><p class="context-description">안내 문구</p>
+    </header></aside>`;
+
+  for (const header of document.querySelectorAll('.context-panel-header')) {
+    expect(getComputedStyle(header.querySelector('.eyebrow')!).fontSize).toBe('0.75rem');
+    expect(getComputedStyle(header.querySelector('h1')!).fontSize).toBe('1.35rem');
+    expect(getComputedStyle(header.querySelector('.context-description')!).fontSize).toBe('0.78rem');
+    expect(getComputedStyle(header).marginBottom).toBe('1.45rem');
+  }
+});
+
+it('aligns all seven day header boundaries with the scheduler lanes and closes Saturday', () => {
+  document.body.innerHTML = `
+    <div class="scheduler-day-headers"><span></span>${Array.from({ length: 7 }, (_, index) =>
+      `<div class="${index === 6 ? 'is-last' : ''}"></div>`).join('')}<span class="scheduler-header-gutter"></span></div>
+    <div class="scheduler-scroll"><div class="scheduler-days"><div class="scheduler-day-lane"></div></div></div>`;
+
+  const headers = document.querySelectorAll('.scheduler-day-headers > div');
+  expect(getComputedStyle(headers[6]).borderRightWidth).toBe('1px');
+  expect(getComputedStyle(document.querySelector('.scheduler-day-headers')!).gridTemplateColumns)
+    .toContain('var(--scheduler-right-gutter)');
+  expect(getComputedStyle(document.querySelector('.scheduler-days')!).marginRight)
+    .toBe('var(--scheduler-right-gutter)');
+  expect(getComputedStyle(document.querySelector('.scheduler-scroll')!).scrollbarWidth).toBe('thin');
+});
+
+it('keeps compact schedule titles readable and gives longer plans stronger typography', () => {
+  document.body.innerHTML = `
+    <article class="scheduler-block"><div class="scheduler-block-topline"><span>08:00</span><em>D-1</em></div>
+      <strong>긴 일정</strong><small>과목</small></article>
+    <article class="scheduler-block is-half-hour"><div class="scheduler-block-topline"><span>08:00</span><em>D-1</em></div>
+      <strong>30분 일정</strong><small>과목</small></article>`;
+
+  const [longTitle, compactTitle] = document.querySelectorAll('.scheduler-block > strong');
+  expect(parseFloat(getComputedStyle(longTitle).fontSize))
+    .toBeGreaterThan(parseFloat(getComputedStyle(compactTitle).fontSize));
+  expect(parseFloat(getComputedStyle(compactTitle).fontSize)).toBeGreaterThanOrEqual(0.64);
+});
+
 it('gives weekly focus one full-width track and keeps the add control compact', () => {
   document.body.innerHTML = `
     <div class="dashboard-layout weekly-focus"><main class="dashboard-main">

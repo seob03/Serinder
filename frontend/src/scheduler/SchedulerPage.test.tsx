@@ -34,9 +34,12 @@ it('shows the whole week, groups unassigned Todos and persists a one-hour drop',
   render(<SchedulerPage />);
   expect(await screen.findByText('운영체제 과제')).toBeInTheDocument();
   expect(screen.getByRole('heading', { name: 'Weekly Scheduler' })).toBeInTheDocument();
-  expect(screen.getByText(/배치한 Todo를 바탕으로 한 주의 흐름을 계획해 보세요/)).toBeInTheDocument();
-  expect(screen.getByText(/요일과 시간을 옮기면 캘린더와 Todo에도 함께 반영돼요/)).toBeInTheDocument();
+  expect(screen.getByText('배치한 Todo를 바탕으로 한 주의 흐름을 계획해 보세요. '
+    + '요일과 시간을 옮기면 캘린더와 Todo에도 함께 반영돼요.')).toBeInTheDocument();
   expect(screen.getByRole('heading', { name: '미배치 Todo' })).toBeInTheDocument();
+  const scopeHelp = screen.getByRole('button', { name: '미배치 Todo 표시 범위 안내' });
+  expect(scopeHelp).toHaveAttribute('aria-describedby', 'scheduler-unplanned-scope-tooltip');
+  expect(screen.getByRole('tooltip')).toHaveTextContent('현재 보고 있는 주의 미배치 Todo만 표시됩니다.');
   expect(screen.getByLabelText('2026-08-12 시간 배치')).toBeInTheDocument();
   expect(screen.getByText('D-1')).toBeInTheDocument();
 

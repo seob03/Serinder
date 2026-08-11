@@ -123,11 +123,11 @@ export function WeeklyScheduler(props: WeeklySchedulerProps) {
       </button>
 
       {trayOpen ? <>
-        <header className="scheduler-intro">
-          <span className="eyebrow">TIME TABLE</span>
+        <header className="scheduler-intro context-panel-header">
+          <p className="eyebrow">TIME TABLE</p>
           <h1>Weekly Scheduler</h1>
-          <p>배치한 Todo를 바탕으로 한 주의 흐름을 계획해 보세요.</p>
-          <small>요일과 시간을 옮기면 캘린더와 Todo에도 함께 반영돼요.</small>
+          <p className="context-description">배치한 Todo를 바탕으로 한 주의 흐름을 계획해 보세요.{' '}
+            요일과 시간을 옮기면 캘린더와 Todo에도 함께 반영돼요.</p>
         </header>
         <div className="scheduler-week-switcher" aria-label="주차 이동">
           <button type="button" aria-label="이전 주" onClick={props.onPreviousWeek}>‹</button>
@@ -138,7 +138,17 @@ export function WeeklyScheduler(props: WeeklySchedulerProps) {
         </div>
         <header className="scheduler-tray-heading">
           <div><span className="eyebrow">UNSCHEDULED</span><h2>미배치 Todo</h2></div>
-          <span>{unplanned.length}</span>
+          <div className="scheduler-tray-meta">
+            <button className="scheduler-scope-help" type="button"
+              aria-label="미배치 Todo 표시 범위 안내"
+              aria-describedby="scheduler-unplanned-scope-tooltip">
+              <span aria-hidden="true">i</span>
+              <span id="scheduler-unplanned-scope-tooltip" className="scheduler-scope-tooltip" role="tooltip">
+                현재 보고 있는 주의 미배치 Todo만 표시됩니다.
+              </span>
+            </button>
+            <span className="scheduler-unplanned-count">{unplanned.length}</span>
+          </div>
         </header>
         <div className="scheduler-unplanned-list">
           {props.loading && <p className="scheduler-state">불러오는 중…</p>}
@@ -160,7 +170,8 @@ export function WeeklyScheduler(props: WeeklySchedulerProps) {
     <section className="scheduler-grid-section" aria-label="주간 시간표">
       <div className="scheduler-day-headers">
         <span aria-hidden="true" />
-        {props.weekDates.map((date, index) => <div key={date} className={date === today ? 'is-today' : ''}>
+        {props.weekDates.map((date, index) => <div key={date}
+          className={`${date === today ? 'is-today ' : ''}${index === 6 ? 'is-last' : ''}`.trim()}>
           <span>{DAY_NAMES[index]}요일</span><strong>{Number(date.slice(-2))}</strong>
           {date === today && <small>오늘</small>}
         </div>)}

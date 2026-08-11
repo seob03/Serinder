@@ -36,7 +36,7 @@ export function Sidebar(props: SidebarProps) {
       <header className="context-panel-header calendar-context-header">
         <p className="eyebrow">CALENDAR</p>
         <h2>내 캘린더</h2>
-        <span className="context-description">일정 필터와 보관함을 관리해요.</span>
+        <span className="context-description">Todo로 해야할 일을 관리해 보세요.</span>
       </header>
       <nav aria-label="일정 보기">
         <button className={props.view === 'all' ? 'active' : ''} type="button" onClick={() => props.onView('all')}>모든 일정</button>

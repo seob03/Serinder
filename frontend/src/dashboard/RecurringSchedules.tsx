@@ -66,7 +66,6 @@ export function RecurringSchedules({
       </button>
     </div>
     {expanded && <>
-      {schedules.length === 0 && <p className="recurring-helper">매주 올라오는 강의를 미리 등록해 보세요.</p>}
       <ul className="recurring-list">
         {schedules.map((schedule) => <li className="today-item recurring-card" key={schedule.id}
           aria-label={`${schedule.baseTitle} 반복 일정`}

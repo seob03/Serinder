@@ -56,7 +56,7 @@ export function NoticesPage() {
       <header className="context-panel-header">
         <p className="eyebrow">NOTICE CENTER</p>
         <h1>공지 모음</h1>
-        <p className="context-description">과목별 공지를 한곳에서 훑어보고 중요한 내용을 확인해 보세요.</p>
+        <p className="context-description">과목별 공지를 한곳에서 확인해 보세요.</p>
       </header>
       <section className="notice-sync-panel" aria-labelledby="notice-sync-title">
         <div className="notice-sync-heading">
@@ -102,7 +102,7 @@ export function NoticesPage() {
           {!loading && !loadError && visibleNotices.length === 0 && <div className="workspace-empty-state">
             <strong>{notices.length === 0 ? '저장된 공지가 없어요.' : '조건에 맞는 공지가 없어요.'}</strong>
             <span>{notices.length === 0
-              ? '공지 새로고침을 누르면 최신 공지가 여기에 표시돼요.'
+              ? '공지 갱신하기를 누르면 최신 공지를 받아와요.'
               : '필터를 바꾸면 다른 공지를 확인할 수 있어요.'}</span>
           </div>}
         </section>

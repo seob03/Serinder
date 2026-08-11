@@ -54,6 +54,7 @@ it('keeps only calendar-specific controls in the contextual sidebar', () => {
   render(<Sidebar view="all" onView={vi.fn()} />);
 
   expect(screen.getByRole('heading', { name: '내 캘린더' })).toBeInTheDocument();
+  expect(screen.getByText('Todo로 해야할 일을 관리해 보세요.')).toBeInTheDocument();
   expect(screen.queryByRole('button', { name: 'Serinder AI' })).not.toBeInTheDocument();
   expect(screen.queryByRole('button', { name: 'eCampus 일정 연결' })).not.toBeInTheDocument();
   expect(screen.queryByRole('button', { name: '검색 자료 가져오기' })).not.toBeInTheDocument();
