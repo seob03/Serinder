@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import type { CalendarItem, RecurringSchedule, RecurringScheduleInput, TodoColor, TodoFolder } from '../api/calendar';
 import { ContextHelp } from '../shell/ContextHelp';
 import { RecurringSchedules } from './RecurringSchedules';
@@ -27,6 +28,7 @@ interface SidebarProps {
   onTodoContextMenu?(item: CalendarItem, x: number, y: number): void;
   calendarMode?: CalendarMode;
   onCalendarModeChange?(mode: CalendarMode): void;
+  railControl?: ReactNode;
 }
 
 export function Sidebar(props: SidebarProps) {
@@ -35,6 +37,7 @@ export function Sidebar(props: SidebarProps) {
 
   return <aside className="dashboard-sidebar" aria-label="캘린더 보조 패널">
     <div className="sidebar-scroll-content">
+      {props.railControl}
       <header className="context-panel-header calendar-context-header">
         <div className="context-eyebrow-row">
           <p className="eyebrow">CALENDAR</p>

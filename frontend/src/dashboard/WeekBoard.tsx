@@ -4,6 +4,7 @@ import { addDaysToDateKey, itemsForDate } from './CalendarBoard';
 import { CALENDAR_DRAG_TYPE } from '../todos/todoScheduling';
 import { DayTodoList } from './DayTodoList';
 import { WeekNavigator } from './WeekNavigator';
+import { weekRangeLabel } from './weekRangeLabel';
 
 interface WeekBoardProps {
   weekStart: string;
@@ -58,7 +59,7 @@ export function WeekBoard(props: WeekBoardProps) {
 
   return <section className="week-board" aria-label="주간 달력">
     <header className="week-board-toolbar week-navigation-header">
-      <WeekNavigator label={weekLabel(props.weekStart, weekEnd)} onPrevious={props.onPrevious}
+      <WeekNavigator label={weekRangeLabel(props.weekStart, weekEnd)} onPrevious={props.onPrevious}
         onCurrent={props.onThisWeek} onNext={props.onNext} />
     </header>
     <div className="week-grid">
@@ -114,16 +115,4 @@ export function WeekBoard(props: WeekBoardProps) {
 
 function calendarDragKey(event: DragEvent) {
   return event.dataTransfer.getData(CALENDAR_DRAG_TYPE);
-}
-
-function weekLabel(start: string, end: string) {
-  const [startYear, startMonth, startDay] = start.split('-').map(Number);
-  const [endYear, endMonth, endDay] = end.split('-').map(Number);
-  if (startYear !== endYear) {
-    return `${startYear}년 ${startMonth}월 ${startDay}일 – ${endYear}년 ${endMonth}월 ${endDay}일`;
-  }
-  if (startMonth !== endMonth) {
-    return `${startYear}년 ${startMonth}월 ${startDay}일 – ${endMonth}월 ${endDay}일`;
-  }
-  return `${startYear}년 ${startMonth}월 ${startDay}일 – ${endDay}일`;
 }

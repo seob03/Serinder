@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties,
-  type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent } from 'react';
+  type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
 import {
   createLibraryTodo, createRecurringSchedule, createTodo, createTodoColor, createTodoFolder,
   deleteRecurringSchedule, deleteTodo, deleteTodoColor,
@@ -36,10 +36,11 @@ interface DashboardPageProps {
   onModeChange?(mode: CalendarMode): void;
   weekStart?: string;
   onWeekStartChange?(weekStart: string): void;
+  railControl?: ReactNode;
 }
 
 export function DashboardPage({ mode, onModeChange, weekStart: controlledWeekStart,
-  onWeekStartChange }: DashboardPageProps = {}) {
+  onWeekStartChange, railControl }: DashboardPageProps = {}) {
   const today = useMemo(() => new Date(), []);
   const todayKey = useMemo(() => seoulDateKey(today.toISOString()), [today]);
   const [month, setMonth] = useState(() => dateFromKey(`${todayKey.slice(0, 7)}-01`));
@@ -654,7 +655,7 @@ export function DashboardPage({ mode, onModeChange, weekStart: controlledWeekSta
         onToggle={() => setLeftPanelVisible(!leftPanelVisible)} />
       <div id="dashboard-sidebar" className="sidebar-shell" data-open={leftPanelVisible}
         aria-hidden={!leftPanelVisible} inert={!leftPanelVisible}>
-        <Sidebar folders={folders} todos={todoLibrary}
+        <Sidebar folders={folders} todos={todoLibrary} railControl={railControl}
         onCreateTodo={beginLibraryTodo} onCreateFolder={addFolder} onUpdateFolder={changeFolder}
         onDeleteFolder={removeFolder} onMoveTodo={moveToLibrary} onReorderTodoItems={reorderLibrary}
         onReorderFolders={reorderFolders}

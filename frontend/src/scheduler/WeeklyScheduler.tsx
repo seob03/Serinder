@@ -1,11 +1,13 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type DragEvent,
-  type KeyboardEvent as ReactKeyboardEvent, type PointerEvent } from 'react';
+  type KeyboardEvent as ReactKeyboardEvent, type PointerEvent, type ReactNode } from 'react';
 import type { CalendarItem, ScheduleInput } from '../api/calendar';
 import { addDaysToDateKey, seoulDateKey } from '../dashboard/CalendarBoard';
 import { ChevronIcon } from '../dashboard/Icons';
 import { ContextHelp } from '../shell/ContextHelp';
 import { CalendarModeTabs, type CalendarMode } from '../dashboard/CalendarModeTabs';
 import { WeekNavigator } from '../dashboard/WeekNavigator';
+import { weekRangeLabel } from '../dashboard/weekRangeLabel';
+import { useCardAsDragPreview } from '../dashboard/dragPreview';
 import {
   clampSidebarWidth, DEFAULT_SIDEBAR_WIDTH, MAX_SIDEBAR_WIDTH, MIN_SIDEBAR_WIDTH,
   readSidebarWidth, SIDEBAR_WIDTH_STORAGE_KEY,
@@ -39,6 +41,7 @@ interface WeeklySchedulerProps {
   onUpdatePlan(item: CalendarItem, plan: ScheduleInput): void;
   mode: CalendarMode;
   onModeChange(mode: CalendarMode): void;
+  railControl?: ReactNode;
 }
 
 interface SchedulerDragState {
@@ -68,7 +71,7 @@ export function WeeklyScheduler(props: WeeklySchedulerProps) {
   const today = seoulDateKey(new Date().toISOString());
   const planned = props.items.filter((item) => !item.inLibrary && item.plannedStartAt && item.plannedEndAt);
   const unplanned = props.items.filter((item) => !item.inLibrary && (!item.plannedStartAt || !item.plannedEndAt));
-  const rangeLabel = `${shortDate(props.weekDates[0])} – ${shortDate(props.weekDates[6])}`;
+  const rangeLabel = weekRangeLabel(props.weekDates[0], props.weekDates[6]);
 
   const groupedUnplanned = useMemo(() => props.weekDates.map((date) => ({
     date,
@@ -191,11 +194,12 @@ export function WeeklyScheduler(props: WeeklySchedulerProps) {
       </button>
 
       {trayOpen ? <>
+        {props.railControl}
         <header className="scheduler-intro context-panel-header">
           <div className="context-eyebrow-row">
             <p className="eyebrow">TIME TABLE</p>
             <ContextHelp id="scheduler-intro-tooltip" label="Todo 시간표 안내">
-              배치한 Todo를 바탕으로 한 주의 흐름을 계획해 보세요.
+              작성한 Todo를 바탕으로 한 주의 시간표를 만들 수 있어요. Todo를 잡고 직접 시간표에 옮겨보세요!
             </ContextHelp>
           </div>
           <h2>Todo 시간표</h2>
@@ -239,8 +243,8 @@ export function WeeklyScheduler(props: WeeklySchedulerProps) {
       onDoubleClick={() => setSidebarWidth(DEFAULT_SIDEBAR_WIDTH)} onKeyDown={resizeSidebarWithKeyboard} />}
 
     <section className="scheduler-grid-section" aria-label="주간 시간표">
-      <header className="week-navigation-header scheduler-week-header">
-        <WeekNavigator className="scheduler-week-switcher" label={rangeLabel}
+      <header className="week-board-toolbar week-navigation-header scheduler-week-header">
+        <WeekNavigator label={rangeLabel}
           onPrevious={props.onPreviousWeek} onCurrent={props.onCurrentWeek} onNext={props.onNextWeek}
           dragActive={dragState !== null} onDragPrevious={props.onPreviousWeek} onDragNext={props.onNextWeek} />
       </header>
@@ -289,7 +293,10 @@ function UnplannedCard({ item, today, onDragStart, onDragEnd }: {
   item: CalendarItem; today: string;
   onDragStart(event: DragEvent<HTMLDivElement>): void; onDragEnd(): void;
 }) {
-  return <div className="scheduler-unplanned-card" draggable onDragStart={onDragStart} onDragEnd={onDragEnd}
+  return <div className="scheduler-unplanned-card" draggable onDragStart={(event) => {
+    useCardAsDragPreview(event, 'scheduler-unplanned-list');
+    onDragStart(event);
+  }} onDragEnd={onDragEnd}
     style={{ '--item-color': item.color } as CSSProperties}>
     <div><strong>{item.title}</strong><span>{item.courseName ?? '미분류•기타'}</span></div>
     <em>{ddayForItem(item, today)}</em>
@@ -399,7 +406,6 @@ function timeLabels() {
     return { minute: hour * 60, label: `${hour < 12 ? 'AM' : 'PM'} ${displayHour}` };
   });
 }
-function shortDate(date: string) { return `${Number(date.slice(5, 7))}월 ${Number(date.slice(8))}일`; }
 function dateHeading(date: string, today: string) {
   const index = new Date(`${date}T00:00:00Z`).getUTCDay();
   return `${date === today ? '오늘 · ' : ''}${Number(date.slice(5, 7))}월 ${Number(date.slice(8))}일 ${DAY_NAMES[index]}요일`;
