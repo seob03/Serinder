@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { SerinderAiChat } from '../ai/SerinderAiChat';
+import { ContextHelp } from '../shell/ContextHelp';
 
 type AiMode = 'rag' | 'planner';
 
@@ -32,9 +33,13 @@ export function AgentPage() {
   return <div className="workspace-layout agent-workspace">
     <aside className="workspace-context-panel agent-context" aria-label="AI 작업 설정">
       <header className="context-panel-header">
-        <p className="eyebrow">AI WORKSPACE</p>
+        <div className="context-eyebrow-row">
+          <p className="eyebrow">AI WORKSPACE</p>
+          <ContextHelp id="agent-context-tooltip" label="Serinder AI 안내">
+            자료를 찾거나 일정 조율 흐름을 설계해요.
+          </ContextHelp>
+        </div>
         <h2>Serinder AI</h2>
-        <span className="context-description">자료를 찾거나 일정 조율 흐름을 설계해요.</span>
       </header>
       <nav aria-label="AI 작업 방식">
         <ModeButton label="자료 질문" description="읽기 전용 RAG"

@@ -61,28 +61,28 @@ it('keeps courses out of the sidebar and completes an imported item', async () =
 
 it('collapses only the left panel and keeps the selected-day panel visible', async () => {
   render(<DashboardPage />);
-  expect(await screen.findByRole('heading', { name: '내 캘린더' })).toBeInTheDocument();
+  expect(await screen.findByRole('heading', { name: 'Todo 캘린더' })).toBeInTheDocument();
   expect(screen.getByRole('heading', { name: '7월 14일 일정' })).toBeInTheDocument();
 
   fireEvent.click(screen.getByRole('button', { name: '왼쪽 패널 닫기' }));
-  expect(screen.queryByRole('heading', { name: '내 캘린더' })).not.toBeInTheDocument();
+  expect(screen.queryByRole('heading', { name: 'Todo 캘린더' })).not.toBeInTheDocument();
   expect(screen.getByRole('button', { name: '왼쪽 패널 열기' })).toBeInTheDocument();
   expect(screen.getByRole('heading', { name: '7월 14일 일정' })).toBeInTheDocument();
   expect(screen.queryByRole('button', { name: /오른쪽 패널/ })).not.toBeInTheDocument();
 
   fireEvent.click(screen.getByRole('button', { name: '왼쪽 패널 열기' }));
-  expect(screen.getByRole('heading', { name: '내 캘린더' })).toBeInTheDocument();
+  expect(screen.getByRole('heading', { name: 'Todo 캘린더' })).toBeInTheDocument();
   expect(screen.getByRole('heading', { name: '7월 14일 일정' })).toBeInTheDocument();
 });
 
 it('resizes the contextual sidebar within limits and restores the saved width', async () => {
   const { unmount } = render(<DashboardPage />);
-  await screen.findByRole('heading', { name: '내 캘린더' });
+  await screen.findByRole('heading', { name: 'Todo 캘린더' });
   const layout = document.querySelector<HTMLElement>('.dashboard-layout')!;
   const handle = screen.getByRole('separator', { name: '캘린더 사이드바 너비 조절' });
 
-  expect(layout.style.getPropertyValue('--left-panel-width')).toBe('216px');
-  fireEvent(handle, pointerAt('pointerdown', 216, 1));
+  expect(layout.style.getPropertyValue('--left-panel-width')).toBe('224px');
+  fireEvent(handle, pointerAt('pointerdown', 224, 1));
   fireEvent(window, pointerAt('pointermove', 260, 1));
   fireEvent(window, pointerAt('pointerup', 260, 1));
   expect(layout.style.getPropertyValue('--left-panel-width')).toBe('260px');
@@ -96,17 +96,17 @@ it('resizes the contextual sidebar within limits and restores the saved width', 
   fireEvent(handle, pointerAt('pointerdown', 184, 3));
   fireEvent(window, pointerAt('pointermove', 900, 3));
   fireEvent(window, pointerAt('pointerup', 900, 3));
-  expect(layout.style.getPropertyValue('--left-panel-width')).toBe('288px');
+  expect(layout.style.getPropertyValue('--left-panel-width')).toBe('272px');
 
   fireEvent.click(screen.getByRole('button', { name: '왼쪽 패널 닫기' }));
-  expect(layout.style.getPropertyValue('--left-panel-width')).toBe('0px');
+  expect(layout.style.getPropertyValue('--left-panel-width')).toBe('2.6rem');
   fireEvent.click(screen.getByRole('button', { name: '왼쪽 패널 열기' }));
-  expect(layout.style.getPropertyValue('--left-panel-width')).toBe('288px');
+  expect(layout.style.getPropertyValue('--left-panel-width')).toBe('272px');
 
   unmount();
   render(<DashboardPage />);
   expect(document.querySelector<HTMLElement>('.dashboard-layout')?.style
-    .getPropertyValue('--left-panel-width')).toBe('288px');
+    .getPropertyValue('--left-panel-width')).toBe('272px');
 });
 
 function pointerAt(type: string, clientX: number, pointerId: number) {
@@ -145,20 +145,22 @@ it('does not restore stale prefetched state after completing an item and returni
 
 it('shares the contextual sidebar state between monthly and weekly views', async () => {
   render(<DashboardPage />);
-  await screen.findByRole('heading', { name: '내 캘린더' });
+  await screen.findByRole('heading', { name: 'Todo 캘린더' });
   fireEvent.click(screen.getByRole('button', { name: '왼쪽 패널 닫기' }));
+  expect(document.querySelector<HTMLElement>('.dashboard-layout')?.style.getPropertyValue('--left-panel-width'))
+    .toBe('2.6rem');
   fireEvent.click(screen.getByRole('button', { name: '주간 확대' }));
 
-  expect(screen.queryByRole('heading', { name: '내 캘린더' })).not.toBeInTheDocument();
+  expect(screen.queryByRole('heading', { name: 'Todo 캘린더' })).not.toBeInTheDocument();
   expect(screen.queryByLabelText('선택 날짜 패널')).not.toBeInTheDocument();
   expect(screen.getByRole('button', { name: '왼쪽 패널 열기' })).toHaveClass('panel-bookmark');
   expect(screen.queryByRole('button', { name: /오른쪽 패널/ })).not.toBeInTheDocument();
 
   fireEvent.click(screen.getByRole('button', { name: '왼쪽 패널 열기' }));
-  expect(screen.getByRole('heading', { name: '내 캘린더' })).toBeInTheDocument();
+  expect(screen.getByRole('heading', { name: 'Todo 캘린더' })).toBeInTheDocument();
 
-  fireEvent.click(screen.getByRole('button', { name: '월간 보기' }));
-  expect(screen.getByRole('heading', { name: '내 캘린더' })).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: '월간 달력' }));
+  expect(screen.getByRole('heading', { name: 'Todo 캘린더' })).toBeInTheDocument();
   expect(screen.getByRole('heading', { name: '7월 14일 일정' })).toBeInTheDocument();
 });
 
@@ -267,7 +269,7 @@ it('opens a seven-day weekly calendar and navigates weeks', async () => {
   expect(screen.getByRole('button', { name: '2026년 7월 19일 선택' })).toBeInTheDocument();
   fireEvent.click(screen.getByRole('button', { name: '이번 주' }));
   expect(screen.getByRole('button', { name: '2026년 7월 12일 선택' })).toBeInTheDocument();
-  fireEvent.click(screen.getByRole('button', { name: '월간 보기' }));
+  fireEvent.click(screen.getByRole('button', { name: '월간 달력' }));
   expect(screen.getByRole('region', { name: '월간 달력' })).toBeInTheDocument();
 });
 
@@ -399,7 +401,7 @@ it('creates, edits, and deletes a personal todo', async () => {
 
 it('creates a fully detailed todo from the library action in a centered dialog', async () => {
   render(<DashboardPage />);
-  await screen.findByRole('heading', { name: '내 캘린더' });
+  await screen.findByRole('heading', { name: 'Todo 캘린더' });
   fireEvent.click(screen.getByRole('button', { name: '일정 또는 폴더 추가하기' }));
   fireEvent.click(screen.getByRole('button', { name: '일정 생성하기' }));
 

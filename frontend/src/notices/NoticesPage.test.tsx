@@ -40,8 +40,10 @@ it('loads stored notices and filters them by course', async () => {
   expect(await screen.findByRole('button', { name: /필수 이수 안내/ })).toBeInTheDocument();
   expect(screen.getByRole('button', { name: /수강 기간 안내/ })).toBeInTheDocument();
   expect(screen.queryByText('목업 데이터')).not.toBeInTheDocument();
-  expect(screen.getAllByText('과목별 공지를 한곳에서 확인해 보세요.'))
-    .toHaveLength(1);
+  expect(screen.getByRole('button', { name: '공지 모음 안내' }))
+    .toHaveAttribute('aria-describedby', 'notice-context-tooltip');
+  expect(screen.getByRole('tooltip', { name: '공지 모음 안내 내용' }))
+    .toHaveTextContent('과목별 공지를 한곳에서 확인해 보세요.');
   expect(screen.getByRole('heading', { name: '공지 모음', level: 1 }))
     .toBeInTheDocument();
 
