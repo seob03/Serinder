@@ -243,18 +243,63 @@ it('uses the calendar sidebar background for every contextual sidebar', () => {
 
 it('aligns all seven day header boundaries with the scheduler lanes and closes Saturday', () => {
   document.body.innerHTML = `
-    <div class="scheduler-scroll"><div class="scheduler-day-headers"><span class="scheduler-header-axis"></span>${Array.from({ length: 7 }, (_, index) =>
-      `<div class="${index === 6 ? 'is-last' : ''}"></div>`).join('')}</div>
-      <div class="scheduler-days"><div class="scheduler-day-lane"></div></div></div>`;
+    <div class="scheduler-scroll"><div class="scheduler-surface">
+      <div class="scheduler-day-headers"><span class="scheduler-header-axis"></span>${Array.from({ length: 7 }, (_, index) =>
+        `<div class="${index === 6 ? 'is-last' : ''}"></div>`).join('')}</div>
+      <div class="scheduler-body-grid"><div class="scheduler-time-axis"></div>
+        <div class="scheduler-days">${Array.from({ length: 7 }, () => '<div class="scheduler-day-lane"></div>').join('')}</div>
+      </div>
+    </div></div>`;
 
   const headers = document.querySelectorAll('.scheduler-day-headers > div');
-  expect(getComputedStyle(headers[6]).borderRightWidth).toBe('1px');
+  for (const header of headers) {
+    expect(getComputedStyle(header).borderLeftWidth).toBe('0px');
+    expect(getComputedStyle(header).borderRightWidth).toBe('1px');
+    expect(getComputedStyle(header).borderRightColor)
+      .toBe(getComputedStyle(document.querySelector('.scheduler-day-lane')!).borderRightColor);
+  }
+  expect(getComputedStyle(document.querySelector('.scheduler-surface')!).display).toBe('grid');
   expect(getComputedStyle(document.querySelector('.scheduler-day-headers')!).gridTemplateColumns)
-    .toBe('var(--scheduler-axis-width) repeat(7, minmax(0, 1fr))');
+    .toBe('subgrid');
+  expect(getComputedStyle(document.querySelector('.scheduler-body-grid')!).gridTemplateColumns)
+    .toBe('subgrid');
+  expect(getComputedStyle(document.querySelector('.scheduler-day-headers')!).gridColumn).toBe('1 / -1');
+  expect(getComputedStyle(document.querySelector('.scheduler-body-grid')!).gridColumn).toBe('1 / -1');
+  expect(getComputedStyle(document.querySelector('.scheduler-day-headers')!).marginRight)
+    .toBe('0px');
   expect(getComputedStyle(document.querySelector('.scheduler-days')!).marginRight)
     .toBe('0px');
   expect(getComputedStyle(document.querySelector('.scheduler-day-headers')!).position).toBe('sticky');
   expect(getComputedStyle(document.querySelector('.scheduler-scroll')!).scrollbarWidth).toBe('thin');
+});
+
+it('uses one shared column grid for the scheduler header and body', () => {
+  document.body.innerHTML = `
+    <div class="scheduler-scroll">
+      <div class="scheduler-surface">
+        <div class="scheduler-day-headers"><span class="scheduler-header-axis"></span>
+          ${Array.from({ length: 7 }, () => '<div></div>').join('')}
+        </div>
+        <div class="scheduler-body-grid">
+          <div class="scheduler-time-axis"></div>
+          <div class="scheduler-days">${Array.from({ length: 7 }, () => '<div class="scheduler-day-lane"></div>').join('')}</div>
+        </div>
+      </div>
+    </div>`;
+
+  const surface = getComputedStyle(document.querySelector('.scheduler-surface')!);
+  const header = getComputedStyle(document.querySelector('.scheduler-day-headers')!);
+  const body = getComputedStyle(document.querySelector('.scheduler-body-grid')!);
+  const timeAxis = getComputedStyle(document.querySelector('.scheduler-body-grid .scheduler-time-axis')!);
+  const days = getComputedStyle(document.querySelector('.scheduler-body-grid .scheduler-days')!);
+
+  expect(surface.gridTemplateColumns).toBe('var(--scheduler-axis-width) repeat(7, minmax(0, 1fr))');
+  expect(header.gridTemplateColumns).toBe('subgrid');
+  expect(body.display).toBe('grid');
+  expect(body.gridTemplateColumns).toBe('subgrid');
+  expect(days.gridTemplateColumns).toBe('subgrid');
+  expect(timeAxis.float).toBe('none');
+  expect(days.marginLeft).toBe('0px');
 });
 
 it('uses the same visual typography for 30-minute and longer schedule blocks', () => {

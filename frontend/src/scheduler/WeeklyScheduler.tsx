@@ -250,41 +250,45 @@ export function WeeklyScheduler(props: WeeklySchedulerProps) {
           onPrevious={props.onPreviousWeek} onCurrent={props.onCurrentWeek} onNext={props.onNextWeek} />
       </header>
       <div className="scheduler-scroll">
-        <div className="scheduler-day-headers">
-          <span className="scheduler-header-axis" aria-hidden="true" />
-          {props.weekDates.map((date, index) => <div key={date}
-            className={`${date === today ? 'is-today ' : ''}${index === 6 ? 'is-last' : ''}`.trim()}>
-            <span>{DAY_NAMES[index]}요일</span><strong>{Number(date.slice(-2))}</strong>
-            {date === today && <small>오늘</small>}
-          </div>)}
-        </div>
-        <div className="scheduler-time-axis">
-          {timeLabels().map(({ minute, label }) => <span key={minute}
-            className={minute === SCHEDULER_START_MINUTES ? 'is-first' : minute === SCHEDULER_END_MINUTES ? 'is-last' : ''}
-            style={{ top: minuteOffset(minute) }}>{label}</span>)}
-        </div>
-        <div className="scheduler-days">
-          {props.weekDates.map((date) => <DayLane key={date} date={date} today={today}
-            items={planned.filter((item) => item.plannedStartAt && seoulDateKey(item.plannedStartAt) === date)}
-            preview={dropPreview?.date === date ? dropPreview : null}
-            dragState={dragState}
-            onDragStart={(item, event) => beginDrag(item, event, true)}
-            onDragEnd={finishDrag}
-            onSelect={props.onSelectItem}
-            onPreview={setDropPreview}
-            onDrop={(event, minutes) => {
-              const item = findDragged(event);
-              if (!item) return;
-              const duration = dragStateRef.current?.duration ?? SCHEDULER_DEFAULT_DURATION;
-              props.onUpdatePlan(item, buildPlan(date, minutes, duration));
-              finishDrag();
-            }}
-            onResize={(item, minutes) => {
-              if (!item.plannedStartAt) return;
-              const start = minutesFromPlannedInstant(item.plannedStartAt);
-              props.onUpdatePlan(item, buildPlan(date, start, minutes - start));
-            }} />)}
-          {todayLine(props.weekDates, today)}
+        <div className="scheduler-surface">
+          <div className="scheduler-day-headers">
+            <span className="scheduler-header-axis" aria-hidden="true" />
+            {props.weekDates.map((date, index) => <div key={date}
+              className={`${date === today ? 'is-today ' : ''}${index === 6 ? 'is-last' : ''}`.trim()}>
+              <span>{DAY_NAMES[index]}요일</span><strong>{Number(date.slice(-2))}</strong>
+              {date === today && <small>오늘</small>}
+            </div>)}
+          </div>
+          <div className="scheduler-body-grid">
+            <div className="scheduler-time-axis">
+              {timeLabels().map(({ minute, label }) => <span key={minute}
+                className={minute === SCHEDULER_START_MINUTES ? 'is-first' : minute === SCHEDULER_END_MINUTES ? 'is-last' : ''}
+                style={{ top: minuteOffset(minute) }}>{label}</span>)}
+            </div>
+            <div className="scheduler-days">
+              {props.weekDates.map((date) => <DayLane key={date} date={date} today={today}
+                items={planned.filter((item) => item.plannedStartAt && seoulDateKey(item.plannedStartAt) === date)}
+                preview={dropPreview?.date === date ? dropPreview : null}
+                dragState={dragState}
+                onDragStart={(item, event) => beginDrag(item, event, true)}
+                onDragEnd={finishDrag}
+                onSelect={props.onSelectItem}
+                onPreview={setDropPreview}
+                onDrop={(event, minutes) => {
+                  const item = findDragged(event);
+                  if (!item) return;
+                  const duration = dragStateRef.current?.duration ?? SCHEDULER_DEFAULT_DURATION;
+                  props.onUpdatePlan(item, buildPlan(date, minutes, duration));
+                  finishDrag();
+                }}
+                onResize={(item, minutes) => {
+                  if (!item.plannedStartAt) return;
+                  const start = minutesFromPlannedInstant(item.plannedStartAt);
+                  props.onUpdatePlan(item, buildPlan(date, start, minutes - start));
+                }} />)}
+              {todayLine(props.weekDates, today)}
+            </div>
+          </div>
         </div>
       </div>
     </section>

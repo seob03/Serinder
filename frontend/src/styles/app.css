@@ -5852,13 +5852,25 @@ button:disabled {
   background: #fffdfb;
 }
 
+.scheduler-surface {
+  display: grid;
+  grid-template-columns: var(--scheduler-axis-width) repeat(7, minmax(0, 1fr));
+  grid-template-rows: auto var(--scheduler-grid-height);
+  width: 100%;
+  min-width: 44rem;
+  align-content: start;
+}
+
 .scheduler-day-headers {
   position: sticky;
   top: 0;
   z-index: 4;
+  grid-column: 1 / -1;
+  grid-row: 1;
   display: grid;
-  grid-template-columns: var(--scheduler-axis-width) repeat(7, minmax(0, 1fr));
-  min-width: 44rem;
+  grid-template-columns: subgrid;
+  min-width: 0;
+  margin-right: 0;
   padding-top: 0.45rem;
   background: #fffdfbf2;
   border-bottom: 1px solid #ded7d0;
@@ -5873,12 +5885,9 @@ button:disabled {
   gap: 0.45rem;
   min-height: 4.35rem;
   padding: 0.7rem 0.35rem;
-  border-left: 1px solid #eee8e2;
+  border-left: 0;
+  border-right: 1px solid #e6dfd8;
 }
-
-.scheduler-day-headers>div:first-of-type { border-left: 0; }
-
-.scheduler-day-headers>div.is-last { border-right: 1px solid #e6dfd8; }
 
 .scheduler-day-headers>div.is-today { color: #7b2336; background: #7b233608; }
 .scheduler-day-headers span { color: #776f70; font-size: 0.76rem; font-weight: 850; letter-spacing: -0.02em; }
@@ -5902,6 +5911,16 @@ button:disabled {
   background: #fffdfb;
   border-right: 1px solid #ded7d0;
 }
+
+.scheduler-body-grid {
+  grid-column: 1 / -1;
+  grid-row: 2;
+  display: grid;
+  grid-template-columns: subgrid;
+  min-width: 0;
+  height: var(--scheduler-grid-height);
+}
+
 .scheduler-scroll {
   position: relative;
   width: 100%;
@@ -5917,9 +5936,12 @@ button:disabled {
   position: sticky;
   left: 0;
   z-index: 3;
-  float: left;
-  width: var(--scheduler-axis-width);
-  height: var(--scheduler-grid-height);
+  grid-column: 1;
+  grid-row: 1;
+  float: none;
+  width: auto;
+  height: 100%;
+  min-width: 0;
   background: #fffdfb;
   border-right: 1px solid #ded7d0;
 }
@@ -5940,11 +5962,14 @@ button:disabled {
 .scheduler-days {
   position: relative;
   display: grid;
-  grid-template-columns: repeat(7, minmax(0, 1fr));
-  min-width: calc(44rem - var(--scheduler-axis-width));
-  height: var(--scheduler-grid-height);
+  grid-column: 2 / -1;
+  grid-row: 1;
+  grid-template-columns: subgrid;
+  min-width: 0;
+  width: auto;
+  height: 100%;
   margin-right: 0;
-  margin-left: var(--scheduler-axis-width);
+  margin-left: 0;
 }
 
 .scheduler-day-lane {
