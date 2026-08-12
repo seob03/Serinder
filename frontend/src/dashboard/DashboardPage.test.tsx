@@ -168,6 +168,18 @@ it('shares the contextual sidebar state between monthly and weekly views', async
   expect(screen.getByRole('heading', { name: '7월 14일 일정' })).toBeInTheDocument();
 });
 
+it('closes an unsaved monthly editor when switching to the weekly calendar', async () => {
+  items = [personal('todo-edit', '편집할 할 일', '2026-07-14T01:00:00Z')];
+  render(<DashboardPage />);
+  fireEvent.click(await screen.findByRole('button', { name: '편집할 할 일 일정 열기' }));
+  expect(screen.getByRole('heading', { name: '할 일 편집' })).toBeInTheDocument();
+
+  fireEvent.click(screen.getByRole('button', { name: '주간 달력' }));
+
+  expect(screen.queryByRole('heading', { name: '할 일 편집' })).not.toBeInTheDocument();
+  expect(screen.getByRole('region', { name: '주간 달력' })).toBeInTheDocument();
+});
+
 it('uses the full weekly board for seven checkable day columns with compact add actions', async () => {
   render(<DashboardPage />);
   fireEvent.click(await screen.findByRole('button', { name: '주간 확대' }));
@@ -394,8 +406,10 @@ it('creates, edits, and deletes a personal todo', async () => {
 
   fireEvent.click(screen.getByRole('button', { name: '책 반납' }));
   fireEvent.change(screen.getByLabelText('할 일 제목'), { target: { value: '도서관 책 반납' } });
-  fireEvent.click(screen.getByRole('button', { name: '변경 저장' }));
+  fireEvent.click(screen.getByRole('button', { name: '저장' }));
   expect(await screen.findByRole('button', { name: '도서관 책 반납' })).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: '도서관 책 반납 일정 열기' }));
+  expect(await screen.findByRole('heading', { name: '할 일 편집' })).toBeInTheDocument();
   fireEvent.click(screen.getByRole('button', { name: '삭제' }));
   fireEvent.click(within(screen.getByRole('dialog', { name: '할 일 삭제 확인' }))
     .getByRole('button', { name: '삭제' }));

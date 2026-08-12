@@ -174,6 +174,7 @@ export function DashboardPage({ mode, onModeChange, weekStart: controlledWeekSta
   }
 
   function changeCalendarMode(next: CalendarMode) {
+    if (next !== calendarView) clearTransientPanels();
     onModeChange?.(next);
     if (next !== 'placement' && mode === undefined) setInternalCalendarView(next);
   }

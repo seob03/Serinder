@@ -4,7 +4,6 @@ import { DEFAULT_TODO_PALETTE } from '../todos/TodoEditor';
 import { TodoColorPalette } from '../todos/TodoColorPalette';
 import { seoulDateKey } from './CalendarBoard';
 import { deadlineLabel } from './deadline';
-import { StarIcon } from './Icons';
 
 interface ItemDetailProps {
   item: CalendarItem;
@@ -49,8 +48,8 @@ export function ItemDetail({
     </fieldset>}
     <label className="important-toggle"><input aria-label="중요 일정" type="checkbox" checked={item.important}
       onChange={(event) => void toggleImportant(event.target.checked)} />
-      <span className="important-toggle-icon" aria-hidden="true"><StarIcon filled={item.important} /></span>
-      <span><strong>중요 일정</strong><small>카드 모서리에 별로 표시해요.</small></span>
+      <span className="important-toggle-label">중요 일정</span>
+      <span className="important-toggle-switch" aria-hidden="true"><span /></span>
     </label>
     {error && <p className="form-error" role="alert">{error}</p>}
     <button className="primary-button" type="button" onClick={onClose}>확인</button>

@@ -641,7 +641,9 @@ it('shows importance in the library metadata without prefixing the title', () =>
   const cardItem = screen.getByRole('listitem', { name: '시험 준비' });
   expect(card.querySelector('.overflow-title')).toHaveTextContent('시험 준비');
   expect(card.querySelector('.overflow-title')).not.toHaveTextContent('★');
-  expect(within(cardItem).getByLabelText('중요 일정')).toHaveClass('important-badge');
+  const metadata = within(cardItem).getByText('중요').parentElement;
+  expect(metadata).toHaveClass('todo-card-meta');
+  expect(within(metadata as HTMLElement).getByLabelText('중요 일정')).toHaveClass('important-badge');
   vi.useRealTimers();
 });
 

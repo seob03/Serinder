@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { TodoColor } from '../api/calendar';
+import { ChevronIcon } from '../dashboard/Icons';
 
 interface TodoColorPaletteProps {
   palette: TodoColor[];
@@ -144,7 +145,7 @@ export function TodoColorPalette({
       <span className="named-color-swatch" style={{ background: selectedColor.color }} aria-hidden="true" />
       <span className="named-color-label">{selectedColor.label}</span>
       <span className="named-color-hex">{selectedColor.color}</span>
-      <span className="named-color-chevron" aria-hidden="true">⌄</span>
+      <span className="named-color-chevron" aria-hidden="true"><ChevronIcon direction="down" /></span>
     </button>
     {panelOpen && <div className="named-color-popover">
       <div className="named-color-list" id={`${name}-palette`} role="listbox" aria-label="할 일 색상 선택">

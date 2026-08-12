@@ -7,22 +7,25 @@ afterEach(() => sessionStorage.clear());
 
 it('edits an existing timed todo as a date-only deadline and hides time controls', async () => {
   const onSave = vi.fn().mockResolvedValue(undefined);
+  const onClose = vi.fn();
   const item: CalendarItem = {
     type: 'PERSONAL_TODO', id: 'todo-1', title: '발표 준비',     startsAt: '2026-07-14T00:30:00Z', endsAt: null, allDay: false,
     completed: false, completedAt: null, color: '#7B2336', courseId: null, courseName: null,
     important: false, folderId: null, folderName: null, displayOrder: 0,
     displayOrderByDate: { '2026-07-14': 0 },
   };
-  render(<TodoEditor item={item} selectedDate="2026-07-14" onSave={onSave} onDelete={vi.fn()} onClose={vi.fn()} />);
+  render(<TodoEditor item={item} selectedDate="2026-07-14" onSave={onSave} onDelete={vi.fn()} onClose={onClose} />);
 
   expect(screen.queryByLabelText('시작 시간')).not.toBeInTheDocument();
   expect(screen.queryByLabelText('하루 종일')).not.toBeInTheDocument();
-  fireEvent.click(screen.getByRole('button', { name: '변경 저장' }));
+  expect(screen.queryByRole('button', { name: '닫기' })).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: '저장' }));
 
   await waitFor(() => expect(onSave).toHaveBeenCalledWith(expect.objectContaining({
     allDay: true,
     dueAt: '2026-07-14',
   })));
+  expect(onClose).toHaveBeenCalledOnce();
 });
 
 it('submits a date only for an all-day todo', async () => {
@@ -56,7 +59,7 @@ it('offers existing course names and submits a blank subject as unclassified', a
   await waitFor(() => expect(onSave).toHaveBeenCalledWith(expect.objectContaining({ subject: null })));
 });
 
-it('keeps the compact delete action beside close in the editor header', () => {
+it('keeps importance in the editor header and puts delete beside save', () => {
   const item: CalendarItem = {
     type: 'PERSONAL_TODO', id: 'todo-delete', title: '삭제할 일',     startsAt: '2026-07-14T00:00:00Z', endsAt: null, allDay: true,
     completed: false, completedAt: null, color: '#7B2336', courseId: null, courseName: '미분류•기타',
@@ -66,9 +69,13 @@ it('keeps the compact delete action beside close in the editor header', () => {
   render(<TodoEditor item={item} selectedDate="2026-07-14"
     onSave={vi.fn()} onDelete={onDelete} onClose={vi.fn()} />);
 
+  const important = screen.getByLabelText('중요한 할 일');
+  expect(important.closest('.todo-editor-header-actions')).toHaveClass('todo-editor-header-actions');
+  expect(important.closest('label')).toHaveClass('todo-editor-important-toggle');
   const actions = screen.getByRole('button', { name: '삭제' }).parentElement;
-  expect(actions).toHaveClass('todo-editor-header-actions');
-  expect(within(actions!).getByRole('button', { name: '닫기' })).toBeInTheDocument();
+  expect(actions).toHaveClass('todo-editor-form-actions', 'is-editing');
+  expect(within(actions!).getByRole('button', { name: '저장' })).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: '닫기' })).not.toBeInTheDocument();
   expect(screen.queryByRole('button', { name: '할 일 삭제' })).not.toBeInTheDocument();
 
   fireEvent.click(screen.getByRole('button', { name: '삭제' }));
@@ -100,7 +107,10 @@ it('styles the optional suffix separately and uses an accessible important toggl
   const important = screen.getByLabelText('중요한 할 일');
   expect(important.closest('label')).toHaveClass('important-toggle');
   expect(important.closest('label')).toHaveTextContent('중요 일정');
-  expect(important.closest('label')?.querySelector('svg')).toBeInTheDocument();
+  expect(screen.queryByText('카드 모서리에 별로 표시해요.')).not.toBeInTheDocument();
+  expect(screen.getByText('중요 일정')).toHaveClass('important-toggle-label');
+  expect(important.closest('label')?.querySelector('.important-toggle-switch')).toBeInTheDocument();
+  expect(important.closest('label')?.querySelector('svg')).not.toBeInTheDocument();
 });
 
 it('adds, edits, and deletes named colors inline', async () => {
@@ -195,7 +205,7 @@ it('uses the original deadline date when editing an item planned onto another da
   render(<TodoEditor item={item} selectedDate="2026-07-21" onSave={onSave} onClose={vi.fn()} />);
 
   expect(screen.getByLabelText('할 일 날짜')).toHaveValue('2026-07-14');
-  fireEvent.click(screen.getByRole('button', { name: '변경 저장' }));
+  fireEvent.click(screen.getByRole('button', { name: '저장' }));
 
   await waitFor(() => expect(onSave).toHaveBeenCalledWith(expect.objectContaining({
     dueAt: '2026-07-14', endsAt: '2026-07-15', allDay: true,
@@ -217,7 +227,8 @@ it('shows scheduler placement separately and submits a changed placement date', 
     placement={{ date: '2026-07-21', plannedStartAt: item.plannedStartAt, plannedEndAt: item.plannedEndAt }} />);
 
   expect(screen.getByText('현재 위치')).toBeInTheDocument();
-  expect(screen.getByText('7월 21일 화요일 · 오전 10:00–11:30')).toBeInTheDocument();
+  expect(screen.getByText('7월 21일 화요일')).toBeInTheDocument();
+  expect(screen.queryByText('7월 21일 화요일 · 오전 10:00–11:30')).not.toBeInTheDocument();
   expect(screen.queryByText('⌖')).not.toBeInTheDocument();
   expect(screen.getByLabelText('이동할 날짜')).toHaveValue('2026-07-21');
   expect(screen.getByText('날짜를 바꾸면 기존 시간 배치는 해제되고, 선택한 날짜의 미배치 Todo로 이동해요.'))
@@ -226,10 +237,11 @@ it('shows scheduler placement separately and submits a changed placement date', 
   expect(screen.queryByLabelText('종료 날짜')).not.toBeInTheDocument();
 
   fireEvent.click(screen.getByRole('button', { name: '일정 범위' }));
+  expect(screen.getByRole('button', { name: '일정 범위' }).querySelector('svg')).toBeInTheDocument();
   expect(screen.getByLabelText('할 일 날짜')).toHaveValue('2026-07-14');
   expect(screen.getByLabelText('종료 날짜')).toHaveValue('2026-07-14');
   fireEvent.change(screen.getByLabelText('이동할 날짜'), { target: { value: '2026-07-23' } });
-  fireEvent.click(screen.getByRole('button', { name: '변경 저장' }));
+  fireEvent.click(screen.getByRole('button', { name: '저장' }));
 
   await waitFor(() => expect(onSave).toHaveBeenCalledWith(expect.objectContaining({
     title: '발표 연습', subject: '운영체제',

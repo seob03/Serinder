@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom';
 import type { RecurringSchedule, RecurringScheduleInput, TodoColor } from '../api/calendar';
 import { DEFAULT_TODO_PALETTE, TODO_COLORS } from '../todos/TodoEditor';
 import { TodoColorPalette } from '../todos/TodoColorPalette';
-import { ChevronIcon, CloseIcon, RepeatIcon, StarIcon, TrashIcon } from './Icons';
+import { ChevronIcon, CloseIcon, RepeatIcon, TrashIcon } from './Icons';
 
 interface RecurringSchedulesProps {
   schedules: RecurringSchedule[];
@@ -206,10 +206,10 @@ function RecurringScheduleForm({
         <TodoColorPalette palette={palette} value={color} name="recurring-color" onChange={setColor}
           onAddColor={onAddColor} onUpdateColor={onUpdateColor} onDeleteColor={onDeleteColor} />
       </fieldset>
-      <label className="important-toggle"><input type="checkbox" checked={important}
+      <label className="important-toggle"><input aria-label="중요 일정" type="checkbox" checked={important}
         onChange={(event) => setImportant(event.target.checked)} />
-        <span className="important-toggle-icon" aria-hidden="true"><StarIcon filled={important} /></span>
-        <span><strong>중요 일정</strong><small>카드 모서리에 별로 표시해요.</small></span>
+        <span className="important-toggle-label">중요 일정</span>
+        <span className="important-toggle-switch" aria-hidden="true"><span /></span>
       </label>
       {error && <p className="form-error" role="alert">{error}</p>}
       <div className="recurring-form-actions">

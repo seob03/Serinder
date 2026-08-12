@@ -708,12 +708,13 @@ function TodoCards({
             <span className="library-todo-content">
               <OverflowTitle text={item.title} />
               {subject && <OverflowTitle text={subject} className="course-name" />}
-              {deadline && <span className="todo-card-meta">
+              {(deadline || item.important) && <span
+                className={`todo-card-meta${item.important && !deadline ? ' is-important-only' : ''}`}>
                 {deadline && <small className="deadline-status">{deadline}</small>}
+                {item.important && <ImportantBadge />}
               </span>}
             </span>
           </button>
-          {item.important && <ImportantBadge />}
         </li>
         {index === items.length - 1
           && <LibraryDropGap folderId={folderId} index={items.length}

@@ -15,6 +15,10 @@ it('closes the detail from the single confirmation action', () => {
   render(<ItemDetail item={item} onToggleImportant={vi.fn()} onClose={onClose} />);
   expect(screen.queryByLabelText('메모')).not.toBeInTheDocument();
   expect(screen.queryByRole('button', { name: '닫기' })).not.toBeInTheDocument();
+  expect(screen.queryByText('카드 모서리에 별로 표시해요.')).not.toBeInTheDocument();
+  expect(screen.getByText('중요 일정')).toHaveClass('important-toggle-label');
+  expect(screen.getByLabelText('중요 일정').closest('label')?.querySelector('.important-toggle-switch'))
+    .toBeInTheDocument();
   fireEvent.click(screen.getByRole('button', { name: '확인' }));
   expect(onClose).toHaveBeenCalledOnce();
 });

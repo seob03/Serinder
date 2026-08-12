@@ -136,6 +136,14 @@ it('keeps the temporary Todo title and actions on separate compact rows', () => 
   expect(getComputedStyle(document.querySelector('.todo-library-actions')!).justifyContent).toBe('flex-end');
 });
 
+it('frames the weekly calendar with visible outer day dividers', () => {
+  const weeklyGridRule = appCss.match(/\.week-grid\s*\{([^}]*)\}/)?.[1] ?? '';
+
+  expect(weeklyGridRule).toContain('border-left: 1px solid var(--color-border)');
+  expect(weeklyGridRule).toContain('border-right: 1px solid var(--color-border)');
+  expect(weeklyGridRule).not.toContain('margin-right');
+});
+
 it('presents calendar integration as a polished tabbed workspace', () => {
   document.body.innerHTML = `
     <section class="integration-dialog">
@@ -450,12 +458,15 @@ it('keeps calendar and folder drag sources in their native layout boxes', () => 
   expect(parseFloat(getComputedStyle(document.querySelector('.today-list')!).marginBottom)).toBe(0);
 });
 
-it('keeps the important badge inside the card', () => {
+it('keeps the important label in the card metadata flow', () => {
   document.body.innerHTML = '<li class="today-item"><span class="important-badge"></span></li>';
 
   const badge = getComputedStyle(document.querySelector('.important-badge')!);
-  expect(parseFloat(badge.top)).toBeGreaterThanOrEqual(0);
-  expect(parseFloat(badge.right)).toBeGreaterThanOrEqual(0);
+  expect(badge.position).toBe('static');
+  expect(badge.display).toContain('inline-flex');
+  expect(badge.boxSizing).toBe('border-box');
+  expect(parseFloat(badge.height)).toBeGreaterThan(0);
+  expect(parseFloat(badge.fontSize)).toBeGreaterThan(0);
 });
 
 it('uses a light outer boundary and the stronger rounded color edge on Todo cards', () => {

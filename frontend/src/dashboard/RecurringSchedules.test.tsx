@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { expect, it, vi } from 'vitest';
 import { RecurringSchedules } from './RecurringSchedules';
 
@@ -13,6 +13,10 @@ it('starts collapsed, remembers expansion, and submits a weekly weekday schedule
   const editor = screen.getByRole('form', { name: '반복 일정 편집' });
   expect(editor.closest('.recurring-schedules')).toBeNull();
   expect(editor.parentElement?.parentElement).toBe(document.body);
+  expect(within(editor).queryByText('카드 모서리에 별로 표시해요.')).not.toBeInTheDocument();
+  expect(within(editor).getByText('중요 일정')).toHaveClass('important-toggle-label');
+  expect(within(editor).getByLabelText('중요 일정').closest('label')?.querySelector('.important-toggle-switch'))
+    .toBeInTheDocument();
 
   fireEvent.change(screen.getByLabelText('반복 일정 이름'), { target: { value: 'K-MOOC 물리학' } });
   fireEvent.change(screen.getByLabelText('언제부터 등록할까요?'), { target: { value: '2026-09-01' } });

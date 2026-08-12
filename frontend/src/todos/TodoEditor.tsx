@@ -2,7 +2,7 @@ import { useState, type FormEvent } from 'react';
 import type { CalendarItem, Course, TodoColor, TodoInput } from '../api/calendar';
 import { addDaysToDateKey, seoulDateKey } from '../dashboard/CalendarBoard';
 import { ConfirmDialog } from '../dashboard/ConfirmDialog';
-import { StarIcon } from '../dashboard/Icons';
+import { ChevronIcon } from '../dashboard/Icons';
 import { TodoColorPalette } from './TodoColorPalette';
 
 interface TodoEditorProps {
@@ -74,6 +74,7 @@ export function TodoEditor({
       };
       if (placement) await onSave(input, placementDate);
       else await onSave(input);
+      onClose();
     } catch {
       setError('할 일을 저장하지 못했습니다. 로그인 후 다시 시도해 주세요.');
     } finally { setPending(false); }
@@ -88,10 +89,13 @@ export function TodoEditor({
   return <section className="todo-editor" aria-labelledby="todo-editor-title">
     <header><h2 id="todo-editor-title">{item ? '할 일 편집' : '새 할 일'}</h2>
       <div className="todo-editor-header-actions">
-        {item && onDelete && <button className="quiet-button todo-editor-delete" type="button"
-          onClick={() => setConfirming(true)}>삭제</button>}
-        <button className="quiet-button todo-editor-close" type="button"
-          onClick={onClose}>{item ? '닫기' : '취소'}</button>
+        <label className="important-toggle todo-editor-important-toggle"><input aria-label="중요한 할 일" type="checkbox" checked={important}
+          onChange={(event) => setImportant(event.target.checked)} />
+          <span className="important-toggle-label">중요 일정</span>
+          <span className="important-toggle-switch" aria-hidden="true"><span /></span>
+        </label>
+        {!item && <button className="quiet-button todo-editor-close" type="button"
+          onClick={onClose}>취소</button>}
       </div>
     </header>
     <form onSubmit={(event) => void submit(event)}>
@@ -116,7 +120,7 @@ export function TodoEditor({
       {placement ? <section className={`todo-date-range${rangeOpen ? ' is-open' : ''}`}>
         <button type="button" className="todo-date-range-toggle" aria-expanded={rangeOpen}
           onClick={() => setRangeOpen((open) => !open)}>
-          <span>일정 범위</span><span aria-hidden="true">⌄</span>
+          <span>일정 범위</span><span aria-hidden="true"><ChevronIcon direction="down" /></span>
         </button>
         {rangeOpen && <><DateRange startDate={startDate} endDate={endDate}
           onStartDateChange={(value) => { setStartDate(value); if (endDate < value) setEndDate(value); }}
@@ -129,13 +133,12 @@ export function TodoEditor({
         <TodoColorPalette palette={palette} value={color} name="todo-color" onChange={setColor}
           onAddColor={onAddColor} onUpdateColor={onUpdateColor} onDeleteColor={onDeleteColor} />
       </fieldset>
-      <label className="important-toggle"><input aria-label="중요한 할 일" type="checkbox" checked={important}
-        onChange={(event) => setImportant(event.target.checked)} />
-        <span className="important-toggle-icon" aria-hidden="true"><StarIcon filled={important} /></span>
-        <span><strong>중요 일정</strong><small>카드 모서리에 별로 표시해요.</small></span>
-      </label>
       {error && <p className="form-error" role="alert">{error}</p>}
-      <button className="primary-button" type="submit" disabled={pending}>{item ? '변경 저장' : '할 일 저장'}</button>
+      <div className={`todo-editor-form-actions${item && onDelete ? ' is-editing' : ''}`}>
+        {item && onDelete && <button className="quiet-button todo-editor-delete" type="button"
+          onClick={() => setConfirming(true)}>삭제</button>}
+        <button className="primary-button" type="submit" disabled={pending}>{item ? '저장' : '할 일 저장'}</button>
+      </div>
     </form>
     <ConfirmDialog open={confirming} title="할 일 삭제 확인"
       message="삭제하면 복구할 수 없습니다." pending={pending}
@@ -158,23 +161,7 @@ function DateRange({ startDate, endDate, onStartDateChange, onEndDateChange }: {
 }
 
 function placementLabel(placement: NonNullable<TodoEditorProps['placement']>) {
-  const date = new Intl.DateTimeFormat('ko-KR', {
+  return new Intl.DateTimeFormat('ko-KR', {
     timeZone: 'Asia/Seoul', month: 'long', day: 'numeric', weekday: 'long',
   }).format(new Date(`${placement.date}T00:00:00+09:00`));
-  if (!placement.plannedStartAt || !placement.plannedEndAt) return `${date} · 미배치`;
-  const time = (value: string) => {
-    const parts = new Intl.DateTimeFormat('ko-KR', {
-    timeZone: 'Asia/Seoul', hour: 'numeric', minute: '2-digit', hour12: true,
-    }).formatToParts(new Date(value));
-    return {
-      period: parts.find((part) => part.type === 'dayPeriod')?.value ?? '',
-      clock: `${parts.find((part) => part.type === 'hour')?.value ?? ''}:${parts.find((part) => part.type === 'minute')?.value ?? ''}`,
-    };
-  };
-  const start = time(placement.plannedStartAt);
-  const end = time(placement.plannedEndAt);
-  const range = start.period === end.period
-    ? `${start.period} ${start.clock}–${end.clock}`
-    : `${start.period} ${start.clock}–${end.period} ${end.clock}`;
-  return `${date} · ${range}`;
 }

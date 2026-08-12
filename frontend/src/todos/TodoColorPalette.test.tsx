@@ -12,6 +12,8 @@ it('opens active colors in a two-column listbox without radio controls', () => {
     onChange={vi.fn()} />);
 
   fireEvent.click(screen.getByRole('button', { name: '기본 색상 1 색상 선택 열기' }));
+  expect(screen.getByRole('button', { name: '기본 색상 1 색상 선택 열기' })
+    .querySelector('.named-color-chevron svg')).toBeInTheDocument();
   const listbox = screen.getByRole('listbox', { name: '할 일 색상 선택' });
   expect(within(listbox).getAllByRole('option')).toHaveLength(2);
   expect(within(listbox).queryByRole('radio')).not.toBeInTheDocument();

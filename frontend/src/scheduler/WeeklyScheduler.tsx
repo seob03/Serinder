@@ -325,6 +325,26 @@ function DayLane({ date, today, items, preview, dragState, onDrop, onPreview, on
   const layout = layoutOverlaps(items.map((item) => ({ id: itemKey(item),
     ...plannedMinutesRange(item.plannedStartAt!, item.plannedEndAt!),
   })));
+  const resizeClickSuppressed = useRef(false);
+  const resizeReleaseTimer = useRef<number | null>(null);
+
+  function beginResize() {
+    if (resizeReleaseTimer.current !== null) window.clearTimeout(resizeReleaseTimer.current);
+    resizeClickSuppressed.current = true;
+  }
+
+  function finishResize() {
+    resizeReleaseTimer.current = window.setTimeout(() => {
+      resizeClickSuppressed.current = false;
+      resizeReleaseTimer.current = null;
+    }, 0);
+  }
+
+  function cancelResize() {
+    if (resizeReleaseTimer.current !== null) window.clearTimeout(resizeReleaseTimer.current);
+    resizeReleaseTimer.current = null;
+    resizeClickSuppressed.current = false;
+  }
 
   function previewFor(event: DragEvent<HTMLDivElement>) {
     if (!dragState) return null;
@@ -362,7 +382,14 @@ function DayLane({ date, today, items, preview, dragState, onDrop, onPreview, on
       return <div key={itemKey(item)}
         className={`scheduler-block${overdue ? ' is-overdue' : ''}`}
         role="button" tabIndex={0} aria-label={`${item.title} 상세보기`}
-        onClick={() => onSelect(item)}
+        onClick={(event) => {
+          if (resizeClickSuppressed.current) {
+            event.preventDefault();
+            resizeClickSuppressed.current = false;
+            return;
+          }
+          onSelect(item);
+        }}
         onKeyDown={(event) => {
           if (event.target !== event.currentTarget || (event.key !== 'Enter' && event.key !== ' ')) return;
           event.preventDefault();
@@ -382,30 +409,45 @@ function DayLane({ date, today, items, preview, dragState, onDrop, onPreview, on
         {overdue
           ? <small className="scheduler-block-warning">마감 이후 계획</small>
           : <small className="scheduler-block-course">{item.courseName ?? '미분류•기타'}</small>}
-        <ResizeHandle item={item} start={start} end={end} onResize={onResize} />
+        <ResizeHandle item={item} start={start} end={end} onResize={onResize}
+          onResizeStart={beginResize} onResizeEnd={finishResize} onResizeCancel={cancelResize} />
       </div>;
     })}
   </div>;
 }
 
-function ResizeHandle({ item, start, end, onResize }: {
+function ResizeHandle({ item, start, end, onResize, onResizeStart, onResizeEnd, onResizeCancel }: {
   item: CalendarItem; start: number; end: number; onResize(item: CalendarItem, endMinutes: number): void;
+  onResizeStart(): void; onResizeEnd(): void; onResizeCancel(): void;
 }) {
   function begin(event: PointerEvent<HTMLButtonElement>) {
     event.preventDefault(); event.stopPropagation();
-    const originY = event.clientY;
+    onResizeStart();
+    const originY = Number.isFinite(event.clientY) ? event.clientY : 0;
     const block = event.currentTarget.parentElement;
     const move = (pointer: globalThis.PointerEvent) => {
-      const delta = Math.round((pointer.clientY - originY) / SLOT_HEIGHT) * 30;
+      const pointerY = Number.isFinite(pointer.clientY) ? pointer.clientY : originY;
+      const delta = Math.round((pointerY - originY) / SLOT_HEIGHT) * 30;
       block?.style.setProperty('height',
         `${Math.max(SLOT_HEIGHT, (Math.max(start + 30, end + delta) - start) / 30 * SLOT_HEIGHT)}px`);
     };
-    const finish = (pointer: globalThis.PointerEvent) => {
-      const delta = Math.round((pointer.clientY - originY) / SLOT_HEIGHT) * 30;
-      onResize(item, Math.min(SCHEDULER_END_MINUTES, Math.max(start + 30, end + delta)));
+    const cleanup = () => {
       window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', finish);
+      window.removeEventListener('pointercancel', cancel);
+    };
+    const finish = (pointer: globalThis.PointerEvent) => {
+      const pointerY = Number.isFinite(pointer.clientY) ? pointer.clientY : originY;
+      const delta = Math.round((pointerY - originY) / SLOT_HEIGHT) * 30;
+      onResize(item, Math.min(SCHEDULER_END_MINUTES, Math.max(start + 30, end + delta)));
+      cleanup();
+      onResizeEnd();
+    };
+    const cancel = () => {
+      cleanup();
+      onResizeCancel();
     };
     window.addEventListener('pointermove', move); window.addEventListener('pointerup', finish);
+    window.addEventListener('pointercancel', cancel);
   }
   return <button type="button" className="scheduler-resize-handle" aria-label={`${item.title} 길이 조절`}
     onClick={(event) => event.stopPropagation()} onPointerDown={begin}><span /></button>;

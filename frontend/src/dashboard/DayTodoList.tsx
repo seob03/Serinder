@@ -273,11 +273,13 @@ export function DayTodoList(props: DayTodoListProps) {
               onClick={() => props.onSelect(item)}>
               <OverflowTitle text={item.title} />
               {subject && <OverflowTitle text={subject} className="course-name" />}
-              {deadline && <span className="todo-card-meta" data-testid="todo-card-meta">
+              {(deadline || item.important) && <span
+                className={`todo-card-meta${item.important && !deadline ? ' is-important-only' : ''}`}
+                data-testid="todo-card-meta">
                 {deadline && <small className="deadline-status">{deadline}</small>}
+                {item.important && <ImportantBadge />}
               </span>}
             </button>
-            {item.important && <ImportantBadge />}
             <span className="drag-grip" aria-hidden="true">⠿</span>
           </li>
         </Fragment>;
@@ -332,11 +334,7 @@ function DropSlot({
 }
 
 export function ImportantBadge() {
-  return <span className="important-badge" aria-label="중요 일정">
-    <svg viewBox="0 0 24 24" aria-hidden="true">
-      <path d="m12 3 2.7 5.5 6.1.9-4.4 4.3 1 6.1-5.4-2.9-5.4 2.9 1-6.1-4.4-4.3 6.1-.9z" />
-    </svg>
-  </span>;
+  return <span className="important-badge" aria-label="중요 일정">중요</span>;
 }
 
 function dragData(dataTransfer: DataTransfer) {

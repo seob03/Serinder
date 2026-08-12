@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { SchedulerPage } from './SchedulerPage';
 
@@ -120,12 +120,13 @@ it('opens an unplanned Todo editor and moves a changed date back to the unplanne
   fireEvent.click(await screen.findByRole('button', { name: '운영체제 과제 상세보기' }));
 
   expect(screen.getByRole('dialog', { name: '시간표 할 일 상세보기' })).toBeInTheDocument();
-  expect(screen.getByText('8월 12일 수요일 · 미배치')).toBeInTheDocument();
+  expect(within(screen.getByRole('dialog', { name: '시간표 할 일 상세보기' }))
+    .getByText('8월 12일 수요일')).toBeInTheDocument();
   fireEvent.click(await screen.findByRole('button', { name: '운영체제 색상 선택 열기' }));
   expect(screen.getByRole('option', { name: '운영체제 색상 선택' })).toBeInTheDocument();
   fireEvent.change(screen.getByLabelText('할 일 제목'), { target: { value: '운영체제 복습' } });
   fireEvent.change(screen.getByLabelText('이동할 날짜'), { target: { value: '2026-08-14' } });
-  fireEvent.click(screen.getByRole('button', { name: '변경 저장' }));
+  fireEvent.click(screen.getByRole('button', { name: '저장' }));
 
   await waitFor(() => expect(requests.filter((request) => request.method === 'PATCH')).toHaveLength(2));
   const patches = requests.filter((request) => request.method === 'PATCH');
@@ -165,9 +166,9 @@ it('opens the same detail editor from a Todo already placed on the timetable', a
   fireEvent.click(await screen.findByRole('button', { name: '운영체제 과제 상세보기' }));
 
   expect(screen.getByRole('dialog', { name: '시간표 할 일 상세보기' })).toBeInTheDocument();
-  expect(screen.getByText('8월 12일 수요일 · 오전 10:00–11:00')).toBeInTheDocument();
+  expect(screen.getByText('8월 12일 수요일')).toBeInTheDocument();
   fireEvent.change(screen.getByLabelText('이동할 날짜'), { target: { value: '2026-08-13' } });
-  fireEvent.click(screen.getByRole('button', { name: '변경 저장' }));
+  fireEvent.click(screen.getByRole('button', { name: '저장' }));
 
   await waitFor(() => expect(requests.filter((request) => request.method === 'PATCH')).toHaveLength(3));
   const patches = requests.filter((request) => request.method === 'PATCH');
@@ -177,6 +178,31 @@ it('opens the same detail editor from a Todo already placed on the timetable', a
     '/api/calendar-items/PERSONAL_TODO/todo-1/placement',
   ]);
   await expect(patches[1].clone().json()).resolves.toEqual({ plannedStartAt: null, plannedEndAt: null });
+});
+
+it('does not open the Todo editor after resizing a timetable block', async () => {
+  const planned = {
+    ...item,
+    plannedStartAt: '2026-08-12T01:00:00Z', plannedEndAt: '2026-08-12T03:00:00Z',
+  };
+  vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
+    const request = new Request(input);
+    if (new URL(request.url).pathname === '/api/auth/csrf') return new Response(null, { status: 204 });
+    return json([planned]);
+  }));
+
+  render(<SchedulerPage mode="placement" onModeChange={vi.fn()} weekStart="2026-08-09" />);
+  const block = await screen.findByRole('button', { name: '운영체제 과제 상세보기' });
+  const resizeHandle = screen.getByRole('button', { name: '운영체제 과제 길이 조절' });
+
+  fireEvent.pointerDown(resizeHandle, { clientY: 100 });
+  fireEvent.pointerMove(window, { clientY: 46 });
+  fireEvent.click(block);
+
+  expect(screen.queryByRole('dialog', { name: '시간표 할 일 상세보기' })).not.toBeInTheDocument();
+  fireEvent.pointerCancel(window);
+  fireEvent.click(block);
+  expect(screen.getByRole('dialog', { name: '시간표 할 일 상세보기' })).toBeInTheDocument();
 });
 
 it('collapses the unassigned Todo panel and uses week-neutral empty copy', async () => {
