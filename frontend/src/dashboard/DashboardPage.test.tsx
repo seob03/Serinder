@@ -75,38 +75,42 @@ it('collapses only the left panel and keeps the selected-day panel visible', asy
   expect(screen.getByRole('heading', { name: '7월 14일 일정' })).toBeInTheDocument();
 });
 
-it('resizes the contextual sidebar within limits and restores the saved width', async () => {
+it('resizes the contextual sidebar, resets it on double click and restores the saved width', async () => {
   const { unmount } = render(<DashboardPage />);
   await screen.findByRole('heading', { name: 'Todo 캘린더' });
   const layout = document.querySelector<HTMLElement>('.dashboard-layout')!;
   const handle = screen.getByRole('separator', { name: '캘린더 사이드바 너비 조절' });
 
-  expect(layout.style.getPropertyValue('--left-panel-width')).toBe('224px');
-  fireEvent(handle, pointerAt('pointerdown', 224, 1));
+  expect(layout.style.getPropertyValue('--left-panel-width')).toBe('256px');
+  fireEvent(handle, pointerAt('pointerdown', 256, 1));
   fireEvent(window, pointerAt('pointermove', 260, 1));
   fireEvent(window, pointerAt('pointerup', 260, 1));
   expect(layout.style.getPropertyValue('--left-panel-width')).toBe('260px');
   expect(localStorage.getItem('serinder.dashboard-sidebar-width')).toBe('260');
 
-  fireEvent(handle, pointerAt('pointerdown', 260, 2));
+  fireEvent.doubleClick(handle);
+  expect(layout.style.getPropertyValue('--left-panel-width')).toBe('256px');
+  expect(localStorage.getItem('serinder.dashboard-sidebar-width')).toBe('256');
+
+  fireEvent(handle, pointerAt('pointerdown', 256, 2));
   fireEvent(window, pointerAt('pointermove', 0, 2));
   fireEvent(window, pointerAt('pointerup', 0, 2));
-  expect(layout.style.getPropertyValue('--left-panel-width')).toBe('184px');
+  expect(layout.style.getPropertyValue('--left-panel-width')).toBe('208px');
 
-  fireEvent(handle, pointerAt('pointerdown', 184, 3));
+  fireEvent(handle, pointerAt('pointerdown', 208, 3));
   fireEvent(window, pointerAt('pointermove', 900, 3));
   fireEvent(window, pointerAt('pointerup', 900, 3));
-  expect(layout.style.getPropertyValue('--left-panel-width')).toBe('272px');
+  expect(layout.style.getPropertyValue('--left-panel-width')).toBe('304px');
 
   fireEvent.click(screen.getByRole('button', { name: '왼쪽 패널 닫기' }));
   expect(layout.style.getPropertyValue('--left-panel-width')).toBe('2.6rem');
   fireEvent.click(screen.getByRole('button', { name: '왼쪽 패널 열기' }));
-  expect(layout.style.getPropertyValue('--left-panel-width')).toBe('272px');
+  expect(layout.style.getPropertyValue('--left-panel-width')).toBe('304px');
 
   unmount();
   render(<DashboardPage />);
   expect(document.querySelector<HTMLElement>('.dashboard-layout')?.style
-    .getPropertyValue('--left-panel-width')).toBe('272px');
+    .getPropertyValue('--left-panel-width')).toBe('304px');
 });
 
 function pointerAt(type: string, clientX: number, pointerId: number) {
@@ -206,14 +210,13 @@ it('returns focus to the date add action after deleting a weekly todo card', asy
   await waitFor(() => expect(screen.getByRole('button', { name: '2026년 7월 14일 새 할 일' })).toHaveFocus());
 });
 
-it('shows only incomplete items in the remaining view', async () => {
+it('keeps completed and incomplete items visible without a sidebar view filter', async () => {
   items = items.map((item) => item.id === 'event-ds' ? { ...item, completed: true } : item);
   render(<DashboardPage />);
   await screen.findAllByText('3주차 퀴즈 제출');
 
-  fireEvent.click(screen.getByRole('button', { name: '남은 일정' }));
-
-  expect(screen.queryByText('3주차 퀴즈 제출')).not.toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: '남은 일정' })).not.toBeInTheDocument();
+  expect(screen.getAllByText('3주차 퀴즈 제출').length).toBeGreaterThan(0);
   expect(screen.getAllByText('운영체제 강의').length).toBeGreaterThan(0);
 });
 

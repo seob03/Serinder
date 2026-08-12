@@ -202,7 +202,7 @@ it('keeps the notice detail visible while only its body scrolls', () => {
   expect(grid.paddingTop).toBe('0.75rem');
 });
 
-it('uses one typography rhythm for contextual page introductions', () => {
+it('uses shared typography while keeping the placement introduction close to its mode tabs', () => {
   document.body.innerHTML = `
     <aside class="workspace-context-panel">
       <header class="context-panel-header"><div class="context-eyebrow-row"><p class="eyebrow">NOTICE CENTER</p>
@@ -217,8 +217,10 @@ it('uses one typography rhythm for contextual page introductions', () => {
     expect(getComputedStyle(header.querySelector('.eyebrow')!).fontSize).toBe('0.75rem');
     expect(getComputedStyle(header.querySelector('.eyebrow')!).color).toBe('rgb(154, 83, 99)');
     expect(getComputedStyle(header.querySelector('h1, h2')!).fontSize).toBe('1.35rem');
-    expect(getComputedStyle(header).marginBottom).toBe('1.45rem');
   }
+  expect(getComputedStyle(document.querySelector('.workspace-context-panel .context-panel-header')!).marginBottom)
+    .toBe('1.45rem');
+  expect(getComputedStyle(document.querySelector('.scheduler-intro')!).marginBottom).toBe('0.62rem');
 
   const tooltip = getComputedStyle(document.querySelector('.context-tooltip')!);
   expect(tooltip.backgroundColor).toBe('rgb(255, 253, 251)');

@@ -15,6 +15,7 @@ const item = {
 beforeEach(() => {
   vi.useFakeTimers({ shouldAdvanceTime: true });
   vi.setSystemTime(new Date('2026-08-11T03:00:00Z'));
+  localStorage.removeItem('serinder.dashboard-sidebar-width');
 });
 
 afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); });
@@ -49,6 +50,8 @@ it('shows the whole week, groups unassigned Todos and persists a one-hour drop',
       + '요일과 시간을 옮기면 캘린더와 Todo에도 함께 반영돼요.');
   expect(screen.getByLabelText('2026-08-12 시간 배치')).toBeInTheDocument();
   expect(screen.getByText('D-1')).toBeInTheDocument();
+  expect(screen.queryByRole('heading', { name: '보관함' })).not.toBeInTheDocument();
+  expect(requests.some((request) => new URL(request.url).pathname === '/api/calendar-items/library')).toBe(false);
 
   const transfer = dataTransfer();
   fireEvent.dragStart(screen.getByText('운영체제 과제').closest('[draggable="true"]')!, { dataTransfer: transfer });
@@ -85,44 +88,47 @@ it('collapses the unassigned Todo panel and uses week-neutral empty copy', async
   expect(screen.queryByText('미배치')).not.toBeInTheDocument();
 });
 
-it('moves a library Todo to the selected day before scheduling it', async () => {
-  const libraryItem = { ...item, scheduledDate: null, inLibrary: true };
-  const requests: Request[] = [];
-  vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
-    const request = new Request(input, init);
-    requests.push(request);
-    const path = new URL(request.url).pathname;
-    if (path === '/api/auth/csrf') return new Response(null, { status: 204 });
-    if (path === '/api/calendar-items/library') return json([libraryItem]);
-    if (path === '/api/todo-folders') return json([]);
-    if (path.endsWith('/placement')) return json({
-      ...libraryItem, scheduledDate: '2026-08-12', inLibrary: false,
-    });
-    if (path.endsWith('/schedule')) return json({
-      ...libraryItem, scheduledDate: '2026-08-12', inLibrary: false,
-      plannedStartAt: '2026-08-12T01:00:00.000Z', plannedEndAt: '2026-08-12T02:00:00.000Z',
-    });
+it('switches weeks after holding a dragged Todo over the next-week header target', async () => {
+  const onWeekStartChange = vi.fn();
+  vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
+    const request = new Request(input);
+    if (new URL(request.url).pathname === '/api/auth/csrf') return new Response(null, { status: 204 });
+    return json([item]);
+  }));
+
+  render(<SchedulerPage mode="placement" onModeChange={vi.fn()}
+    weekStart="2026-08-09" onWeekStartChange={onWeekStartChange} />);
+  const transfer = dataTransfer();
+  fireEvent.dragStart(await screen.findByText('운영체제 과제'), { dataTransfer: transfer });
+  const nextWeek = screen.getByRole('button', { name: '다음 주로 이동' });
+  fireEvent.dragEnter(nextWeek, { dataTransfer: transfer });
+  await vi.advanceTimersByTimeAsync(700);
+
+  expect(onWeekStartChange).toHaveBeenCalledWith('2026-08-16');
+});
+
+it('uses the shared sidebar width and resets a resized placement sidebar on double click', async () => {
+  vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
+    const request = new Request(input);
+    if (new URL(request.url).pathname === '/api/auth/csrf') return new Response(null, { status: 204 });
     return json([]);
   }));
 
   render(<SchedulerPage mode="placement" onModeChange={vi.fn()} />);
-  const card = await screen.findByRole('listitem', { name: '운영체제 과제' });
-  const transfer = dataTransfer();
-  fireEvent.dragStart(card, { dataTransfer: transfer });
-  const lane = screen.getByLabelText('2026-08-12 시간 배치');
-  vi.spyOn(lane, 'getBoundingClientRect').mockReturnValue({
-    top: 0, left: 0, right: 100, bottom: 1176, width: 100, height: 1176, x: 0, y: 0, toJSON: () => ({}),
-  });
-  fireEvent.dragOver(lane, { dataTransfer: transfer, clientY: 168 });
-  fireEvent.drop(lane, { dataTransfer: transfer, clientY: 168 });
+  await screen.findByText('이 주의 Todo를 모두 배치했어요.');
+  const scheduler = document.querySelector<HTMLElement>('.weekly-scheduler')!;
+  const handle = screen.getByRole('separator', { name: '시간 배치 사이드바 너비 조절' });
 
-  await waitFor(() => expect(requests.filter((request) => request.method === 'PATCH')).toHaveLength(2));
-  const patches = requests.filter((request) => request.method === 'PATCH');
-  expect(new URL(patches[0].url).pathname).toBe('/api/calendar-items/PERSONAL_TODO/todo-1/placement');
-  await expect(patches[0].clone().json()).resolves.toEqual({
-    scheduledDate: '2026-08-12', folderId: null, displayOrder: 0,
-  });
-  expect(new URL(patches[1].url).pathname).toBe('/api/calendar-items/PERSONAL_TODO/todo-1/schedule');
+  expect(scheduler.style.getPropertyValue('--scheduler-sidebar-width')).toBe('256px');
+  fireEvent(handle, pointerAt('pointerdown', 256));
+  fireEvent(window, pointerAt('pointermove', 284));
+  fireEvent(window, pointerAt('pointerup', 284));
+  expect(scheduler.style.getPropertyValue('--scheduler-sidebar-width')).toBe('284px');
+  expect(localStorage.getItem('serinder.dashboard-sidebar-width')).toBe('284');
+
+  fireEvent.doubleClick(handle);
+  expect(scheduler.style.getPropertyValue('--scheduler-sidebar-width')).toBe('256px');
+  expect(localStorage.getItem('serinder.dashboard-sidebar-width')).toBe('256');
 });
 
 function json(body: unknown) {
@@ -137,4 +143,10 @@ function dataTransfer() {
     getData(type: string) { return values.get(type) ?? ''; }, clearData() { values.clear(); }, setDragImage() {},
   };
   return transfer as unknown as DataTransfer;
+}
+
+function pointerAt(type: string, clientX: number) {
+  const event = new Event(type, { bubbles: true });
+  Object.defineProperty(event, 'clientX', { value: clientX });
+  return event;
 }

@@ -1,10 +1,15 @@
-import { useMemo, useRef, useState, type CSSProperties, type DragEvent, type PointerEvent, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type DragEvent,
+  type KeyboardEvent as ReactKeyboardEvent, type PointerEvent } from 'react';
 import type { CalendarItem, ScheduleInput } from '../api/calendar';
 import { addDaysToDateKey, seoulDateKey } from '../dashboard/CalendarBoard';
 import { ChevronIcon } from '../dashboard/Icons';
 import { ContextHelp } from '../shell/ContextHelp';
 import { CalendarModeTabs, type CalendarMode } from '../dashboard/CalendarModeTabs';
 import { WeekNavigator } from '../dashboard/WeekNavigator';
+import {
+  clampSidebarWidth, DEFAULT_SIDEBAR_WIDTH, MAX_SIDEBAR_WIDTH, MIN_SIDEBAR_WIDTH,
+  readSidebarWidth, SIDEBAR_WIDTH_STORAGE_KEY,
+} from '../dashboard/sidebarSizing';
 import { CALENDAR_DRAG_TYPE } from '../todos/todoScheduling';
 import {
   buildPlan,
@@ -34,7 +39,6 @@ interface WeeklySchedulerProps {
   onUpdatePlan(item: CalendarItem, plan: ScheduleInput): void;
   mode: CalendarMode;
   onModeChange(mode: CalendarMode): void;
-  librarySlot?: ReactNode;
 }
 
 interface SchedulerDragState {
@@ -42,6 +46,7 @@ interface SchedulerDragState {
   duration: number;
   grabOffsetMinutes: number;
   fromGrid: boolean;
+  item: CalendarItem;
 }
 
 interface DropPreview {
@@ -57,6 +62,9 @@ export function WeeklyScheduler(props: WeeklySchedulerProps) {
   const dragStateRef = useRef<SchedulerDragState | null>(null);
   const [trayActive, setTrayActive] = useState(false);
   const [dropPreview, setDropPreview] = useState<DropPreview | null>(null);
+  const [sidebarWidth, setSidebarWidth] = useState(readSidebarWidth);
+  const [resizingSidebar, setResizingSidebar] = useState(false);
+  const sidebarResizeOrigin = useRef<{ x: number; width: number } | null>(null);
   const today = seoulDateKey(new Date().toISOString());
   const planned = props.items.filter((item) => !item.inLibrary && item.plannedStartAt && item.plannedEndAt);
   const unplanned = props.items.filter((item) => !item.inLibrary && (!item.plannedStartAt || !item.plannedEndAt));
@@ -70,7 +78,7 @@ export function WeeklyScheduler(props: WeeklySchedulerProps) {
   const findDragged = (event: DragEvent) => {
     const key = event.dataTransfer.getData(DRAG_TYPE) || event.dataTransfer.getData(CALENDAR_DRAG_TYPE)
       || dragStateRef.current?.key;
-    return props.items.find((item) => itemKey(item) === key);
+    return props.items.find((item) => itemKey(item) === key) ?? dragStateRef.current?.item;
   };
 
   function beginDrag(item: CalendarItem, event: DragEvent<HTMLDivElement>, fromGrid: boolean) {
@@ -85,6 +93,7 @@ export function WeeklyScheduler(props: WeeklySchedulerProps) {
       key: itemKey(item), duration,
       grabOffsetMinutes: pointerOffset / SLOT_HEIGHT * SCHEDULER_SLOT_MINUTES,
       fromGrid,
+      item,
     };
     event.dataTransfer.setData(DRAG_TYPE, next.key);
     event.dataTransfer.effectAllowed = 'move';
@@ -99,6 +108,46 @@ export function WeeklyScheduler(props: WeeklySchedulerProps) {
     setTrayActive(false);
   }
 
+  useEffect(() => {
+    localStorage.setItem(SIDEBAR_WIDTH_STORAGE_KEY, String(sidebarWidth));
+  }, [sidebarWidth]);
+
+  useEffect(() => {
+    if (!resizingSidebar) return undefined;
+    function resize(event: globalThis.PointerEvent) {
+      const origin = sidebarResizeOrigin.current;
+      if (origin) setSidebarWidth(clampSidebarWidth(origin.width + event.clientX - origin.x));
+    }
+    function stop() {
+      sidebarResizeOrigin.current = null;
+      setResizingSidebar(false);
+    }
+    window.addEventListener('pointermove', resize);
+    window.addEventListener('pointerup', stop);
+    window.addEventListener('pointercancel', stop);
+    return () => {
+      window.removeEventListener('pointermove', resize);
+      window.removeEventListener('pointerup', stop);
+      window.removeEventListener('pointercancel', stop);
+    };
+  }, [resizingSidebar]);
+
+  function startSidebarResize(event: PointerEvent<HTMLDivElement>) {
+    event.preventDefault();
+    sidebarResizeOrigin.current = { x: event.clientX, width: sidebarWidth };
+    setResizingSidebar(true);
+  }
+
+  function resizeSidebarWithKeyboard(event: ReactKeyboardEvent<HTMLDivElement>) {
+    const next = {
+      ArrowLeft: sidebarWidth - 8, ArrowRight: sidebarWidth + 8,
+      Home: MIN_SIDEBAR_WIDTH, End: MAX_SIDEBAR_WIDTH,
+    }[event.key];
+    if (next === undefined) return;
+    event.preventDefault();
+    setSidebarWidth(clampSidebarWidth(next));
+  }
+
   const trayClass = [
     'scheduler-tray',
     trayOpen ? 'is-open' : 'is-collapsed',
@@ -107,12 +156,14 @@ export function WeeklyScheduler(props: WeeklySchedulerProps) {
   ].filter(Boolean).join(' ');
 
   return <div className={`weekly-scheduler${trayOpen ? '' : ' is-tray-collapsed'}`}
+    style={{ '--scheduler-sidebar-width': `${sidebarWidth}px` } as CSSProperties}
+    data-sidebar-resizing={resizingSidebar}
     onDragStart={(event) => {
       if (dragStateRef.current) return;
       const key = event.dataTransfer.getData(CALENDAR_DRAG_TYPE);
       const item = props.items.find((candidate) => itemKey(candidate) === key);
       if (!item) return;
-      const next = { key, duration: SCHEDULER_DEFAULT_DURATION, grabOffsetMinutes: 0, fromGrid: false };
+      const next = { key, duration: SCHEDULER_DEFAULT_DURATION, grabOffsetMinutes: 0, fromGrid: false, item };
       dragStateRef.current = next;
       setDragState(next);
     }}>
@@ -150,9 +201,6 @@ export function WeeklyScheduler(props: WeeklySchedulerProps) {
           <h2>Todo 시간표</h2>
         </header>
         <CalendarModeTabs value={props.mode} onChange={props.onModeChange} />
-        <WeekNavigator className="scheduler-week-switcher" label={rangeLabel}
-          onPrevious={props.onPreviousWeek} onCurrent={props.onCurrentWeek} onNext={props.onNextWeek} />
-        {props.librarySlot}
         <header className="scheduler-tray-heading">
           <div><span className="eyebrow">UNSCHEDULED</span><h2>미배치 Todo</h2></div>
           <div className="scheduler-tray-meta">
@@ -184,8 +232,18 @@ export function WeeklyScheduler(props: WeeklySchedulerProps) {
         <span>시간표에서 빼려면</span><strong>여기에 놓기</strong>
       </div>}
     </aside>
+    {trayOpen && <div className="sidebar-resize-handle scheduler-sidebar-resize-handle" role="separator"
+      aria-label="시간 배치 사이드바 너비 조절" aria-orientation="vertical"
+      aria-valuemin={MIN_SIDEBAR_WIDTH} aria-valuemax={MAX_SIDEBAR_WIDTH} aria-valuenow={sidebarWidth}
+      tabIndex={0} onPointerDown={startSidebarResize}
+      onDoubleClick={() => setSidebarWidth(DEFAULT_SIDEBAR_WIDTH)} onKeyDown={resizeSidebarWithKeyboard} />}
 
     <section className="scheduler-grid-section" aria-label="주간 시간표">
+      <header className="week-navigation-header scheduler-week-header">
+        <WeekNavigator className="scheduler-week-switcher" label={rangeLabel}
+          onPrevious={props.onPreviousWeek} onCurrent={props.onCurrentWeek} onNext={props.onNextWeek}
+          dragActive={dragState !== null} onDragPrevious={props.onPreviousWeek} onDragNext={props.onNextWeek} />
+      </header>
       <div className="scheduler-scroll">
         <div className="scheduler-day-headers">
           <span className="scheduler-header-axis" aria-hidden="true" />

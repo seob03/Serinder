@@ -5,10 +5,8 @@ import { TodoLibrary } from './TodoLibrary';
 import { CalendarModeTabs, type CalendarMode } from './CalendarModeTabs';
 
 interface SidebarProps {
-  view: 'all' | 'remaining';
   folders?: TodoFolder[];
   todos?: CalendarItem[];
-  onView(view: 'all' | 'remaining'): void;
   onCreateTodo?(): void;
   onCreateFolder?(name: string): Promise<void> | void;
   onUpdateFolder?(id: string, patch: { name?: string; collapsed?: boolean }): Promise<void> | void;
@@ -48,10 +46,6 @@ export function Sidebar(props: SidebarProps) {
       </header>
       <CalendarModeTabs value={props.calendarMode ?? 'month'}
         onChange={(mode) => props.onCalendarModeChange?.(mode)} />
-      <nav aria-label="일정 보기">
-        <button className={props.view === 'all' ? 'active' : ''} type="button" onClick={() => props.onView('all')}>모든 일정</button>
-        <button className={props.view === 'remaining' ? 'active' : ''} type="button" onClick={() => props.onView('remaining')}>남은 일정</button>
-      </nav>
       <div className="sidebar-library-divider" />
       <TodoLibrary folders={folders} items={todos}
         onCreateTodo={() => props.onCreateTodo?.()}
