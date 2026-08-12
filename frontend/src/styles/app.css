@@ -6163,6 +6163,7 @@ button:disabled {
 
 .serinder-workspace {
   position: relative;
+  grid-column-start: 2;
 }
 
 .app-rail-layer {
@@ -6263,6 +6264,10 @@ button:disabled {
   .serinder-shell[data-rail-pinned='true'] {
     display: block;
     padding-bottom: 4.85rem;
+  }
+
+  .serinder-workspace {
+    grid-column-start: auto;
   }
 
   .app-rail-layer {
