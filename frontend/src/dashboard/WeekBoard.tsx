@@ -3,6 +3,7 @@ import type { CalendarItem } from '../api/calendar';
 import { addDaysToDateKey, itemsForDate } from './CalendarBoard';
 import { CALENDAR_DRAG_TYPE } from '../todos/todoScheduling';
 import { DayTodoList } from './DayTodoList';
+import { WeekNavigator } from './WeekNavigator';
 
 interface WeekBoardProps {
   weekStart: string;
@@ -11,7 +12,7 @@ interface WeekBoardProps {
   onPrevious(): void;
   onNext(): void;
   onThisWeek(): void;
-  onShowMonth(): void;
+  onShowMonth?(): void;
   onSelectDate(date: string): void;
   onSelectItem(item: CalendarItem, renderedDate: string): void;
   onToggle(item: CalendarItem): void;
@@ -55,15 +56,10 @@ export function WeekBoard(props: WeekBoardProps) {
     };
   }, []);
 
-  return <section className="calendar-board week-board" aria-label="주간 달력">
-    <header className="calendar-toolbar">
-      <div className="month-controls">
-        <button type="button" aria-label="이전 주" onClick={props.onPrevious}>‹</button>
-        <button type="button" aria-label="다음 주" onClick={props.onNext}>›</button>
-        <button type="button" onClick={props.onThisWeek}>이번 주</button>
-      </div>
-      <h2>{weekLabel(props.weekStart, weekEnd)}</h2>
-      <button className="calendar-view-toggle" type="button" onClick={props.onShowMonth}>월간 보기</button>
+  return <section className="week-board" aria-label="주간 달력">
+    <header className="week-board-toolbar">
+      <WeekNavigator label={weekLabel(props.weekStart, weekEnd)} onPrevious={props.onPrevious}
+        onCurrent={props.onThisWeek} onNext={props.onNext} />
     </header>
     <div className="week-grid">
       {days.map((key, index) => {

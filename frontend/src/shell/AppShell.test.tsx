@@ -7,29 +7,51 @@ it('switches between global workspaces and exposes the current location', () => 
 
   const navigation = within(screen.getByRole('navigation', { name: '주 작업공간' }));
   const calendar = navigation.getByRole('button', { name: '캘린더' });
-  const scheduler = navigation.getByRole('button', { name: '시간표' });
   const notices = navigation.getByRole('button', { name: '공지' });
   const agent = navigation.getByRole('button', { name: 'Serinder AI' });
   const integrations = screen.getByRole('button', { name: '연동 관리' });
 
-  expect(screen.getByRole('heading', { name: '내 캘린더', level: 2 })).toBeInTheDocument();
+  expect(screen.getByRole('heading', { name: 'Todo 캘린더', level: 2 })).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Todo 캘린더 안내' })).toBeInTheDocument();
+  expect(document.querySelector('.context-description')).not.toBeInTheDocument();
   expect(calendar).toHaveAttribute('aria-current', 'page');
   expect(notices).not.toHaveAttribute('aria-current');
 
-  fireEvent.click(scheduler);
+  expect(navigation.queryByRole('button', { name: '시간표' })).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: '시간 배치' }));
+  expect(screen.getByRole('heading', { name: 'Todo 시간표', level: 2 })).toBeInTheDocument();
+  expect(screen.getByRole('tooltip', { name: 'Todo 시간표 안내 내용' }))
+    .toHaveTextContent('배치한 Todo를 바탕으로 한 주의 흐름을 계획해 보세요.');
+  expect(document.querySelector('.context-description')).not.toBeInTheDocument();
   expect(screen.getByRole('heading', { name: '미배치 Todo', level: 2 })).toBeInTheDocument();
-  expect(scheduler).toHaveAttribute('aria-current', 'page');
+  expect(calendar).toHaveAttribute('aria-current', 'page');
+  expect(screen.getByRole('heading', { name: '보관함', level: 2 })).toBeInTheDocument();
+  expect(screen.queryByRole('heading', { name: '반복 일정' })).not.toBeInTheDocument();
+
+  fireEvent.click(screen.getByRole('button', { name: '주간 달력' }));
+  expect(screen.getByRole('region', { name: '주간 달력' })).toBeInTheDocument();
+  expect(screen.getByRole('heading', { name: '반복 일정', level: 2 })).toBeInTheDocument();
 
   fireEvent.click(notices);
   expect(screen.getByRole('heading', { name: '공지 모음', level: 1 })).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: '공지 모음 안내' })).toBeInTheDocument();
+  expect(document.querySelector('.context-description')).not.toBeInTheDocument();
   expect(notices).toHaveAttribute('aria-current', 'page');
 
   fireEvent.click(agent);
   expect(screen.getByRole('heading', { name: 'Serinder AI', level: 1 })).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Serinder AI 안내' })).toBeInTheDocument();
+  expect(screen.getByRole('tooltip', { name: 'Serinder AI 안내 내용' }))
+    .toHaveTextContent('자료를 찾거나 일정 조율 흐름을 설계해요.');
+  expect(document.querySelector('.context-description')).not.toBeInTheDocument();
   expect(agent).toHaveAttribute('aria-current', 'page');
 
   fireEvent.click(integrations);
   expect(screen.getByRole('heading', { name: '연동 관리', level: 1 })).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: '연동 관리 안내' })).toBeInTheDocument();
+  expect(screen.getByRole('tooltip', { name: '연동 관리 안내 내용' }))
+    .toHaveTextContent('외부 일정과 검색 자료를 한곳에서 관리해요.');
+  expect(document.querySelector('.context-description')).not.toBeInTheDocument();
   expect(integrations).toHaveAttribute('aria-current', 'page');
   expect(screen.getByText('student@serinder.dev')).toBeInTheDocument();
 });
@@ -40,4 +62,15 @@ it('renders the selected Serinder logo asset in the rail brand mark', () => {
   const brand = screen.getByLabelText('Serinder');
   expect(brand.querySelector('img')).toHaveAttribute('src', '/serinder-logo.svg');
   expect(brand.querySelector('img')).toHaveAttribute('alt', '');
+});
+
+it('opens the existing library Todo creator after leaving time placement', () => {
+  render(<AppShell userEmail="student@serinder.dev" onLogout={vi.fn()} />);
+
+  fireEvent.click(screen.getByRole('button', { name: '시간 배치' }));
+  fireEvent.click(screen.getByRole('button', { name: '일정 또는 폴더 추가하기' }));
+  fireEvent.click(screen.getByRole('button', { name: '일정 생성하기' }));
+
+  expect(screen.getByRole('heading', { name: 'Todo 캘린더', level: 2 })).toBeInTheDocument();
+  expect(screen.getByRole('dialog', { name: '보관함 새 할 일' })).toBeInTheDocument();
 });

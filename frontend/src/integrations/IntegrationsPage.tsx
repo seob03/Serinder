@@ -5,6 +5,7 @@ import {
 } from '../api/calendar';
 import { CalendarIcon, NoticeIcon } from '../dashboard/Icons';
 import { EcampusSyncDialog, type EcampusSyncMode } from '../import/EcampusSyncDialog';
+import { ContextHelp } from '../shell/ContextHelp';
 
 export function IntegrationsPage() {
   const [subscription, setSubscription] = useState<CalendarSubscription>({ configured: false });
@@ -36,9 +37,13 @@ export function IntegrationsPage() {
   return <div className="workspace-layout integrations-workspace">
     <aside className="workspace-context-panel integrations-context" aria-label="연동 상태">
       <header className="context-panel-header">
-        <p className="eyebrow">CONNECTIONS</p>
+        <div className="context-eyebrow-row">
+          <p className="eyebrow">CONNECTIONS</p>
+          <ContextHelp id="integrations-context-tooltip" label="연동 관리 안내">
+            외부 일정과 검색 자료를 한곳에서 관리해요.
+          </ContextHelp>
+        </div>
         <h2>연동 관리</h2>
-        <span className="context-description">외부 일정과 검색 자료를 한곳에서 관리해요.</span>
       </header>
       <section className="connection-health" aria-labelledby="connection-health-title">
         <h3 id="connection-health-title">현재 상태</h3>

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import DOMPurify from 'dompurify';
 import { getEcampusNotices, type EcampusNotice } from '../api/ecampus';
 import { EcampusSyncDialog } from '../import/EcampusSyncDialog';
+import { ContextHelp } from '../shell/ContextHelp';
 
 export function NoticesPage() {
   const [notices, setNotices] = useState<EcampusNotice[]>([]);
@@ -54,9 +55,13 @@ export function NoticesPage() {
   return <div className="workspace-layout notices-workspace">
     <aside className="workspace-context-panel notice-filters" aria-label="공지 필터">
       <header className="context-panel-header">
-        <p className="eyebrow">NOTICE CENTER</p>
+        <div className="context-eyebrow-row">
+          <p className="eyebrow">NOTICE CENTER</p>
+          <ContextHelp id="notice-context-tooltip" label="공지 모음 안내">
+            과목별 공지를 한곳에서 확인해 보세요.
+          </ContextHelp>
+        </div>
         <h1>공지 모음</h1>
-        <p className="context-description">과목별 공지를 한곳에서 확인해 보세요.</p>
       </header>
       <section className="notice-sync-panel" aria-labelledby="notice-sync-title">
         <div className="notice-sync-heading">

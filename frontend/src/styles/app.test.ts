@@ -198,44 +198,62 @@ it('keeps the notice detail visible while only its body scrolls', () => {
   expect(detail.borderRightWidth).toBe('1px');
   expect(detail.borderTopWidth).toBe('0px');
   expect(body.overflowY).toBe('auto');
-  expect(list.paddingTop).toBe('0px');
-  expect(grid.paddingTop).toBe('0.25rem');
+  expect(list.paddingTop).toBe('0.75rem');
+  expect(grid.paddingTop).toBe('0.75rem');
 });
 
 it('uses one typography rhythm for contextual page introductions', () => {
   document.body.innerHTML = `
     <aside class="workspace-context-panel">
-      <header class="context-panel-header"><p class="eyebrow">NOTICE CENTER</p><h1>공지 모음</h1>
-        <p class="context-description">안내 문구</p></header>
+      <header class="context-panel-header"><div class="context-eyebrow-row"><p class="eyebrow">NOTICE CENTER</p>
+        <button class="context-help"><span class="context-tooltip">안내 문구</span></button></div><h1>공지 모음</h1></header>
     </aside>
     <aside class="scheduler-tray"><header class="scheduler-intro context-panel-header">
-      <p class="eyebrow">TIME TABLE</p><h1>Weekly Scheduler</h1><p class="context-description">안내 문구</p>
+      <div class="context-eyebrow-row"><p class="eyebrow">TIME TABLE</p>
+        <button class="context-help"><span class="context-tooltip">안내 문구</span></button></div><h2>Todo 시간표</h2>
     </header></aside>`;
 
   for (const header of document.querySelectorAll('.context-panel-header')) {
     expect(getComputedStyle(header.querySelector('.eyebrow')!).fontSize).toBe('0.75rem');
-    expect(getComputedStyle(header.querySelector('h1')!).fontSize).toBe('1.35rem');
-    expect(getComputedStyle(header.querySelector('.context-description')!).fontSize).toBe('0.78rem');
+    expect(getComputedStyle(header.querySelector('.eyebrow')!).color).toBe('rgb(154, 83, 99)');
+    expect(getComputedStyle(header.querySelector('h1, h2')!).fontSize).toBe('1.35rem');
     expect(getComputedStyle(header).marginBottom).toBe('1.45rem');
   }
+
+  const tooltip = getComputedStyle(document.querySelector('.context-tooltip')!);
+  expect(tooltip.backgroundColor).toBe('rgb(255, 253, 251)');
+  expect(tooltip.color).toBe('rgb(59, 55, 57)');
+});
+
+it('uses the calendar sidebar background for every contextual sidebar', () => {
+  document.body.innerHTML = `
+    <aside class="dashboard-sidebar"></aside>
+    <aside class="workspace-context-panel"></aside>
+    <aside class="scheduler-tray"></aside>`;
+
+  const calendarBackground = getComputedStyle(document.querySelector('.dashboard-sidebar')!).backgroundColor;
+  expect(calendarBackground).toBe('rgb(235, 229, 222)');
+  expect(getComputedStyle(document.querySelector('.workspace-context-panel')!).backgroundColor).toBe(calendarBackground);
+  expect(getComputedStyle(document.querySelector('.scheduler-tray')!).backgroundColor).toBe(calendarBackground);
 });
 
 it('aligns all seven day header boundaries with the scheduler lanes and closes Saturday', () => {
   document.body.innerHTML = `
-    <div class="scheduler-day-headers"><span></span>${Array.from({ length: 7 }, (_, index) =>
-      `<div class="${index === 6 ? 'is-last' : ''}"></div>`).join('')}<span class="scheduler-header-gutter"></span></div>
-    <div class="scheduler-scroll"><div class="scheduler-days"><div class="scheduler-day-lane"></div></div></div>`;
+    <div class="scheduler-scroll"><div class="scheduler-day-headers"><span class="scheduler-header-axis"></span>${Array.from({ length: 7 }, (_, index) =>
+      `<div class="${index === 6 ? 'is-last' : ''}"></div>`).join('')}</div>
+      <div class="scheduler-days"><div class="scheduler-day-lane"></div></div></div>`;
 
   const headers = document.querySelectorAll('.scheduler-day-headers > div');
   expect(getComputedStyle(headers[6]).borderRightWidth).toBe('1px');
   expect(getComputedStyle(document.querySelector('.scheduler-day-headers')!).gridTemplateColumns)
-    .toContain('var(--scheduler-right-gutter)');
+    .toBe('var(--scheduler-axis-width) repeat(7, minmax(0, 1fr))');
   expect(getComputedStyle(document.querySelector('.scheduler-days')!).marginRight)
-    .toBe('var(--scheduler-right-gutter)');
+    .toBe('0px');
+  expect(getComputedStyle(document.querySelector('.scheduler-day-headers')!).position).toBe('sticky');
   expect(getComputedStyle(document.querySelector('.scheduler-scroll')!).scrollbarWidth).toBe('thin');
 });
 
-it('keeps compact schedule titles readable and gives longer plans stronger typography', () => {
+it('uses the same visual typography for 30-minute and longer schedule blocks', () => {
   document.body.innerHTML = `
     <article class="scheduler-block"><div class="scheduler-block-topline"><span>08:00</span><em>D-1</em></div>
       <strong>긴 일정</strong><small>과목</small></article>
@@ -243,9 +261,28 @@ it('keeps compact schedule titles readable and gives longer plans stronger typog
       <strong>30분 일정</strong><small>과목</small></article>`;
 
   const [longTitle, compactTitle] = document.querySelectorAll('.scheduler-block > strong');
-  expect(parseFloat(getComputedStyle(longTitle).fontSize))
-    .toBeGreaterThan(parseFloat(getComputedStyle(compactTitle).fontSize));
-  expect(parseFloat(getComputedStyle(compactTitle).fontSize)).toBeGreaterThanOrEqual(0.64);
+  expect(getComputedStyle(compactTitle).fontSize).toBe(getComputedStyle(longTitle).fontSize);
+  expect(getComputedStyle(document.querySelector('.scheduler-block.is-half-hour')!).paddingTop)
+    .toBe(getComputedStyle(document.querySelector('.scheduler-block:not(.is-half-hour)')!).paddingTop);
+});
+
+it('uses the scheduler toggle design and aligned vertical position for both sidebars', () => {
+  document.body.innerHTML = `
+    <button class="panel-toggle panel-toggle-left"></button>
+    <button class="panel-toggle panel-toggle-left panel-bookmark"></button>
+    <button class="scheduler-tray-toggle"></button>
+    <aside class="scheduler-tray is-collapsed"><button class="scheduler-tray-toggle"></button></aside>`;
+
+  const calendarClose = getComputedStyle(document.querySelector('.panel-toggle-left:not(.panel-bookmark)')!);
+  const calendarOpen = getComputedStyle(document.querySelector('.panel-bookmark')!);
+  const schedulerClose = getComputedStyle(document.querySelector('body > .scheduler-tray-toggle')!);
+  const schedulerOpen = getComputedStyle(document.querySelector('.scheduler-tray.is-collapsed .scheduler-tray-toggle')!);
+  for (const style of [calendarClose, calendarOpen, schedulerClose, schedulerOpen]) {
+    expect(style.width).toBe('1.7rem');
+    expect(style.height).toBe('1.7rem');
+    expect(style.top).toBe('1rem');
+    expect(style.borderRadius).toBe('999px');
+  }
 });
 
 it('gives weekly focus one full-width track and keeps the add control compact', () => {
@@ -255,24 +292,32 @@ it('gives weekly focus one full-width track and keeps the add control compact', 
     </main></div>`;
 
   expect(getComputedStyle(document.querySelector('.weekly-focus')!).gridTemplateColumns).toBe('var(--left-panel-width) minmax(0, 1fr)');
-  expect(getComputedStyle(document.querySelector('.week-grid')!).gridTemplateColumns).toBe('repeat(7, minmax(10.5rem, 1fr))');
-  expect(getComputedStyle(document.querySelector('.week-grid')!).overflowX).toBe('auto');
+  expect(getComputedStyle(document.querySelector('.week-grid')!).gridTemplateColumns).toBe('repeat(7, minmax(0, 1fr))');
+  expect(getComputedStyle(document.querySelector('.week-grid')!).overflowX).toBe('hidden');
   expect(getComputedStyle(document.querySelector('.week-todo-column')!).display).toBe('flex');
   expect(parseFloat(getComputedStyle(document.querySelector('.week-add-todo')!).width)).toBeLessThanOrEqual(28.8);
 });
 
-it('collapses the sidebar to a zero-width rail and keeps date fields together in desktop editors', () => {
+it('keeps the closed calendar sidebar as a narrow toggle rail without overlaying the calendar', () => {
   document.body.innerHTML = `
     <div class="dashboard-layout left-panel-closed">
       <aside class="dashboard-left"><button class="panel-toggle panel-bookmark"></button></aside>
       <main></main>
-    </div>
+    </div>`;
+
+  expect(getComputedStyle(document.querySelector('.dashboard-layout')!).getPropertyValue('--left-panel-width').trim()).toBe('2.6rem');
+  expect(getComputedStyle(document.querySelector('.panel-bookmark')!).position).toBe('absolute');
+  expect(getComputedStyle(document.querySelector('.panel-bookmark')!).right).toBe('50%');
+  expect(getComputedStyle(document.querySelector('.panel-bookmark')!).transform).toContain('translateX(50%)');
+  expect(getComputedStyle(document.querySelector('.dashboard-left')!).overflow).toBe('hidden');
+});
+
+it('keeps date fields together in desktop editors', () => {
+  document.body.innerHTML = `
     <aside class="dashboard-right"><section class="todo-editor">
       <div class="todo-date-grid"><label><input type="date"></label><label><input type="date"></label></div>
     </section></aside>`;
 
-  expect(getComputedStyle(document.querySelector('.dashboard-layout')!).getPropertyValue('--left-panel-width').trim()).toBe('0rem');
-  expect(getComputedStyle(document.querySelector('.panel-bookmark')!).position).toBe('fixed');
   expect(getComputedStyle(document.querySelector('.dashboard-right .todo-date-grid')!).gridTemplateColumns)
     .toBe('repeat(2, minmax(0, 1fr))');
   expect(parseFloat(getComputedStyle(document.querySelector('.todo-date-grid input')!).minWidth)).toBe(0);

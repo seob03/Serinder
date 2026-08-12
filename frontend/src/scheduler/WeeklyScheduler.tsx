@@ -1,7 +1,11 @@
-import { useMemo, useRef, useState, type CSSProperties, type DragEvent, type PointerEvent } from 'react';
+import { useMemo, useRef, useState, type CSSProperties, type DragEvent, type PointerEvent, type ReactNode } from 'react';
 import type { CalendarItem, ScheduleInput } from '../api/calendar';
 import { addDaysToDateKey, seoulDateKey } from '../dashboard/CalendarBoard';
 import { ChevronIcon } from '../dashboard/Icons';
+import { ContextHelp } from '../shell/ContextHelp';
+import { CalendarModeTabs, type CalendarMode } from '../dashboard/CalendarModeTabs';
+import { WeekNavigator } from '../dashboard/WeekNavigator';
+import { CALENDAR_DRAG_TYPE } from '../todos/todoScheduling';
 import {
   buildPlan,
   ddayLabel,
@@ -28,6 +32,9 @@ interface WeeklySchedulerProps {
   onCurrentWeek(): void;
   onNextWeek(): void;
   onUpdatePlan(item: CalendarItem, plan: ScheduleInput): void;
+  mode: CalendarMode;
+  onModeChange(mode: CalendarMode): void;
+  librarySlot?: ReactNode;
 }
 
 interface SchedulerDragState {
@@ -51,8 +58,8 @@ export function WeeklyScheduler(props: WeeklySchedulerProps) {
   const [trayActive, setTrayActive] = useState(false);
   const [dropPreview, setDropPreview] = useState<DropPreview | null>(null);
   const today = seoulDateKey(new Date().toISOString());
-  const planned = props.items.filter((item) => item.plannedStartAt && item.plannedEndAt);
-  const unplanned = props.items.filter((item) => !item.plannedStartAt || !item.plannedEndAt);
+  const planned = props.items.filter((item) => !item.inLibrary && item.plannedStartAt && item.plannedEndAt);
+  const unplanned = props.items.filter((item) => !item.inLibrary && (!item.plannedStartAt || !item.plannedEndAt));
   const rangeLabel = `${shortDate(props.weekDates[0])} – ${shortDate(props.weekDates[6])}`;
 
   const groupedUnplanned = useMemo(() => props.weekDates.map((date) => ({
@@ -61,7 +68,8 @@ export function WeeklyScheduler(props: WeeklySchedulerProps) {
   })).filter((group) => group.items.length), [props.weekDates, unplanned]);
 
   const findDragged = (event: DragEvent) => {
-    const key = event.dataTransfer.getData(DRAG_TYPE) || dragStateRef.current?.key;
+    const key = event.dataTransfer.getData(DRAG_TYPE) || event.dataTransfer.getData(CALENDAR_DRAG_TYPE)
+      || dragStateRef.current?.key;
     return props.items.find((item) => itemKey(item) === key);
   };
 
@@ -98,7 +106,16 @@ export function WeeklyScheduler(props: WeeklySchedulerProps) {
     dragState?.fromGrid ? 'is-return-ready' : '',
   ].filter(Boolean).join(' ');
 
-  return <div className={`weekly-scheduler${trayOpen ? '' : ' is-tray-collapsed'}`}>
+  return <div className={`weekly-scheduler${trayOpen ? '' : ' is-tray-collapsed'}`}
+    onDragStart={(event) => {
+      if (dragStateRef.current) return;
+      const key = event.dataTransfer.getData(CALENDAR_DRAG_TYPE);
+      const item = props.items.find((candidate) => itemKey(candidate) === key);
+      if (!item) return;
+      const next = { key, duration: SCHEDULER_DEFAULT_DURATION, grabOffsetMinutes: 0, fromGrid: false };
+      dragStateRef.current = next;
+      setDragState(next);
+    }}>
     <aside id="scheduler-tray" className={trayClass}
       onDragOver={(event) => {
         if (!dragStateRef.current?.fromGrid) return;
@@ -124,18 +141,18 @@ export function WeeklyScheduler(props: WeeklySchedulerProps) {
 
       {trayOpen ? <>
         <header className="scheduler-intro context-panel-header">
-          <p className="eyebrow">TIME TABLE</p>
-          <h1>Weekly Scheduler</h1>
-          <p className="context-description">배치한 Todo를 바탕으로 한 주의 흐름을 계획해 보세요.{' '}
-            요일과 시간을 옮기면 캘린더와 Todo에도 함께 반영돼요.</p>
+          <div className="context-eyebrow-row">
+            <p className="eyebrow">TIME TABLE</p>
+            <ContextHelp id="scheduler-intro-tooltip" label="Todo 시간표 안내">
+              배치한 Todo를 바탕으로 한 주의 흐름을 계획해 보세요.
+            </ContextHelp>
+          </div>
+          <h2>Todo 시간표</h2>
         </header>
-        <div className="scheduler-week-switcher" aria-label="주차 이동">
-          <button type="button" aria-label="이전 주" onClick={props.onPreviousWeek}>‹</button>
-          <button className="scheduler-week-current" type="button" onClick={props.onCurrentWeek}>
-            <span>{rangeLabel}</span><small>이번 주로 이동</small>
-          </button>
-          <button type="button" aria-label="다음 주" onClick={props.onNextWeek}>›</button>
-        </div>
+        <CalendarModeTabs value={props.mode} onChange={props.onModeChange} />
+        <WeekNavigator className="scheduler-week-switcher" label={rangeLabel}
+          onPrevious={props.onPreviousWeek} onCurrent={props.onCurrentWeek} onNext={props.onNextWeek} />
+        {props.librarySlot}
         <header className="scheduler-tray-heading">
           <div><span className="eyebrow">UNSCHEDULED</span><h2>미배치 Todo</h2></div>
           <div className="scheduler-tray-meta">
@@ -143,8 +160,9 @@ export function WeeklyScheduler(props: WeeklySchedulerProps) {
               aria-label="미배치 Todo 표시 범위 안내"
               aria-describedby="scheduler-unplanned-scope-tooltip">
               <span aria-hidden="true">i</span>
-              <span id="scheduler-unplanned-scope-tooltip" className="scheduler-scope-tooltip" role="tooltip">
-                현재 보고 있는 주의 미배치 Todo만 표시됩니다.
+              <span id="scheduler-unplanned-scope-tooltip" className="scheduler-scope-tooltip" role="tooltip"
+                aria-label="미배치 Todo 안내 내용">
+                현재 보고 있는 주의 미배치 Todo만 표시됩니다. 요일과 시간을 옮기면 캘린더와 Todo에도 함께 반영돼요.
               </span>
             </button>
             <span className="scheduler-unplanned-count">{unplanned.length}</span>
@@ -161,23 +179,22 @@ export function WeeklyScheduler(props: WeeklySchedulerProps) {
           </section>)}
         </div>
         {props.error && <p className="scheduler-error" role="alert">{props.error}</p>}
-      </> : <span className="scheduler-collapsed-label">미배치</span>}
+      </> : null}
       {dragState?.fromGrid && <div className="scheduler-return-overlay" aria-hidden="true">
         <span>시간표에서 빼려면</span><strong>여기에 놓기</strong>
       </div>}
     </aside>
 
     <section className="scheduler-grid-section" aria-label="주간 시간표">
-      <div className="scheduler-day-headers">
-        <span aria-hidden="true" />
-        {props.weekDates.map((date, index) => <div key={date}
-          className={`${date === today ? 'is-today ' : ''}${index === 6 ? 'is-last' : ''}`.trim()}>
-          <span>{DAY_NAMES[index]}요일</span><strong>{Number(date.slice(-2))}</strong>
-          {date === today && <small>오늘</small>}
-        </div>)}
-        <span className="scheduler-header-gutter" aria-hidden="true" />
-      </div>
       <div className="scheduler-scroll">
+        <div className="scheduler-day-headers">
+          <span className="scheduler-header-axis" aria-hidden="true" />
+          {props.weekDates.map((date, index) => <div key={date}
+            className={`${date === today ? 'is-today ' : ''}${index === 6 ? 'is-last' : ''}`.trim()}>
+            <span>{DAY_NAMES[index]}요일</span><strong>{Number(date.slice(-2))}</strong>
+            {date === today && <small>오늘</small>}
+          </div>)}
+        </div>
         <div className="scheduler-time-axis">
           {timeLabels().map(({ minute, label }) => <span key={minute}
             className={minute === SCHEDULER_START_MINUTES ? 'is-first' : minute === SCHEDULER_END_MINUTES ? 'is-last' : ''}
@@ -267,7 +284,7 @@ function DayLane({ date, today, items, preview, dragState, onDrop, onPreview, on
       const position = layout.get(itemKey(item)) ?? { lane: 0, laneCount: 1 };
       const width = 100 / position.laneCount;
       return <div key={itemKey(item)}
-        className={`scheduler-block${duration <= 60 ? ' is-compact' : ''}${duration === 30 ? ' is-half-hour' : ''}${overdue ? ' is-overdue' : ''}`}
+        className={`scheduler-block${overdue ? ' is-overdue' : ''}`}
         draggable onDragStart={(event) => onDragStart(item, event)} onDragEnd={onDragEnd}
         style={{
           '--item-color': item.color,

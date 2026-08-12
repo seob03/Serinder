@@ -25,18 +25,31 @@ import { WeeklyItemDialog } from './WeeklyItemDialog';
 import { ItemContextMenu } from './ItemContextMenu';
 import { ChevronIcon } from './Icons';
 import { ConfirmDialog } from './ConfirmDialog';
+import type { CalendarMode } from './CalendarModeTabs';
 
 const SIDEBAR_WIDTH_STORAGE_KEY = 'serinder.dashboard-sidebar-width';
-const DEFAULT_SIDEBAR_WIDTH = 216;
+const DEFAULT_SIDEBAR_WIDTH = 224;
 const MIN_SIDEBAR_WIDTH = 184;
-const MAX_SIDEBAR_WIDTH = 288;
+const MAX_SIDEBAR_WIDTH = 272;
 
-export function DashboardPage() {
+interface DashboardPageProps {
+  mode?: 'month' | 'week';
+  onModeChange?(mode: CalendarMode): void;
+  weekStart?: string;
+  onWeekStartChange?(weekStart: string): void;
+  intent?: { type: 'create-library' } | { type: 'select-library'; item: CalendarItem } | null;
+  onIntentConsumed?(): void;
+}
+
+export function DashboardPage({ mode, onModeChange, weekStart: controlledWeekStart,
+  onWeekStartChange, intent, onIntentConsumed }: DashboardPageProps = {}) {
   const today = useMemo(() => new Date(), []);
   const todayKey = useMemo(() => seoulDateKey(today.toISOString()), [today]);
   const [month, setMonth] = useState(() => dateFromKey(`${todayKey.slice(0, 7)}-01`));
-  const [calendarView, setCalendarView] = useState<'month' | 'week'>('month');
-  const [weekStart, setWeekStart] = useState(() => startOfWeekKey(todayKey));
+  const [internalCalendarView, setInternalCalendarView] = useState<'month' | 'week'>('month');
+  const calendarView = mode ?? internalCalendarView;
+  const [internalWeekStart, setInternalWeekStart] = useState(() => startOfWeekKey(todayKey));
+  const weekStart = controlledWeekStart ?? internalWeekStart;
   const [selectedDate, setSelectedDate] = useState(todayKey);
   const [courses, setCourses] = useState<Course[]>([]);
   const [palette, setPalette] = useState<TodoColor[]>([]);
@@ -60,6 +73,13 @@ export function DashboardPage() {
   const placementSequence = useRef(new Map<string, number>());
   const calendarCache = useRef(new Map<string, CalendarItem[]>());
   const calendarCacheGeneration = useRef(0);
+
+  useEffect(() => {
+    if (!intent) return;
+    if (intent.type === 'create-library') setLibraryCreating(true);
+    else setSelectedItem(intent.item);
+    onIntentConsumed?.();
+  }, [intent, onIntentConsumed]);
 
   useEffect(() => {
     let active = true;
@@ -162,6 +182,17 @@ export function DashboardPage() {
   function invalidateCalendarCache() {
     calendarCacheGeneration.current += 1;
     calendarCache.current.clear();
+  }
+
+  function changeCalendarMode(next: CalendarMode) {
+    onModeChange?.(next);
+    if (next !== 'placement' && mode === undefined) setInternalCalendarView(next);
+  }
+
+  function changeWeekStart(next: string | ((current: string) => string)) {
+    const resolved = typeof next === 'function' ? next(weekStart) : next;
+    if (controlledWeekStart === undefined) setInternalWeekStart(resolved);
+    onWeekStartChange?.(resolved);
   }
 
   function replaceItem(updated: CalendarItem) {
@@ -546,7 +577,7 @@ export function DashboardPage() {
 
   function showMonth() {
     setMonth(dateFromKey(`${weekStart.slice(0, 7)}-01`));
-    setCalendarView('month');
+    changeCalendarMode('month');
     clearTransientPanels();
   }
 
@@ -625,7 +656,7 @@ export function DashboardPage() {
     calendarView === 'week' ? 'weekly-focus' : 'right-panel-open'}`;
 
   const layoutStyle = {
-    '--left-panel-width': `${leftPanelVisible ? leftPanelWidth : 0}px`,
+    '--left-panel-width': leftPanelVisible ? `${leftPanelWidth}px` : '2.6rem',
   } as CSSProperties;
 
   return <><div className={layoutClass} style={layoutStyle}
@@ -641,6 +672,7 @@ export function DashboardPage() {
         onDeleteFolder={removeFolder} onMoveTodo={moveToLibrary} onReorderTodoItems={reorderLibrary}
         onReorderFolders={reorderFolders}
         interactionResetKey={calendarView}
+        calendarMode={calendarView} onCalendarModeChange={changeCalendarMode}
         recurringSchedules={recurringSchedules} onCreateRecurring={addRecurring}
         onUpdateRecurring={changeRecurring} onDeleteRecurring={removeRecurring}
         palette={palette} onAddColor={addPaletteColor} onUpdateColor={changePaletteColor}
@@ -658,20 +690,19 @@ export function DashboardPage() {
         onNext={() => setMonth(new Date(month.getFullYear(), month.getMonth() + 1, 1))}
         onToday={() => { setMonth(dateFromKey(`${todayKey.slice(0, 7)}-01`)); setSelectedDate(todayKey); }}
         onExpandWeek={() => {
-          setWeekStart(startOfWeekKey(selectedDate));
-          setCalendarView('week');
+          changeWeekStart(startOfWeekKey(selectedDate));
+          changeCalendarMode('week');
           clearTransientPanels();
         }}
         onContextMenu={showContextMenu}
         onDropItem={(itemKey, date) => void moveDroppedTodo(itemKey, date)}
         onSelectDate={(date) => { setSelectedDate(date); setSelectedItem(null); setCreating(false); }}
         onSelectItem={selectItem} /> : <WeekBoard weekStart={weekStart} items={visibleItems} selectedDate={selectedDate}
-        onPrevious={() => setWeekStart((current) => addDaysToDateKey(current, -7))}
-        onNext={() => setWeekStart((current) => addDaysToDateKey(current, 7))}
+        onPrevious={() => changeWeekStart((current) => addDaysToDateKey(current, -7))}
+        onNext={() => changeWeekStart((current) => addDaysToDateKey(current, 7))}
         onThisWeek={() => {
-          setWeekStart(startOfWeekKey(todayKey)); setSelectedDate(todayKey);
+          changeWeekStart(startOfWeekKey(todayKey)); setSelectedDate(todayKey);
         }}
-        onShowMonth={showMonth}
         onToggle={(item) => void toggleCompletion(item)}
         onCreate={(date) => { setSelectedDate(date); setSelectedItem(null); setCreating(true); }}
         onDropItem={(itemKey, date) => void moveDroppedTodo(itemKey, date)}
