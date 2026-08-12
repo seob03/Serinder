@@ -24,7 +24,8 @@ it('switches between global workspaces and exposes the current location', () => 
   fireEvent.click(screen.getByRole('button', { name: '시간 배치' }));
   expect(screen.getByRole('heading', { name: 'Todo 시간표', level: 2 })).toBeInTheDocument();
   expect(screen.getByRole('tooltip', { name: 'Todo 시간표 안내 내용' }))
-    .toHaveTextContent('배치한 Todo를 바탕으로 한 주의 흐름을 계획해 보세요.');
+    .toHaveTextContent('작성한 Todo를 바탕으로 한 주의 시간표를 만들 수 있어요. '
+      + 'Todo를 잡고 직접 시간표에 옮겨보세요!');
   expect(document.querySelector('.context-description')).not.toBeInTheDocument();
   expect(screen.getByRole('heading', { name: '미배치 Todo', level: 2 })).toBeInTheDocument();
   expect(calendar).toHaveAttribute('aria-current', 'page');
@@ -75,6 +76,8 @@ it('reveals the global menu from the left edge and lets the contextual toggle pi
   const rail = document.querySelector('.app-rail')!;
   const pin = screen.getByRole('button', { name: '공통 메뉴바 고정' });
 
+  expect(pin.closest('#dashboard-sidebar')).not.toBeNull();
+
   expect(shell).toHaveAttribute('data-rail-pinned', 'false');
   expect(shell).toHaveAttribute('data-rail-visible', 'false');
   expect(rail).toHaveAttribute('aria-hidden', 'true');
@@ -98,4 +101,12 @@ it('reveals the global menu from the left edge and lets the contextual toggle pi
   fireEvent.click(screen.getByRole('button', { name: '공통 메뉴바 자동 숨김' }));
   expect(document.querySelector('.serinder-shell')).toHaveAttribute('data-rail-pinned', 'false');
   expect(document.querySelector('.serinder-shell')).toHaveAttribute('data-rail-visible', 'false');
+});
+
+it('hides the global menu pin control together with a collapsed contextual sidebar', () => {
+  render(<AppShell userEmail="student@serinder.dev" onLogout={vi.fn()} />);
+
+  expect(screen.getByRole('button', { name: '공통 메뉴바 고정' })).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: '왼쪽 패널 닫기' }));
+  expect(screen.queryByRole('button', { name: '공통 메뉴바 고정' })).not.toBeInTheDocument();
 });

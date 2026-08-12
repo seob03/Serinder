@@ -5577,7 +5577,7 @@ button:disabled {
   display: flex;
   flex-direction: column;
   min-width: 0;
-  padding: 2rem 1rem 0.9rem;
+  padding: 2rem 1.2rem 0.9rem;
   overflow: hidden;
   background: #ebe5de;
   border-right: 1px solid #d8cec3;
@@ -6208,7 +6208,7 @@ button:disabled {
 }
 
 .rail-visibility-toggle {
-  position: fixed;
+  position: absolute;
   top: 0.65rem;
   left: 0.78rem;
   z-index: 75;
@@ -6248,15 +6248,26 @@ button:disabled {
   stroke-width: 1.7;
 }
 
-.serinder-shell[data-rail-visible='true'] .rail-visibility-toggle,
-.serinder-shell[data-rail-pinned='true'] .rail-visibility-toggle {
-  left: calc(4.75rem + 0.78rem);
-}
-
 .workspace-context-panel,
 .dashboard-sidebar .sidebar-scroll-content,
 .scheduler-tray.is-open {
+  position: relative;
   padding-top: 3.25rem;
+}
+
+.week-todo-column .drag-grip {
+  width: 0.72rem;
+  font-size: 0.72rem;
+  letter-spacing: -0.14rem;
+}
+
+.week-todo-column .today-item {
+  grid-template-columns: auto minmax(0, 1fr) 0.72rem;
+}
+
+.sidebar-todo-list .library-todo-content .overflow-title,
+.sidebar-todo-list .library-todo-content .overflow-title-track {
+  font-size: 0.72rem;
 }
 
 @media (max-width: 720px) {

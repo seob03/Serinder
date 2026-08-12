@@ -352,7 +352,7 @@ it('keeps compact cards to the title and deadline without time or arrow controls
     error="" onToggle={vi.fn()} onSelect={vi.fn()} onCreate={vi.fn()} onReorder={vi.fn()} />);
   expect(screen.queryByText('09:00–11:00')).not.toBeInTheDocument();
   expect(screen.getByRole('button', { name: '시간 일정 일정 열기' }))
-    .toHaveTextContent('시간 일정미분류•기타오늘 마감');
+    .toHaveTextContent('시간 일정미분류•기타D-DAY');
   expect(screen.queryByRole('button', { name: /위로 이동|아래로 이동/ })).not.toBeInTheDocument();
   vi.useRealTimers();
 });

@@ -37,7 +37,7 @@ export function ItemDetail({
       <div><dt>시작</dt><dd>{formatDateTime(originalStart, item.allDay)}</dd></div>
       <div><dt>마감</dt><dd>{item.endsAt ? formatDeadline(item.endsAt, item.allDay) : '마감 없음'}</dd></div>
       {deadline && <div><dt>상태</dt><dd className="deadline-status">{deadline}
-        {deadline.startsWith('마감까지') && <span> (오늘 기준)</span>}</dd></div>}
+        {deadline.startsWith('D-') && <span> (오늘 기준)</span>}</dd></div>}
     </dl>
     <label className="readonly-field">강좌
       <input aria-label="강좌" value={item.courseName ?? ''} disabled /></label>

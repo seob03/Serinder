@@ -528,7 +528,7 @@ it('shows importance beside deadline metadata without prefixing the title', () =
   expect(screen.getByTitle('시험 준비')).toHaveTextContent('시험 준비');
   expect(screen.getByTitle('시험 준비')).not.toHaveTextContent('★');
   const metadata = screen.getByTestId('todo-card-meta');
-  expect(within(metadata).getByText('마감까지 4일')).toBeInTheDocument();
+  expect(within(metadata).getByText('D-4')).toBeInTheDocument();
   expect(screen.getByLabelText('중요 일정')).toHaveClass('important-badge');
   expect(metadata).toHaveClass('todo-card-meta');
   vi.useRealTimers();
@@ -557,7 +557,7 @@ it('keeps the deadline and a single-line hover-reveal course name on compact car
   const course = screen.getByTitle(courseName);
   expect(course).toHaveClass('overflow-title', 'course-name');
   expect(course.querySelector('.overflow-title-measure')).toHaveTextContent(courseName);
-  expect(screen.getByText('마감까지 4일')).toBeInTheDocument();
+  expect(screen.getByText('D-4')).toBeInTheDocument();
   expect(screen.queryByText(/오늘 기준/)).not.toBeInTheDocument();
   expect(screen.queryByText('미분류•기타')).not.toBeInTheDocument();
   expect(screen.queryByText('할 일')).not.toBeInTheDocument();

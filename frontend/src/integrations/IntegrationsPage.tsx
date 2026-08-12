@@ -7,7 +7,7 @@ import { CalendarIcon, NoticeIcon } from '../dashboard/Icons';
 import { EcampusSyncDialog, type EcampusSyncMode } from '../import/EcampusSyncDialog';
 import { ContextHelp } from '../shell/ContextHelp';
 
-export function IntegrationsPage() {
+export function IntegrationsPage({ railControl }: { railControl?: ReactNode } = {}) {
   const [subscription, setSubscription] = useState<CalendarSubscription>({ configured: false });
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -36,6 +36,7 @@ export function IntegrationsPage() {
 
   return <div className="workspace-layout integrations-workspace">
     <aside className="workspace-context-panel integrations-context" aria-label="연동 상태">
+      {railControl}
       <header className="context-panel-header">
         <div className="context-eyebrow-row">
           <p className="eyebrow">CONNECTIONS</p>

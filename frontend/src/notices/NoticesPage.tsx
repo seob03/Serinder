@@ -1,10 +1,10 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import DOMPurify from 'dompurify';
 import { getEcampusNotices, type EcampusNotice } from '../api/ecampus';
 import { EcampusSyncDialog } from '../import/EcampusSyncDialog';
 import { ContextHelp } from '../shell/ContextHelp';
 
-export function NoticesPage() {
+export function NoticesPage({ railControl }: { railControl?: ReactNode } = {}) {
   const [notices, setNotices] = useState<EcampusNotice[]>([]);
   const [lastSyncedAt, setLastSyncedAt] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
@@ -54,6 +54,7 @@ export function NoticesPage() {
 
   return <div className="workspace-layout notices-workspace">
     <aside className="workspace-context-panel notice-filters" aria-label="공지 필터">
+      {railControl}
       <header className="context-panel-header">
         <div className="context-eyebrow-row">
           <p className="eyebrow">NOTICE CENTER</p>

@@ -39,31 +39,32 @@ export function AppShell({ userEmail, onLogout }: AppShellProps) {
     if (!railPinned) setRailRevealed(false);
   }
 
+  const railControl = <button className="rail-visibility-toggle" type="button"
+    aria-label={railPinned ? '공통 메뉴바 자동 숨김' : '공통 메뉴바 고정'}
+    aria-pressed={railPinned} title={railPinned ? '공통 메뉴바 자동 숨김 사용' : '공통 메뉴바 항상 열기'}
+    onClick={() => { setRailPinned((pinned) => !pinned); setRailRevealed(false); }}>
+    <svg aria-hidden="true" viewBox="0 0 24 24">
+      <rect x="3.5" y="4" width="17" height="16" rx="2.5" />
+      <path d="M8.5 4v16" />
+    </svg>
+  </button>;
+
   return <div className="serinder-shell" data-rail-pinned={railPinned} data-rail-visible={railVisible}>
     <div className="app-rail-layer" onPointerLeave={() => { if (!railPinned) setRailRevealed(false); }}>
       <button className="app-rail-reveal-zone" type="button" aria-label="공통 메뉴바 열기"
         onPointerEnter={() => setRailRevealed(true)} onFocus={() => setRailRevealed(true)} />
       <AppRail activeWorkspace={activeWorkspace} onNavigate={navigate}
         userEmail={userEmail} onLogout={onLogout} hidden={!railVisible} />
-      <button className="rail-visibility-toggle" type="button"
-        aria-label={railPinned ? '공통 메뉴바 자동 숨김' : '공통 메뉴바 고정'}
-        aria-pressed={railPinned} title={railPinned ? '공통 메뉴바 자동 숨김 사용' : '공통 메뉴바 항상 열기'}
-        onClick={() => { setRailPinned((pinned) => !pinned); setRailRevealed(false); }}>
-        <svg aria-hidden="true" viewBox="0 0 24 24">
-          <rect x="3.5" y="4" width="17" height="16" rx="2.5" />
-          <path d="M8.5 4v16" />
-        </svg>
-      </button>
     </div>
     <div className="serinder-workspace" data-workspace={activeWorkspace}>
       {activeWorkspace === 'calendar' && (calendarMode === 'placement'
         ? <SchedulerPage mode={calendarMode} onModeChange={setCalendarMode}
-          weekStart={weekStart} onWeekStartChange={setWeekStart} />
+          weekStart={weekStart} onWeekStartChange={setWeekStart} railControl={railControl} />
         : <DashboardPage mode={calendarMode} onModeChange={setCalendarMode}
-          weekStart={weekStart} onWeekStartChange={setWeekStart} />)}
-      {activeWorkspace === 'notices' && <NoticesPage />}
-      {activeWorkspace === 'agent' && <AgentPage />}
-      {activeWorkspace === 'integrations' && <IntegrationsPage />}
+          weekStart={weekStart} onWeekStartChange={setWeekStart} railControl={railControl} />)}
+      {activeWorkspace === 'notices' && <NoticesPage railControl={railControl} />}
+      {activeWorkspace === 'agent' && <AgentPage railControl={railControl} />}
+      {activeWorkspace === 'integrations' && <IntegrationsPage railControl={railControl} />}
     </div>
   </div>;
 }

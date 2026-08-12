@@ -221,6 +221,8 @@ it('uses shared typography while keeping the placement introduction close to its
   expect(getComputedStyle(document.querySelector('.workspace-context-panel .context-panel-header')!).marginBottom)
     .toBe('1.45rem');
   expect(getComputedStyle(document.querySelector('.scheduler-intro')!).marginBottom).toBe('0.62rem');
+  expect(getComputedStyle(document.querySelector('.scheduler-tray')!).paddingLeft).toBe('1.2rem');
+  expect(getComputedStyle(document.querySelector('.scheduler-tray')!).paddingRight).toBe('1.2rem');
 
   const tooltip = getComputedStyle(document.querySelector('.context-tooltip')!);
   expect(tooltip.backgroundColor).toBe('rgb(255, 253, 251)');
@@ -538,8 +540,8 @@ it('lays out the global rail, contextual panel, and workspace as separate layers
 it('expands the workspace only when the global menu is pinned and exposes a slim left-edge trigger', () => {
   document.body.innerHTML = `
     <div class="serinder-shell" data-rail-pinned="false" data-rail-visible="false">
-      <div class="app-rail-layer"><button class="app-rail-reveal-zone"></button><aside class="app-rail"></aside><button class="rail-visibility-toggle"></button></div>
-      <div class="serinder-workspace"></div>
+      <div class="app-rail-layer"><button class="app-rail-reveal-zone"></button><aside class="app-rail"></aside></div>
+      <div class="serinder-workspace"><aside class="workspace-context-panel"><button class="rail-visibility-toggle"></button></aside></div>
     </div>`;
 
   const shell = document.querySelector('.serinder-shell')!;
@@ -548,12 +550,21 @@ it('expands the workspace only when the global menu is pinned and exposes a slim
   const toggle = getComputedStyle(document.querySelector('.rail-visibility-toggle')!);
   expect(rail.transform).not.toBe('none');
   expect(trigger.width).toBe('0.5rem');
-  expect(toggle.position).toBe('fixed');
+  expect(toggle.position).toBe('absolute');
   expect(toggle.pointerEvents).toBe('auto');
 
   shell.setAttribute('data-rail-pinned', 'true');
   expect(getComputedStyle(shell).gridTemplateColumns).toBe('4.75rem minmax(0, 1fr)');
   expect(getComputedStyle(document.querySelector('.app-rail')!).transform).toBe('translateX(0)');
+});
+
+it('scales the weekly drag grip down and gives library titles a compact size', () => {
+  document.body.innerHTML = `
+    <article class="week-todo-column"><span class="drag-grip">⠿</span></article>
+    <ul class="sidebar-todo-list"><li><span class="library-todo-content"><span class="overflow-title">제목</span></span></li></ul>`;
+
+  expect(getComputedStyle(document.querySelector('.week-todo-column .drag-grip')!).fontSize).toBe('0.72rem');
+  expect(getComputedStyle(document.querySelector('.library-todo-content .overflow-title')!).fontSize).toBe('0.72rem');
 });
 
 it('gives the extracted RAG chat a full-height column surface', () => {

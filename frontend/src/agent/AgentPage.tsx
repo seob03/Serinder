@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { SerinderAiChat } from '../ai/SerinderAiChat';
 import { ContextHelp } from '../shell/ContextHelp';
 
@@ -11,7 +11,7 @@ interface PlanPreview {
   request: string;
 }
 
-export function AgentPage() {
+export function AgentPage({ railControl }: { railControl?: ReactNode } = {}) {
   const [mode, setMode] = useState<AiMode>('rag');
   const [selectedCourses, setSelectedCourses] = useState<string[]>([]);
   const [request, setRequest] = useState('');
@@ -32,6 +32,7 @@ export function AgentPage() {
 
   return <div className="workspace-layout agent-workspace">
     <aside className="workspace-context-panel agent-context" aria-label="AI 작업 설정">
+      {railControl}
       <header className="context-panel-header">
         <div className="context-eyebrow-row">
           <p className="eyebrow">AI WORKSPACE</p>

@@ -4,9 +4,9 @@ export function deadlineLabel(deadlineAt: string | null, today: string, allDay =
   if (!deadlineAt) return null;
   const deadline = seoulDateKey(deadlineAt);
   const days = ordinal(deadline) - ordinal(today) - (allDay ? 1 : 0);
-  if (days > 0) return `마감까지 ${days}일`;
-  if (days === 0) return '오늘 마감';
-  return `${Math.abs(days)}일 지남`;
+  if (days > 0) return `D-${days}`;
+  if (days === 0) return 'D-DAY';
+  return `D+${Math.abs(days)}`;
 }
 
 function ordinal(date: string) {
