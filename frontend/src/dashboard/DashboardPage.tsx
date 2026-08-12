@@ -26,23 +26,20 @@ import { ItemContextMenu } from './ItemContextMenu';
 import { ChevronIcon } from './Icons';
 import { ConfirmDialog } from './ConfirmDialog';
 import type { CalendarMode } from './CalendarModeTabs';
-
-const SIDEBAR_WIDTH_STORAGE_KEY = 'serinder.dashboard-sidebar-width';
-const DEFAULT_SIDEBAR_WIDTH = 224;
-const MIN_SIDEBAR_WIDTH = 184;
-const MAX_SIDEBAR_WIDTH = 272;
+import {
+  clampSidebarWidth, DEFAULT_SIDEBAR_WIDTH, MAX_SIDEBAR_WIDTH, MIN_SIDEBAR_WIDTH,
+  readSidebarWidth, SIDEBAR_WIDTH_STORAGE_KEY,
+} from './sidebarSizing';
 
 interface DashboardPageProps {
   mode?: 'month' | 'week';
   onModeChange?(mode: CalendarMode): void;
   weekStart?: string;
   onWeekStartChange?(weekStart: string): void;
-  intent?: { type: 'create-library' } | { type: 'select-library'; item: CalendarItem } | null;
-  onIntentConsumed?(): void;
 }
 
 export function DashboardPage({ mode, onModeChange, weekStart: controlledWeekStart,
-  onWeekStartChange, intent, onIntentConsumed }: DashboardPageProps = {}) {
+  onWeekStartChange }: DashboardPageProps = {}) {
   const today = useMemo(() => new Date(), []);
   const todayKey = useMemo(() => seoulDateKey(today.toISOString()), [today]);
   const [month, setMonth] = useState(() => dateFromKey(`${todayKey.slice(0, 7)}-01`));
@@ -58,7 +55,6 @@ export function DashboardPage({ mode, onModeChange, weekStart: controlledWeekSta
   const [todoLibrary, setTodoLibrary] = useState<CalendarItem[]>([]);
   const [recurringSchedules, setRecurringSchedules] = useState<RecurringSchedule[]>([]);
   const [dataRevision, setDataRevision] = useState(0);
-  const [view, setView] = useState<'all' | 'remaining'>('all');
   const [leftPanelOpen, setLeftPanelOpen] = useState(true);
   const [leftPanelWidth, setLeftPanelWidth] = useState(readSidebarWidth);
   const [resizingLeftPanel, setResizingLeftPanel] = useState(false);
@@ -73,13 +69,6 @@ export function DashboardPage({ mode, onModeChange, weekStart: controlledWeekSta
   const placementSequence = useRef(new Map<string, number>());
   const calendarCache = useRef(new Map<string, CalendarItem[]>());
   const calendarCacheGeneration = useRef(0);
-
-  useEffect(() => {
-    if (!intent) return;
-    if (intent.type === 'create-library') setLibraryCreating(true);
-    else setSelectedItem(intent.item);
-    onIntentConsumed?.();
-  }, [intent, onIntentConsumed]);
 
   useEffect(() => {
     let active = true;
@@ -175,8 +164,7 @@ export function DashboardPage({ mode, onModeChange, weekStart: controlledWeekSta
     };
   }, [resizingLeftPanel]);
 
-  const visibleItems = items.filter((item) => view === 'all' || !item.completed);
-  const dayItems = itemsForDate(visibleItems, selectedDate);
+  const dayItems = itemsForDate(items, selectedDate);
   const leftPanelVisible = leftPanelOpen;
 
   function invalidateCalendarCache() {
@@ -666,8 +654,7 @@ export function DashboardPage({ mode, onModeChange, weekStart: controlledWeekSta
         onToggle={() => setLeftPanelVisible(!leftPanelVisible)} />
       <div id="dashboard-sidebar" className="sidebar-shell" data-open={leftPanelVisible}
         aria-hidden={!leftPanelVisible} inert={!leftPanelVisible}>
-        <Sidebar view={view} onView={setView}
-        folders={folders} todos={todoLibrary}
+        <Sidebar folders={folders} todos={todoLibrary}
         onCreateTodo={beginLibraryTodo} onCreateFolder={addFolder} onUpdateFolder={changeFolder}
         onDeleteFolder={removeFolder} onMoveTodo={moveToLibrary} onReorderTodoItems={reorderLibrary}
         onReorderFolders={reorderFolders}
@@ -682,10 +669,11 @@ export function DashboardPage({ mode, onModeChange, weekStart: controlledWeekSta
         aria-label="캘린더 사이드바 너비 조절" aria-orientation="vertical"
         aria-valuemin={MIN_SIDEBAR_WIDTH} aria-valuemax={MAX_SIDEBAR_WIDTH}
         aria-valuenow={leftPanelWidth} tabIndex={0}
-        onPointerDown={startSidebarResize} onKeyDown={resizeSidebarWithKeyboard} />}
+        onPointerDown={startSidebarResize} onDoubleClick={() => setLeftPanelWidth(DEFAULT_SIDEBAR_WIDTH)}
+        onKeyDown={resizeSidebarWithKeyboard} />}
     </div>
     <main className="dashboard-main">
-      {calendarView === 'month' ? <CalendarBoard month={month} items={visibleItems} selectedDate={selectedDate}
+      {calendarView === 'month' ? <CalendarBoard month={month} items={items} selectedDate={selectedDate}
         onPrevious={() => setMonth(new Date(month.getFullYear(), month.getMonth() - 1, 1))}
         onNext={() => setMonth(new Date(month.getFullYear(), month.getMonth() + 1, 1))}
         onToday={() => { setMonth(dateFromKey(`${todayKey.slice(0, 7)}-01`)); setSelectedDate(todayKey); }}
@@ -697,7 +685,7 @@ export function DashboardPage({ mode, onModeChange, weekStart: controlledWeekSta
         onContextMenu={showContextMenu}
         onDropItem={(itemKey, date) => void moveDroppedTodo(itemKey, date)}
         onSelectDate={(date) => { setSelectedDate(date); setSelectedItem(null); setCreating(false); }}
-        onSelectItem={selectItem} /> : <WeekBoard weekStart={weekStart} items={visibleItems} selectedDate={selectedDate}
+        onSelectItem={selectItem} /> : <WeekBoard weekStart={weekStart} items={items} selectedDate={selectedDate}
         onPrevious={() => changeWeekStart((current) => addDaysToDateKey(current, -7))}
         onNext={() => changeWeekStart((current) => addDaysToDateKey(current, 7))}
         onThisWeek={() => {
@@ -783,14 +771,6 @@ function dateFromKey(date: string) {
   return new Date(year, month - 1, day);
 }
 
-function clampSidebarWidth(width: number) {
-  return Math.min(MAX_SIDEBAR_WIDTH, Math.max(MIN_SIDEBAR_WIDTH, Math.round(width)));
-}
-
-function readSidebarWidth() {
-  const saved = Number(localStorage.getItem(SIDEBAR_WIDTH_STORAGE_KEY));
-  return Number.isFinite(saved) && saved > 0 ? clampSidebarWidth(saved) : DEFAULT_SIDEBAR_WIDTH;
-}
 
 function weeklyAddLabel(date: string) {
   const [year, month, day] = date.split('-').map(Number);

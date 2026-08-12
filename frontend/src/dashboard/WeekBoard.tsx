@@ -57,7 +57,7 @@ export function WeekBoard(props: WeekBoardProps) {
   }, []);
 
   return <section className="week-board" aria-label="주간 달력">
-    <header className="week-board-toolbar">
+    <header className="week-board-toolbar week-navigation-header">
       <WeekNavigator label={weekLabel(props.weekStart, weekEnd)} onPrevious={props.onPrevious}
         onCurrent={props.onThisWeek} onNext={props.onNext} />
     </header>

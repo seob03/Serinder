@@ -25,7 +25,7 @@ it('switches between global workspaces and exposes the current location', () => 
   expect(document.querySelector('.context-description')).not.toBeInTheDocument();
   expect(screen.getByRole('heading', { name: '미배치 Todo', level: 2 })).toBeInTheDocument();
   expect(calendar).toHaveAttribute('aria-current', 'page');
-  expect(screen.getByRole('heading', { name: '보관함', level: 2 })).toBeInTheDocument();
+  expect(screen.queryByRole('heading', { name: '보관함', level: 2 })).not.toBeInTheDocument();
   expect(screen.queryByRole('heading', { name: '반복 일정' })).not.toBeInTheDocument();
 
   fireEvent.click(screen.getByRole('button', { name: '주간 달력' }));
@@ -62,15 +62,4 @@ it('renders the selected Serinder logo asset in the rail brand mark', () => {
   const brand = screen.getByLabelText('Serinder');
   expect(brand.querySelector('img')).toHaveAttribute('src', '/serinder-logo.svg');
   expect(brand.querySelector('img')).toHaveAttribute('alt', '');
-});
-
-it('opens the existing library Todo creator after leaving time placement', () => {
-  render(<AppShell userEmail="student@serinder.dev" onLogout={vi.fn()} />);
-
-  fireEvent.click(screen.getByRole('button', { name: '시간 배치' }));
-  fireEvent.click(screen.getByRole('button', { name: '일정 또는 폴더 추가하기' }));
-  fireEvent.click(screen.getByRole('button', { name: '일정 생성하기' }));
-
-  expect(screen.getByRole('heading', { name: 'Todo 캘린더', level: 2 })).toBeInTheDocument();
-  expect(screen.getByRole('dialog', { name: '보관함 새 할 일' })).toBeInTheDocument();
 });
