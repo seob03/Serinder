@@ -2961,6 +2961,90 @@ button:disabled {
   gap: 0.5rem;
 }
 
+.todo-placement-summary {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 10.8rem;
+  align-items: center;
+  gap: 1rem;
+  margin-top: 1rem;
+  padding: 0.9rem 1rem;
+  background: #fbf5f3;
+  border: 1px solid #e6d7d8;
+  border-radius: 0.75rem;
+}
+
+.todo-placement-copy {
+  display: grid;
+  gap: 0.22rem;
+  min-width: 0;
+}
+
+.todo-placement-copy strong {
+  color: var(--color-burgundy);
+  font-size: 0.78rem;
+}
+
+.todo-placement-copy>span {
+  overflow: hidden;
+  color: var(--color-navy);
+  font-size: 0.84rem;
+  font-weight: 800;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.todo-placement-copy small {
+  color: var(--color-muted);
+  font-size: 0.66rem;
+  font-weight: 600;
+  line-height: 1.45;
+}
+
+.todo-placement-summary>label {
+  margin-top: 0;
+  color: #555d6e;
+  font-size: 0.72rem;
+}
+
+.todo-date-range {
+  margin-top: 1rem;
+  padding-top: 0.7rem;
+  border-top: 1px solid #eee6df;
+}
+
+.todo-date-range-toggle {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  padding: 0.25rem 0.1rem;
+  color: #555d6e;
+  background: transparent;
+  border: 0;
+  font-size: 0.78rem;
+  font-weight: 800;
+  text-align: left;
+}
+
+.todo-date-range-toggle span:last-child {
+  transition: transform 140ms ease;
+}
+
+.todo-date-range.is-open .todo-date-range-toggle span:last-child {
+  transform: rotate(180deg);
+}
+
+.todo-date-range .todo-date-grid {
+  margin-top: 0.15rem;
+}
+
+.todo-date-range>p {
+  margin: 0.55rem 0 0;
+  color: var(--color-muted);
+  font-size: 0.66rem;
+  line-height: 1.45;
+}
+
 .todo-date-grid label,
 .todo-date-grid input {
   min-width: 0;
@@ -5718,9 +5802,18 @@ button:disabled {
   border: 1px solid color-mix(in srgb, var(--item-color) 22%, #ded7d0);
   border-left: 3px solid var(--item-color);
   border-radius: 0.72rem;
+  width: 100%;
+  color: inherit;
+  font: inherit;
+  text-align: left;
 }
 
 .scheduler-unplanned-card:active { cursor: grabbing; }
+.scheduler-unplanned-card:focus-visible,
+.scheduler-block:focus-visible {
+  outline: 3px solid #7b233647;
+  outline-offset: 2px;
+}
 .scheduler-unplanned-card>div { display: grid; min-width: 0; gap: 0.16rem; }
 .scheduler-unplanned-card strong { overflow: hidden; font-size: 0.72rem; text-overflow: ellipsis; white-space: nowrap; }
 .scheduler-unplanned-card span { overflow: hidden; color: #7f7882; font-size: 0.6rem; text-overflow: ellipsis; white-space: nowrap; }
@@ -6099,24 +6192,6 @@ button:disabled {
   align-items: center;
   justify-content: center;
   gap: 0.4rem;
-}
-
-.week-navigator-edge b { display: none; font-size: 0.66rem; }
-.week-navigator.is-drag-active {
-  width: min(100%, 42rem);
-  grid-template-columns: minmax(8.5rem, 1fr) minmax(10rem, auto) minmax(8.5rem, 1fr);
-}
-.week-navigator.is-drag-active .week-navigator-edge {
-  color: #7b2336;
-  background: #fff9f8;
-  border: 1px dashed #bd8995;
-  border-radius: 0.62rem;
-}
-.week-navigator.is-drag-active .week-navigator-edge b { display: inline; }
-.week-navigator.is-drag-active .week-navigator-edge:hover {
-  background: #f0dde1;
-  border-style: solid;
-  box-shadow: 0 0.35rem 1rem #7b23361a;
 }
 
 .weekly-scheduler {

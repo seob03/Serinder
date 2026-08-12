@@ -39,6 +39,7 @@ interface WeeklySchedulerProps {
   onCurrentWeek(): void;
   onNextWeek(): void;
   onUpdatePlan(item: CalendarItem, plan: ScheduleInput): void;
+  onSelectItem(item: CalendarItem): void;
   mode: CalendarMode;
   onModeChange(mode: CalendarMode): void;
   railControl?: ReactNode;
@@ -84,7 +85,7 @@ export function WeeklyScheduler(props: WeeklySchedulerProps) {
     return props.items.find((item) => itemKey(item) === key) ?? dragStateRef.current?.item;
   };
 
-  function beginDrag(item: CalendarItem, event: DragEvent<HTMLDivElement>, fromGrid: boolean) {
+  function beginDrag(item: CalendarItem, event: DragEvent<HTMLElement>, fromGrid: boolean) {
     const duration = item.plannedStartAt && item.plannedEndAt
       ? (Date.parse(item.plannedEndAt) - Date.parse(item.plannedStartAt)) / 60_000
       : SCHEDULER_DEFAULT_DURATION;
@@ -227,6 +228,7 @@ export function WeeklyScheduler(props: WeeklySchedulerProps) {
           {groupedUnplanned.map((group) => <section key={group.date} className="scheduler-date-group">
             <h3>{dateHeading(group.date, today)}</h3>
             {group.items.map((item) => <UnplannedCard key={itemKey(item)} item={item} today={today}
+              onSelect={() => props.onSelectItem(item)}
               onDragStart={(event) => beginDrag(item, event, false)} onDragEnd={finishDrag} />)}
           </section>)}
         </div>
@@ -245,8 +247,7 @@ export function WeeklyScheduler(props: WeeklySchedulerProps) {
     <section className="scheduler-grid-section" aria-label="주간 시간표">
       <header className="week-board-toolbar week-navigation-header scheduler-week-header">
         <WeekNavigator label={rangeLabel}
-          onPrevious={props.onPreviousWeek} onCurrent={props.onCurrentWeek} onNext={props.onNextWeek}
-          dragActive={dragState !== null} onDragPrevious={props.onPreviousWeek} onDragNext={props.onNextWeek} />
+          onPrevious={props.onPreviousWeek} onCurrent={props.onCurrentWeek} onNext={props.onNextWeek} />
       </header>
       <div className="scheduler-scroll">
         <div className="scheduler-day-headers">
@@ -269,6 +270,7 @@ export function WeeklyScheduler(props: WeeklySchedulerProps) {
             dragState={dragState}
             onDragStart={(item, event) => beginDrag(item, event, true)}
             onDragEnd={finishDrag}
+            onSelect={props.onSelectItem}
             onPreview={setDropPreview}
             onDrop={(event, minutes) => {
               const item = findDragged(event);
@@ -289,27 +291,32 @@ export function WeeklyScheduler(props: WeeklySchedulerProps) {
   </div>;
 }
 
-function UnplannedCard({ item, today, onDragStart, onDragEnd }: {
+function UnplannedCard({ item, today, onSelect, onDragStart, onDragEnd }: {
   item: CalendarItem; today: string;
-  onDragStart(event: DragEvent<HTMLDivElement>): void; onDragEnd(): void;
+  onSelect(): void;
+  onDragStart(event: DragEvent<HTMLElement>): void; onDragEnd(): void;
 }) {
-  return <div className="scheduler-unplanned-card" draggable onDragStart={(event) => {
+  return <button type="button" className="scheduler-unplanned-card" draggable
+    aria-label={`${item.title} 상세보기`} onClick={onSelect} onDragStart={(event) => {
     useCardAsDragPreview(event, 'scheduler-unplanned-list');
     onDragStart(event);
   }} onDragEnd={onDragEnd}
     style={{ '--item-color': item.color } as CSSProperties}>
     <div><strong>{item.title}</strong><span>{item.courseName ?? '미분류•기타'}</span></div>
     <em>{ddayForItem(item, today)}</em>
-  </div>;
+  </button>;
 }
 
-function DayLane({ date, today, items, preview, dragState, onDrop, onPreview, onDragStart, onDragEnd, onResize }: {
+function DayLane({ date, today, items, preview, dragState, onDrop, onPreview, onDragStart, onDragEnd,
+  onSelect, onResize }: {
   date: string; today: string; items: CalendarItem[]; preview: DropPreview | null;
   dragState: SchedulerDragState | null;
   onDrop(event: DragEvent<HTMLDivElement>, minutes: number): void;
   onPreview(preview: DropPreview | null): void;
-  onDragStart(item: CalendarItem, event: DragEvent<HTMLDivElement>): void;
-  onDragEnd(): void; onResize(item: CalendarItem, endMinutes: number): void;
+  onDragStart(item: CalendarItem, event: DragEvent<HTMLElement>): void;
+  onDragEnd(): void;
+  onSelect(item: CalendarItem): void;
+  onResize(item: CalendarItem, endMinutes: number): void;
 }) {
   const layout = layoutOverlaps(items.map((item) => ({ id: itemKey(item),
     ...plannedMinutesRange(item.plannedStartAt!, item.plannedEndAt!),
@@ -350,6 +357,13 @@ function DayLane({ date, today, items, preview, dragState, onDrop, onPreview, on
       const width = 100 / position.laneCount;
       return <div key={itemKey(item)}
         className={`scheduler-block${overdue ? ' is-overdue' : ''}`}
+        role="button" tabIndex={0} aria-label={`${item.title} 상세보기`}
+        onClick={() => onSelect(item)}
+        onKeyDown={(event) => {
+          if (event.target !== event.currentTarget || (event.key !== 'Enter' && event.key !== ' ')) return;
+          event.preventDefault();
+          onSelect(item);
+        }}
         draggable onDragStart={(event) => onDragStart(item, event)} onDragEnd={onDragEnd}
         style={{
           '--item-color': item.color,
@@ -390,7 +404,7 @@ function ResizeHandle({ item, start, end, onResize }: {
     window.addEventListener('pointermove', move); window.addEventListener('pointerup', finish);
   }
   return <button type="button" className="scheduler-resize-handle" aria-label={`${item.title} 길이 조절`}
-    onPointerDown={begin}><span /></button>;
+    onClick={(event) => event.stopPropagation()} onPointerDown={begin}><span /></button>;
 }
 
 function itemKey(item: CalendarItem) { return `${item.type}:${item.id}`; }
