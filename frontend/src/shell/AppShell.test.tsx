@@ -1,9 +1,12 @@
 import { fireEvent, render, screen, within } from '@testing-library/react';
-import { expect, it, vi } from 'vitest';
+import { beforeEach, expect, it, vi } from 'vitest';
 import { AppShell } from './AppShell';
+
+beforeEach(() => localStorage.removeItem('serinder.app-rail-pinned'));
 
 it('switches between global workspaces and exposes the current location', () => {
   render(<AppShell userEmail="student@serinder.dev" onLogout={vi.fn()} />);
+  fireEvent.pointerEnter(screen.getByLabelText('공통 메뉴바 열기'));
 
   const navigation = within(screen.getByRole('navigation', { name: '주 작업공간' }));
   const calendar = navigation.getByRole('button', { name: '캘린더' });
@@ -58,8 +61,41 @@ it('switches between global workspaces and exposes the current location', () => 
 
 it('renders the selected Serinder logo asset in the rail brand mark', () => {
   render(<AppShell userEmail="student@serinder.dev" onLogout={vi.fn()} />);
+  fireEvent.pointerEnter(screen.getByLabelText('공통 메뉴바 열기'));
 
   const brand = screen.getByLabelText('Serinder');
   expect(brand.querySelector('img')).toHaveAttribute('src', '/serinder-logo.svg');
   expect(brand.querySelector('img')).toHaveAttribute('alt', '');
+});
+
+it('reveals the global menu from the left edge and lets the contextual toggle pin it open', () => {
+  const { unmount } = render(<AppShell userEmail="student@serinder.dev" onLogout={vi.fn()} />);
+  const shell = document.querySelector('.serinder-shell')!;
+  const layer = document.querySelector('.app-rail-layer')!;
+  const rail = document.querySelector('.app-rail')!;
+  const pin = screen.getByRole('button', { name: '공통 메뉴바 고정' });
+
+  expect(shell).toHaveAttribute('data-rail-pinned', 'false');
+  expect(shell).toHaveAttribute('data-rail-visible', 'false');
+  expect(rail).toHaveAttribute('aria-hidden', 'true');
+
+  fireEvent.pointerEnter(screen.getByLabelText('공통 메뉴바 열기'));
+  expect(shell).toHaveAttribute('data-rail-visible', 'true');
+  expect(rail).toHaveAttribute('aria-hidden', 'false');
+
+  fireEvent.pointerLeave(layer);
+  expect(shell).toHaveAttribute('data-rail-visible', 'false');
+
+  fireEvent.click(pin);
+  expect(pin).toHaveAttribute('aria-pressed', 'true');
+  expect(shell).toHaveAttribute('data-rail-pinned', 'true');
+  expect(shell).toHaveAttribute('data-rail-visible', 'true');
+  expect(localStorage.getItem('serinder.app-rail-pinned')).toBe('true');
+
+  unmount();
+  render(<AppShell userEmail="student@serinder.dev" onLogout={vi.fn()} />);
+  expect(document.querySelector('.serinder-shell')).toHaveAttribute('data-rail-pinned', 'true');
+  fireEvent.click(screen.getByRole('button', { name: '공통 메뉴바 자동 숨김' }));
+  expect(document.querySelector('.serinder-shell')).toHaveAttribute('data-rail-pinned', 'false');
+  expect(document.querySelector('.serinder-shell')).toHaveAttribute('data-rail-visible', 'false');
 });

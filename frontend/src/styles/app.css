@@ -6150,3 +6150,152 @@ button:disabled {
   .weekly-scheduler { grid-template-columns: var(--scheduler-sidebar-width, 16rem) minmax(0, 1fr); }
   .weekly-scheduler.is-tray-collapsed { grid-template-columns: 2.6rem minmax(0, 1fr); }
 }
+
+/* Auto-hiding global application rail */
+.serinder-shell {
+  grid-template-columns: 0 minmax(0, 1fr);
+  transition: grid-template-columns 180ms ease;
+}
+
+.serinder-shell[data-rail-pinned='true'] {
+  grid-template-columns: 4.75rem minmax(0, 1fr);
+}
+
+.serinder-workspace {
+  position: relative;
+}
+
+.app-rail-layer {
+  position: fixed;
+  inset: 0 auto 0 0;
+  z-index: 70;
+  width: 7.75rem;
+  height: 100vh;
+  pointer-events: none;
+}
+
+.app-rail {
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: 71;
+  transform: translateX(calc(-100% - 0.45rem));
+  opacity: 0;
+  pointer-events: none;
+  transition: transform 180ms ease, opacity 140ms ease, box-shadow 180ms ease;
+}
+
+.serinder-shell[data-rail-visible='true'] .app-rail,
+.serinder-shell[data-rail-pinned='true'] .app-rail {
+  transform: translateX(0);
+  opacity: 1;
+  pointer-events: auto;
+  box-shadow: 0.45rem 0 1.7rem #17233c26;
+}
+
+.app-rail-reveal-zone {
+  position: fixed;
+  inset: 0 auto 0 0;
+  z-index: 72;
+  width: 0.5rem;
+  padding: 0;
+  background: transparent;
+  border: 0;
+  opacity: 0;
+  pointer-events: auto;
+  cursor: default;
+}
+
+.rail-visibility-toggle {
+  position: fixed;
+  top: 0.65rem;
+  left: 0.78rem;
+  z-index: 75;
+  display: grid;
+  place-items: center;
+  width: 1.9rem;
+  height: 1.9rem;
+  padding: 0;
+  color: #7b2336;
+  background: #fffdfb;
+  border: 1px solid #d9cec5;
+  border-radius: 0.58rem;
+  box-shadow: 0 0.25rem 0.8rem #37222a12;
+  pointer-events: auto;
+  transition: left 180ms ease, color 140ms ease, background 140ms ease, border-color 140ms ease;
+}
+
+.rail-visibility-toggle:hover,
+.rail-visibility-toggle[aria-pressed='true'] {
+  color: #6c1e31;
+  background: #f8ecee;
+  border-color: #c79aa4;
+}
+
+.rail-visibility-toggle:focus-visible {
+  outline: 3px solid #7b233632;
+  outline-offset: 2px;
+}
+
+.rail-visibility-toggle svg {
+  width: 1.08rem;
+  height: 1.08rem;
+  fill: none;
+  stroke: currentColor;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: 1.7;
+}
+
+.serinder-shell[data-rail-visible='true'] .rail-visibility-toggle,
+.serinder-shell[data-rail-pinned='true'] .rail-visibility-toggle {
+  left: calc(4.75rem + 0.78rem);
+}
+
+.workspace-context-panel,
+.dashboard-sidebar .sidebar-scroll-content,
+.scheduler-tray.is-open {
+  padding-top: 3.25rem;
+}
+
+@media (max-width: 720px) {
+  .serinder-shell,
+  .serinder-shell[data-rail-pinned='true'] {
+    display: block;
+    padding-bottom: 4.85rem;
+  }
+
+  .app-rail-layer {
+    position: static;
+    width: 0;
+    height: 0;
+  }
+
+  .app-rail-reveal-zone,
+  .rail-visibility-toggle {
+    display: none;
+  }
+
+  .app-rail,
+  .serinder-shell[data-rail-visible='true'] .app-rail {
+    position: fixed;
+    top: auto;
+    right: 0;
+    bottom: 0;
+    left: 0;
+    width: 100%;
+    height: 4.85rem;
+    transform: none;
+    opacity: 1;
+    pointer-events: auto;
+  }
+
+  .workspace-context-panel,
+  .scheduler-tray.is-open {
+    padding-top: 2rem;
+  }
+
+  .dashboard-sidebar .sidebar-scroll-content {
+    padding-top: 1rem;
+  }
+}

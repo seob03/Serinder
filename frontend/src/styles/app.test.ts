@@ -526,12 +526,33 @@ it('lays out the global rail, contextual panel, and workspace as separate layers
 
   expect(getComputedStyle(document.querySelector('.serinder-shell')!).display).toBe('grid');
   expect(getComputedStyle(document.querySelector('.serinder-shell')!).gridTemplateColumns)
-    .toBe('4.75rem minmax(0, 1fr)');
-  expect(getComputedStyle(document.querySelector('.app-rail')!).position).toBe('sticky');
+    .toBe('0 minmax(0, 1fr)');
+  expect(getComputedStyle(document.querySelector('.app-rail')!).position).toBe('fixed');
   expect(getComputedStyle(document.querySelector('.app-rail')!).height).toBe('100vh');
   expect(getComputedStyle(document.querySelector('.workspace-layout')!).gridTemplateColumns)
     .toBe('16rem minmax(0, 1fr)');
   expect(getComputedStyle(document.querySelector('.notice-content-grid')!).display).toBe('grid');
+});
+
+it('expands the workspace only when the global menu is pinned and exposes a slim left-edge trigger', () => {
+  document.body.innerHTML = `
+    <div class="serinder-shell" data-rail-pinned="false" data-rail-visible="false">
+      <div class="app-rail-layer"><button class="app-rail-reveal-zone"></button><aside class="app-rail"></aside><button class="rail-visibility-toggle"></button></div>
+      <div class="serinder-workspace"></div>
+    </div>`;
+
+  const shell = document.querySelector('.serinder-shell')!;
+  const rail = getComputedStyle(document.querySelector('.app-rail')!);
+  const trigger = getComputedStyle(document.querySelector('.app-rail-reveal-zone')!);
+  const toggle = getComputedStyle(document.querySelector('.rail-visibility-toggle')!);
+  expect(rail.transform).not.toBe('none');
+  expect(trigger.width).toBe('0.5rem');
+  expect(toggle.position).toBe('fixed');
+  expect(toggle.pointerEvents).toBe('auto');
+
+  shell.setAttribute('data-rail-pinned', 'true');
+  expect(getComputedStyle(shell).gridTemplateColumns).toBe('4.75rem minmax(0, 1fr)');
+  expect(getComputedStyle(document.querySelector('.app-rail')!).transform).toBe('translateX(0)');
 });
 
 it('gives the extracted RAG chat a full-height column surface', () => {
