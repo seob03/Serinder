@@ -529,6 +529,7 @@ it('lays out the global rail, contextual panel, and workspace as separate layers
     .toBe('0 minmax(0, 1fr)');
   expect(getComputedStyle(document.querySelector('.app-rail')!).position).toBe('fixed');
   expect(getComputedStyle(document.querySelector('.app-rail')!).height).toBe('100vh');
+  expect(getComputedStyle(document.querySelector('.serinder-workspace')!).gridColumnStart).toBe('2');
   expect(getComputedStyle(document.querySelector('.workspace-layout')!).gridTemplateColumns)
     .toBe('16rem minmax(0, 1fr)');
   expect(getComputedStyle(document.querySelector('.notice-content-grid')!).display).toBe('grid');
