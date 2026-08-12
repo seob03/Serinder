@@ -201,3 +201,37 @@ it('uses the original deadline date when editing an item planned onto another da
     dueAt: '2026-07-14', endsAt: '2026-07-15', allDay: true,
   })));
 });
+
+it('shows scheduler placement separately and submits a changed placement date', async () => {
+  const onSave = vi.fn().mockResolvedValue(undefined);
+  const item: CalendarItem = {
+    type: 'PERSONAL_TODO', id: 'planned', title: '발표 연습',
+    startsAt: '2026-07-20T15:00:00Z', originalStartsAt: '2026-07-13T15:00:00Z',
+    endsAt: '2026-07-14T15:00:00Z', allDay: true, completed: false, completedAt: null,
+    color: '#7B2336', courseId: null, courseName: '운영체제', important: false,
+    folderId: null, folderName: null, displayOrder: 0, displayOrderByDate: {},
+    scheduledDate: '2026-07-21', plannedStartAt: '2026-07-21T01:00:00Z',
+    plannedEndAt: '2026-07-21T02:30:00Z',
+  };
+  render(<TodoEditor item={item} selectedDate="2026-07-21" onSave={onSave} onClose={vi.fn()}
+    placement={{ date: '2026-07-21', plannedStartAt: item.plannedStartAt, plannedEndAt: item.plannedEndAt }} />);
+
+  expect(screen.getByText('현재 위치')).toBeInTheDocument();
+  expect(screen.getByText('7월 21일 화요일 · 오전 10:00–11:30')).toBeInTheDocument();
+  expect(screen.queryByText('⌖')).not.toBeInTheDocument();
+  expect(screen.getByLabelText('이동할 날짜')).toHaveValue('2026-07-21');
+  expect(screen.getByText('날짜를 바꾸면 기존 시간 배치는 해제되고, 선택한 날짜의 미배치 Todo로 이동해요.'))
+    .toBeInTheDocument();
+  expect(screen.queryByLabelText('할 일 날짜')).not.toBeInTheDocument();
+  expect(screen.queryByLabelText('종료 날짜')).not.toBeInTheDocument();
+
+  fireEvent.click(screen.getByRole('button', { name: '일정 범위' }));
+  expect(screen.getByLabelText('할 일 날짜')).toHaveValue('2026-07-14');
+  expect(screen.getByLabelText('종료 날짜')).toHaveValue('2026-07-14');
+  fireEvent.change(screen.getByLabelText('이동할 날짜'), { target: { value: '2026-07-23' } });
+  fireEvent.click(screen.getByRole('button', { name: '변경 저장' }));
+
+  await waitFor(() => expect(onSave).toHaveBeenCalledWith(expect.objectContaining({
+    title: '발표 연습', subject: '운영체제',
+  }), '2026-07-23'));
+});

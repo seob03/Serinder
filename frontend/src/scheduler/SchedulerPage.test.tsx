@@ -93,6 +93,92 @@ it('uses only the unplanned Todo card as its native drag preview', async () => {
     'scheduler-unplanned-card', 'todo-drag-preview-card');
 });
 
+it('opens an unplanned Todo editor and moves a changed date back to the unplanned list', async () => {
+  const requests: Request[] = [];
+  vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+    const request = new Request(input, init); requests.push(request);
+    const path = new URL(request.url).pathname;
+    if (path === '/api/auth/csrf') return new Response(null, { status: 204 });
+    if (path === '/api/courses') return json([{ id: 'course-1', name: '운영체제', color: '#2563EB' }]);
+    if (path === '/api/todo-colors') return json([
+      { id: 'color-1', label: '운영체제', color: '#2563EB', displayOrder: 0 },
+    ]);
+    if (path === '/api/todos/todo-1' && request.method === 'PATCH') {
+      return json({ ...item, title: '운영체제 복습', scheduledDate: '2026-08-12' });
+    }
+    if (path.endsWith('/schedule') && request.method === 'PATCH') {
+      return json({ ...item, title: '운영체제 복습', plannedStartAt: null, plannedEndAt: null });
+    }
+    if (path.endsWith('/placement') && request.method === 'PATCH') {
+      return json({ ...item, title: '운영체제 복습', scheduledDate: '2026-08-14',
+        plannedStartAt: null, plannedEndAt: null });
+    }
+    return json([item]);
+  }));
+
+  render(<SchedulerPage mode="placement" onModeChange={vi.fn()} weekStart="2026-08-09" />);
+  fireEvent.click(await screen.findByRole('button', { name: '운영체제 과제 상세보기' }));
+
+  expect(screen.getByRole('dialog', { name: '시간표 할 일 상세보기' })).toBeInTheDocument();
+  expect(screen.getByText('8월 12일 수요일 · 미배치')).toBeInTheDocument();
+  fireEvent.click(await screen.findByRole('button', { name: '운영체제 색상 선택 열기' }));
+  expect(screen.getByRole('option', { name: '운영체제 색상 선택' })).toBeInTheDocument();
+  fireEvent.change(screen.getByLabelText('할 일 제목'), { target: { value: '운영체제 복습' } });
+  fireEvent.change(screen.getByLabelText('이동할 날짜'), { target: { value: '2026-08-14' } });
+  fireEvent.click(screen.getByRole('button', { name: '변경 저장' }));
+
+  await waitFor(() => expect(requests.filter((request) => request.method === 'PATCH')).toHaveLength(2));
+  const patches = requests.filter((request) => request.method === 'PATCH');
+  expect(patches.map((request) => new URL(request.url).pathname)).toEqual([
+    '/api/todos/todo-1',
+    '/api/calendar-items/PERSONAL_TODO/todo-1/placement',
+  ]);
+  await expect(patches[1].clone().json()).resolves.toEqual({
+    scheduledDate: '2026-08-14', folderId: null, displayOrder: 0,
+  });
+  await waitFor(() => expect(screen.queryByRole('dialog', { name: '시간표 할 일 상세보기' }))
+    .not.toBeInTheDocument());
+});
+
+it('opens the same detail editor from a Todo already placed on the timetable', async () => {
+  const requests: Request[] = [];
+  const planned = {
+    ...item,
+    plannedStartAt: '2026-08-12T01:00:00Z', plannedEndAt: '2026-08-12T02:00:00Z',
+  };
+  vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+    const request = new Request(input, init); requests.push(request);
+    const path = new URL(request.url).pathname;
+    if (path === '/api/auth/csrf') return new Response(null, { status: 204 });
+    if (path === '/api/courses' || path === '/api/todo-colors') return json([]);
+    if (path === '/api/todos/todo-1' && request.method === 'PATCH') return json(planned);
+    if (path.endsWith('/schedule') && request.method === 'PATCH') {
+      return json({ ...planned, plannedStartAt: null, plannedEndAt: null });
+    }
+    if (path.endsWith('/placement') && request.method === 'PATCH') {
+      return json({ ...planned, scheduledDate: '2026-08-13', plannedStartAt: null, plannedEndAt: null });
+    }
+    return json([planned]);
+  }));
+
+  render(<SchedulerPage mode="placement" onModeChange={vi.fn()} weekStart="2026-08-09" />);
+  fireEvent.click(await screen.findByRole('button', { name: '운영체제 과제 상세보기' }));
+
+  expect(screen.getByRole('dialog', { name: '시간표 할 일 상세보기' })).toBeInTheDocument();
+  expect(screen.getByText('8월 12일 수요일 · 오전 10:00–11:00')).toBeInTheDocument();
+  fireEvent.change(screen.getByLabelText('이동할 날짜'), { target: { value: '2026-08-13' } });
+  fireEvent.click(screen.getByRole('button', { name: '변경 저장' }));
+
+  await waitFor(() => expect(requests.filter((request) => request.method === 'PATCH')).toHaveLength(3));
+  const patches = requests.filter((request) => request.method === 'PATCH');
+  expect(patches.map((request) => new URL(request.url).pathname)).toEqual([
+    '/api/todos/todo-1',
+    '/api/calendar-items/PERSONAL_TODO/todo-1/schedule',
+    '/api/calendar-items/PERSONAL_TODO/todo-1/placement',
+  ]);
+  await expect(patches[1].clone().json()).resolves.toEqual({ plannedStartAt: null, plannedEndAt: null });
+});
+
 it('collapses the unassigned Todo panel and uses week-neutral empty copy', async () => {
   vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
     const request = new Request(input);
@@ -110,7 +196,7 @@ it('collapses the unassigned Todo panel and uses week-neutral empty copy', async
   expect(screen.queryByText('미배치')).not.toBeInTheDocument();
 });
 
-it('switches weeks after holding a dragged Todo over the next-week header target', async () => {
+it('keeps week navigation click-only while a Todo is being dragged', async () => {
   const onWeekStartChange = vi.fn();
   vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
     const request = new Request(input);
@@ -122,10 +208,12 @@ it('switches weeks after holding a dragged Todo over the next-week header target
     weekStart="2026-08-09" onWeekStartChange={onWeekStartChange} />);
   const transfer = dataTransfer();
   fireEvent.dragStart(await screen.findByText('운영체제 과제'), { dataTransfer: transfer });
-  const nextWeek = screen.getByRole('button', { name: '다음 주로 이동' });
+  const nextWeek = screen.getByRole('button', { name: '다음 주' });
   fireEvent.dragEnter(nextWeek, { dataTransfer: transfer });
   await vi.advanceTimersByTimeAsync(700);
 
+  expect(onWeekStartChange).not.toHaveBeenCalled();
+  fireEvent.click(nextWeek);
   expect(onWeekStartChange).toHaveBeenCalledWith('2026-08-16');
 });
 
