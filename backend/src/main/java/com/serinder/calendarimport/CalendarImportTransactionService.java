@@ -84,7 +84,7 @@ public class CalendarImportTransactionService {
         }
 
         Set<String> presentUids = snapshot.keySet();
-        int archived = 0;
+        int archived = archiveLegacyProgressStops(userId, now);
         if (missingEventPolicy == MissingEventPolicy.ARCHIVE_MISSING) {
             for (ImportedEvent existing :
                     events.findByUserIdAndSourceStatus(
@@ -101,6 +101,18 @@ public class CalendarImportTransactionService {
                 snapshot.size(),
                 created, updated, archived, restored,
                 calendar.skipped().size(), calendar.skipped());
+    }
+
+    private int archiveLegacyProgressStops(UUID userId, Instant now) {
+        int archived = 0;
+        for (ImportedEvent existing : events.findByUserIdAndSourceStatus(
+                userId, ImportedEvent.SourceStatus.ACTIVE)) {
+            if (!IcsParser.isProgressStopSummary(existing.getSummary())) continue;
+            existing.archive(now);
+            events.save(existing);
+            archived++;
+        }
+        return archived;
     }
 
     private Course course(UUID userId, String name, Instant now) {

@@ -15,7 +15,13 @@ import java.time.ZonedDateTime;
 import java.time.format.DateTimeFormatter;
 import java.time.temporal.Temporal;
 import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import net.fortuna.ical4j.data.CalendarBuilder;
 import net.fortuna.ical4j.data.ParserException;
 import net.fortuna.ical4j.model.Parameter;
@@ -32,6 +38,9 @@ public class IcsParser {
     private static final DateTimeFormatter ICAL_DATE_TIME = DateTimeFormatter.ofPattern("yyyyMMdd'T'HHmmss");
     private static final String UNTITLED = "제목 없는 일정";
     private static final String UNCATEGORIZED = "미분류";
+    private static final Pattern PROGRESS_MARKER = Pattern.compile(
+            "^(.*?)(?:\\s+progress\\s+(start|stop))\\s*$",
+            Pattern.CASE_INSENSITIVE);
 
     public ParsedCalendar parse(InputStream input) {
         try {
@@ -47,7 +56,7 @@ public class IcsParser {
             for (int index = 0; index < sourceEvents.size(); index++) {
                 normalize(sourceEvents.get(index), index + 1, events, skipped);
             }
-            return new ParsedCalendar(events, skipped);
+            return new ParsedCalendar(mergeProgressEvents(events), skipped);
         } catch (InvalidCalendarException exception) {
             throw exception;
         } catch (IOException | ParserException | DateTimeException | IllegalArgumentException exception) {
@@ -87,6 +96,101 @@ public class IcsParser {
                 allDay,
                 category(event),
                 lastModified == null ? null : toInstant(lastModified)));
+    }
+
+    static boolean isProgressStopSummary(String summary) {
+        ProgressMarker marker = progressMarker(summary);
+        return marker != null && marker.kind() == ProgressKind.STOP;
+    }
+
+    private List<ParsedEvent> mergeProgressEvents(List<ParsedEvent> events) {
+        Map<ProgressKey, List<ParsedEvent>> starts = new LinkedHashMap<>();
+        Map<ProgressKey, List<ParsedEvent>> stops = new LinkedHashMap<>();
+        Map<ParsedEvent, ProgressMarker> markers = new LinkedHashMap<>();
+
+        for (ParsedEvent event : events) {
+            ProgressMarker marker = progressMarker(event.summary());
+            if (marker == null) continue;
+            ProgressKey key = new ProgressKey(
+                    keyPart(event.category()), keyPart(marker.baseSummary()));
+            markers.put(event, marker);
+            if (marker.kind() == ProgressKind.START) {
+                starts.computeIfAbsent(key, ignored -> new ArrayList<>()).add(event);
+            } else {
+                stops.computeIfAbsent(key, ignored -> new ArrayList<>()).add(event);
+            }
+        }
+
+        Map<String, ParsedEvent> mergedStarts = new LinkedHashMap<>();
+        for (Map.Entry<ProgressKey, List<ParsedEvent>> entry : starts.entrySet()) {
+            List<ParsedEvent> orderedStarts = entry.getValue().stream()
+                    .sorted(Comparator.comparing(ParsedEvent::startsAt)
+                            .thenComparing(ParsedEvent::uid))
+                    .toList();
+            List<ParsedEvent> orderedStops = stops.getOrDefault(entry.getKey(), List.of()).stream()
+                    .sorted(Comparator.comparing(ParsedEvent::startsAt)
+                            .thenComparing(ParsedEvent::uid))
+                    .toList();
+
+            int stopIndex = 0;
+            for (ParsedEvent start : orderedStarts) {
+                while (stopIndex < orderedStops.size()
+                        && orderedStops.get(stopIndex).startsAt().isBefore(start.startsAt())) {
+                    stopIndex++;
+                }
+                if (stopIndex >= orderedStops.size()) {
+                    mergedStarts.put(start.uid(), start);
+                    continue;
+                }
+
+                ParsedEvent stop = orderedStops.get(stopIndex++);
+                mergedStarts.put(start.uid(), withProgressDeadline(start, progressDeadline(stop)));
+            }
+        }
+
+        List<ParsedEvent> result = new ArrayList<>(events.size());
+        for (ParsedEvent event : events) {
+            ProgressMarker marker = markers.get(event);
+            if (marker != null && marker.kind() == ProgressKind.STOP) continue;
+            result.add(marker == null
+                    ? event
+                    : mergedStarts.getOrDefault(event.uid(), event));
+        }
+        return result;
+    }
+
+    private ParsedEvent withProgressDeadline(ParsedEvent start, Instant deadline) {
+        return new ParsedEvent(
+                start.uid(), start.summary(), start.description(), start.startsAt(), deadline,
+                start.allDay(), start.category(), start.sourceLastModified());
+    }
+
+    private Instant progressDeadline(ParsedEvent stop) {
+        Instant stopEnd = stop.endsAt() == null ? stop.startsAt() : stop.endsAt();
+        if (!stop.allDay()) return stopEnd;
+
+        // VALUE=DATE uses an exclusive DTEND boundary, so retain it for the inclusive D-day.
+        LocalDate deadlineDate = stop.endsAt() != null && stop.endsAt().isAfter(stop.startsAt())
+                ? seoulDate(stop.endsAt()).minusDays(1)
+                : seoulDate(stop.startsAt());
+        return deadlineDate.plusDays(1).atStartOfDay(SEOUL).toInstant();
+    }
+
+    private static LocalDate seoulDate(Instant instant) {
+        return instant.atZone(SEOUL).toLocalDate();
+    }
+
+    private static ProgressMarker progressMarker(String summary) {
+        if (summary == null) return null;
+        Matcher matcher = PROGRESS_MARKER.matcher(summary.trim());
+        if (!matcher.matches()) return null;
+        ProgressKind kind = "start".equalsIgnoreCase(matcher.group(2))
+                ? ProgressKind.START : ProgressKind.STOP;
+        return new ProgressMarker(matcher.group(1).trim(), kind);
+    }
+
+    private static String keyPart(String value) {
+        return value == null ? "" : value.trim().replaceAll("\\s+", " ").toLowerCase(Locale.ROOT);
     }
 
     private String value(VEvent event, String propertyName) {
@@ -141,4 +245,10 @@ public class IcsParser {
     private String defaultString(String value) {
         return value == null ? "" : value;
     }
+
+    private enum ProgressKind { START, STOP }
+
+    private record ProgressKey(String category, String baseSummary) {}
+
+    private record ProgressMarker(String baseSummary, ProgressKind kind) {}
 }

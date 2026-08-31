@@ -28,6 +28,94 @@ class IcsParserTest {
     }
 
     @Test
+    void mergesProgressStartAndStopIntoOneEventUsingStopAsDeadline() {
+        String content = calendar(event("""
+                        UID:progress-stop
+                        SUMMARY:자료구조 과제 Progress stop
+                        CATEGORIES:자료구조
+                        DTSTART:20260810T000000Z
+                        DTEND:20260810T000100Z
+                        """) + event("""
+                        UID:progress-start
+                        SUMMARY:자료구조 과제 Progress start
+                        CATEGORIES:자료구조
+                        DTSTART:20260801T000000Z
+                        DTEND:20260801T010000Z
+                        """));
+
+        ParsedCalendar result = parser.parse(bytes(content));
+
+        assertThat(result.events()).singleElement().satisfies(event -> {
+            assertThat(event.uid()).isEqualTo("progress-start");
+            assertThat(event.summary()).isEqualTo("자료구조 과제 Progress start");
+            assertThat(event.startsAt()).isEqualTo(Instant.parse("2026-08-01T00:00:00Z"));
+            assertThat(event.endsAt()).isEqualTo(Instant.parse("2026-08-10T00:01:00Z"));
+        });
+    }
+
+    @Test
+    void keepsInclusiveDeadlineForDateOnlyProgressStop() {
+        String content = calendar(event("""
+                        UID:progress-stop-date-only
+                        SUMMARY:자료구조 과제 Progress stop
+                        CATEGORIES:자료구조
+                        DTSTART;VALUE=DATE:20260810
+                        DTEND;VALUE=DATE:20260811
+                        """) + event("""
+                        UID:progress-start-date-only
+                        SUMMARY:자료구조 과제 Progress start
+                        CATEGORIES:자료구조
+                        DTSTART;VALUE=DATE:20260801
+                        DTEND;VALUE=DATE:20260802
+                        """));
+
+        ParsedEvent event = parser.parse(bytes(content)).events().get(0);
+
+        assertThat(event.allDay()).isTrue();
+        assertThat(event.endsAt()).isEqualTo(Instant.parse("2026-08-10T15:00:00Z"));
+    }
+
+    @Test
+    void mergesProgressMarkersEvenWhenTheyReuseTheSameUid() {
+        String content = calendar(event("""
+                        UID:progress-same-uid
+                        SUMMARY:자료구조 과제 Progress stop
+                        CATEGORIES:자료구조
+                        DTSTART:20260810T000000Z
+                        DTEND:20260810T000100Z
+                        """) + event("""
+                        UID:progress-same-uid
+                        SUMMARY:자료구조 과제 Progress start
+                        CATEGORIES:자료구조
+                        DTSTART:20260801T000000Z
+                        DTEND:20260801T010000Z
+                        """));
+
+        ParsedCalendar result = parser.parse(bytes(content));
+
+        assertThat(result.events()).singleElement().satisfies(event -> {
+            assertThat(event.summary()).isEqualTo("자료구조 과제 Progress start");
+            assertThat(event.endsAt()).isEqualTo(Instant.parse("2026-08-10T00:01:00Z"));
+        });
+    }
+
+    @Test
+    void acceptsZeroDurationProgressStop() {
+        String content = calendar(event("""
+                        UID:progress-zero-duration
+                        SUMMARY:자료구조 과제 Progress stop
+                        CATEGORIES:자료구조
+                        DTSTART:20260810T000000Z
+                        DTEND:20260810T000000Z
+                        """));
+
+        ParsedCalendar result = parser.parse(bytes(content));
+
+        assertThat(result.events()).isEmpty();
+        assertThat(result.skipped()).isEmpty();
+    }
+
+    @Test
     void unfoldsLinesAndUnescapesCategoryCommas() {
         ParsedEvent event = parser.parse(bytes(calendar(event("""
                 UID:folded
