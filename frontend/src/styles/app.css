@@ -5295,6 +5295,10 @@ button:disabled {
   background: var(--color-paper);
 }
 
+.recurring-list > li.recurring-add-card-wrap {
+  background: transparent;
+}
+
 .recurring-list>li>button {
   color: var(--color-navy);
 }
