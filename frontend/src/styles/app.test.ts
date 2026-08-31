@@ -469,9 +469,31 @@ it('keeps the important label in the card metadata flow', () => {
   expect(parseFloat(badge.fontSize)).toBeGreaterThan(0);
 });
 
-it('uses a light outer boundary and the stronger rounded color edge on Todo cards', () => {
-  expect(appCss).toMatch(/\.today-item\s*\{[^}]*border:\s*1px solid color-mix[^}]*border-left:\s*3px solid var\(--item-color\);[^}]*border-radius:/s);
-  expect(appCss).toMatch(/\.sidebar-todo-list li\s*\{[^}]*border:\s*1px solid color-mix[^}]*border-left:\s*3px solid var\(--item-color\);[^}]*border-radius:/s);
+it('keeps Todo surfaces neutral and reserves item color for the edge accent', () => {
+  const itemSelectors = [
+    '.today-item',
+    '.sidebar-todo-list li',
+    '.calendar-chip',
+    '.scheduler-unplanned-card',
+    '.scheduler-block',
+  ];
+
+  for (const selector of itemSelectors) {
+    const escaped = selector.replace(/[.*+?^${}()|[\\]\\\\]/g, '\\$&');
+    const blocks = [...appCss.matchAll(new RegExp(`${escaped}\\s*\\{([^}]*)\\}`, 'gs'))]
+      .map((match) => match[1]);
+    expect(blocks.length, selector).toBeGreaterThan(0);
+    expect(blocks.some((block) => block.includes('background: var(--color-paper);')), selector)
+      .toBe(true);
+    expect(blocks.some((block) => block.includes('border-left: 3px solid var(--item-color);')), selector)
+      .toBe(true);
+    expect(blocks.every((block) => !/background:\s*color-mix/.test(block)), selector)
+      .toBe(true);
+  }
+
+  expect(appCss).toMatch(/\.today-item\s*\{[^}]*border:\s*1px solid var\(--color-border\);[^}]*border-left:\s*3px solid var\(--item-color\);[^}]*border-radius:/s);
+  expect(appCss).toMatch(/\.sidebar-todo-list li\s*\{[^}]*border:\s*1px solid var\(--color-border\);[^}]*border-left:\s*3px solid var\(--item-color\);[^}]*border-radius:/s);
+  expect(appCss).toMatch(/\.recurring-list>li\s*\{[^}]*background:\s*var\(--color-paper\);/s);
 });
 
 it('keeps the native archive drag source interactive while visually closing its gap', () => {

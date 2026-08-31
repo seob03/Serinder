@@ -1403,8 +1403,8 @@ button:disabled {
 
 .sidebar-todo-list li {
   min-width: 0;
-  background: color-mix(in srgb, var(--item-color) 5%, white);
-  border: 1px solid color-mix(in srgb, var(--item-color) 18%, #d7cec4);
+  background: var(--color-paper);
+  border: 1px solid var(--color-border);
   border-left: 3px solid var(--item-color);
   border-radius: 0.5rem;
   cursor: grab;
@@ -1951,8 +1951,8 @@ button:disabled {
   text-align: left;
   text-overflow: ellipsis;
   white-space: nowrap;
-  background: color-mix(in srgb, var(--item-color) 14%, white);
-  border: 0;
+  background: var(--color-paper);
+  border: 1px solid var(--color-border);
   border-left: 3px solid var(--item-color);
   border-radius: 0.2rem;
   font-size: 0.68rem;
@@ -2392,8 +2392,8 @@ button:disabled {
   align-items: center;
   gap: 0.5rem;
   padding: 0.55rem;
-  background: color-mix(in srgb, var(--item-color) 5%, white);
-  border: 1px solid color-mix(in srgb, var(--item-color) 18%, #d7cec4);
+  background: var(--color-paper);
+  border: 1px solid var(--color-border);
   border-left: 3px solid var(--item-color);
   border-radius: 0.5rem;
   cursor: grab;
@@ -5246,8 +5246,8 @@ button:disabled {
 }
 
 .sidebar-todo-list li {
-  background: color-mix(in srgb, var(--item-color) 5%, white);
-  border-color: color-mix(in srgb, var(--item-color) 18%, #d7cec4);
+  background: var(--color-paper);
+  border-color: var(--color-border);
   border-left-color: var(--item-color);
   box-shadow: none;
 }
@@ -5292,7 +5292,7 @@ button:disabled {
 }
 
 .recurring-list>li {
-  background: color-mix(in srgb, var(--item-color) 5%, white);
+  background: var(--color-paper);
 }
 
 .recurring-list>li>button {
@@ -5924,8 +5924,8 @@ button:disabled {
   padding: 0.52rem 0.55rem 0.52rem 0.7rem;
   overflow: hidden;
   cursor: grab;
-  background: color-mix(in srgb, var(--item-color) 7%, #fffdfb);
-  border: 1px solid color-mix(in srgb, var(--item-color) 22%, #ded7d0);
+  background: var(--color-paper);
+  border: 1px solid var(--color-border);
   border-left: 3px solid var(--item-color);
   border-radius: 0.72rem;
   width: 100%;
@@ -6125,8 +6125,8 @@ button:disabled {
   overflow: hidden;
   cursor: grab;
   color: #273149;
-  background: color-mix(in srgb, var(--item-color) 13%, white);
-  border: 1px solid color-mix(in srgb, var(--item-color) 30%, #ddd7d1);
+  background: var(--color-paper);
+  border: 1px solid var(--color-border);
   border-left: 3px solid var(--item-color);
   border-radius: 0.5rem;
   box-shadow: 0 0.2rem 0.65rem #3e29300d;
