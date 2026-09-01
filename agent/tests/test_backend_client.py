@@ -1,0 +1,69 @@
+import httpx
+import pytest
+
+from serinder_agent.backend_client import BackendClient, BackendError
+from serinder_agent.models import PlannerRange
+
+
+PLANNER_RANGE = PlannerRange(
+    start="2026-09-02T00:00:00+09:00",
+    end="2026-09-02T23:59:59.999999+09:00",
+)
+
+
+class RecordingTransport:
+    def __init__(self):
+        self.requests = []
+
+    def __call__(self, request: httpx.Request) -> httpx.Response:
+        self.requests.append(request)
+        if request.url.path == "/api/ecampus/notices":
+            return httpx.Response(
+                200,
+                json={"notices": [{"id": "notice-1"}], "lastSyncedAt": None},
+                request=request,
+            )
+        if request.url.path == "/api/calendar-items/library":
+            return httpx.Response(200, json=[{"id": "todo-1"}], request=request)
+        return httpx.Response(200, json=[{"id": "event-1"}], request=request)
+
+
+@pytest.mark.asyncio
+async def test_notice_client_forwards_cookie():
+    transport = RecordingTransport()
+    client = BackendClient("http://java.test", transport=httpx.MockTransport(transport))
+
+    result = await client.get_notice_list("JSESSIONID=abc")
+    await client.aclose()
+
+    assert result["notices"][0]["id"] == "notice-1"
+    assert transport.requests[0].headers["cookie"] == "JSESSIONID=abc"
+
+
+@pytest.mark.asyncio
+async def test_planner_client_reads_scheduled_items_and_library():
+    transport = RecordingTransport()
+    client = BackendClient("http://java.test", transport=httpx.MockTransport(transport))
+
+    result = await client.get_planner_items("JSESSIONID=abc", PLANNER_RANGE)
+    await client.aclose()
+
+    assert result["scheduled"] == [{"id": "event-1"}]
+    assert result["library"] == [{"id": "todo-1"}]
+    assert len(transport.requests) == 2
+    assert all(request.headers["cookie"] == "JSESSIONID=abc" for request in transport.requests)
+    assert "from=" in str(transport.requests[0].url)
+    assert "to=" in str(transport.requests[0].url)
+
+
+@pytest.mark.asyncio
+async def test_client_rejects_missing_cookie_before_network_call():
+    transport = RecordingTransport()
+    client = BackendClient("http://java.test", transport=httpx.MockTransport(transport))
+
+    with pytest.raises(BackendError) as error:
+        await client.get_notice_list("")
+    await client.aclose()
+
+    assert error.value.code == "AUTH_REQUIRED"
+    assert transport.requests == []

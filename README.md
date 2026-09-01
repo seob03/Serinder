@@ -49,6 +49,22 @@ npm run dev -- --host 127.0.0.1
 
 브라우저에서 `http://127.0.0.1:5173`을 엽니다. 종료 후 데이터베이스 컨테이너는 `docker compose down`으로 내릴 수 있으며, 저장 데이터까지 지우려면 `docker compose down -v`를 사용합니다.
 
+## Python Agent 1차
+
+공지 목록과 시간표·Todo 조회를 담당하는 LangGraph Agent는 별도 Python 서비스로 실행합니다. LLM은 질문을 도구로 라우팅하는 데만 사용하고, 실제 사용자 데이터는 인증된 Java API에서 읽습니다.
+
+```bash
+cd agent
+python3.13 -m venv .venv
+source .venv/bin/activate
+pip install -e '.[dev]'
+export JAVA_BACKEND_URL=http://localhost:8080
+export PYTHONPATH=src
+uvicorn serinder_agent.main:app --reload --port 8200
+```
+
+실제 LLM 라우팅을 사용하려면 `OPENAI_API_KEY`와 `OPENAI_CHAT_MODEL`을 설정합니다. 키가 없으면 제한적인 로컬 fallback 라우터로 실행됩니다. 파일별 구조와 Cookie 전달 방식은 [Agent 코드 설명서](agent/README.md)를 참고하세요.
+
 ## 환경 변수
 
 백엔드는 다음 값을 지원합니다. 지정하지 않으면 Compose의 로컬 기본값을 사용합니다.
@@ -66,6 +82,8 @@ npm run dev -- --host 127.0.0.1
 | `OPENAI_EMBEDDING_MODEL` | 필수 | 1,536차원 임베딩 모델. 로컬 `.env`에서 지정 |
 | `OPENAI_CHAT_MODEL` | 필수 | 읽기 전용 답변 생성 모델. 로컬 `.env`에서 지정 |
 | `OPENAI_CHAT_REASONING_EFFORT` | 필수 | 채팅 모델 추론 수준. Luna의 저지연 기준값은 `none` |
+| `JAVA_BACKEND_URL` | `http://localhost:8080` | Python Agent가 호출할 Java 백엔드 주소 |
+| `CORS_ORIGINS` | `http://localhost:5173` | Python Agent에 접근할 프론트엔드 origin 목록(쉼표 구분) |
 | `ECAMPUS_PORTAL_LOGIN_PAGE_URL` | 세종 포털 로그인 페이지 | 포털 로그인 준비 URL |
 | `ECAMPUS_PORTAL_LOGIN_ACTION_URL` | 세종 포털 로그인 처리 페이지 | 포털 로그인 Form 전송 URL |
 | `ECAMPUS_PORTAL_REDIRECT_URL` | 빈 값 | 포털의 `rtUrl` 값. 필요할 때 환경별로 설정 |
