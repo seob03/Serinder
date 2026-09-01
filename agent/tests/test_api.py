@@ -51,3 +51,20 @@ def test_agent_endpoint_forwards_cookie_to_agent_graph():
 
     assert response.status_code == 200
     assert response.json()["intent"] == "planner_list"
+
+
+def test_agent_endpoint_allows_the_documented_loopback_frontend_origin():
+    client = make_test_client()
+
+    response = client.options(
+        "/v1/agent/query",
+        headers={
+            "Origin": "http://127.0.0.1:5173",
+            "Access-Control-Request-Method": "POST",
+            "Access-Control-Request-Headers": "content-type",
+        },
+    )
+
+    assert response.status_code == 200
+    assert response.headers["access-control-allow-origin"] == "http://127.0.0.1:5173"
+    assert response.headers["access-control-allow-credentials"] == "true"

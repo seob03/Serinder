@@ -14,7 +14,7 @@ class Settings(BaseSettings):
     backend_timeout_seconds: float = 10.0
     openai_api_key: str | None = None
     openai_chat_model: str = "gpt-4o-mini"
-    cors_origins: str = "http://localhost:5173"
+    cors_origins: str = "http://localhost:5173,http://127.0.0.1:5173"
 
     model_config = SettingsConfigDict(
         env_file=(".env", "../.env"),

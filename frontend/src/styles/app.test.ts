@@ -648,13 +648,13 @@ it('scales the weekly drag grip down and gives library titles a compact size', (
   expect(getComputedStyle(document.querySelector('.library-todo-content .overflow-title')!).fontSize).toBe('0.72rem');
 });
 
-it('gives the extracted RAG chat a full-height column surface', () => {
+it('gives the LangGraph chat a full-height column surface', () => {
   document.body.innerHTML = `
-    <section class="agent-rag-surface"><div class="serinder-ai-chat"></div></section>`;
+    <section class="agent-chat-surface"><div class="agent-chat"></div></section>`;
 
-  expect(getComputedStyle(document.querySelector('.agent-rag-surface')!).display).toBe('flex');
-  expect(getComputedStyle(document.querySelector('.serinder-ai-chat')!).display).toBe('flex');
-  expect(getComputedStyle(document.querySelector('.serinder-ai-chat')!).flexDirection).toBe('column');
+  expect(getComputedStyle(document.querySelector('.agent-chat-surface')!).display).toBe('flex');
+  expect(getComputedStyle(document.querySelector('.agent-chat')!).display).toBe('flex');
+  expect(getComputedStyle(document.querySelector('.agent-chat')!).flexDirection).toBe('column');
 });
 
 it('centers the monochrome SVG mark directly on the burgundy rail', () => {

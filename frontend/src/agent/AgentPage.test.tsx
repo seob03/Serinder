@@ -1,47 +1,120 @@
-import { fireEvent, render, screen, within } from '@testing-library/react';
-import { beforeEach, expect, it, vi } from 'vitest';
-import { askSerinderAi } from '../api/ai';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { AgentPage } from './AgentPage';
 
-vi.mock('../api/ai', () => ({
-  askSerinderAi: vi.fn(),
-}));
+const fetchMock = vi.fn();
 
-const ask = vi.mocked(askSerinderAi);
+beforeEach(() => {
+  fetchMock.mockReset();
+  vi.stubGlobal('fetch', fetchMock);
+});
 
-beforeEach(() => ask.mockReset());
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
 
-it('keeps the existing read-only RAG question flow in a wide workspace', async () => {
-  ask.mockResolvedValue({ answer: '11월 30일까지 온라인으로 이수해야 해요.', sources: [] });
+it('presents only the LangGraph Agent workspace', () => {
   render(<AgentPage />);
 
+  expect(screen.getByText('LANGGRAPH AGENT')).toBeInTheDocument();
   expect(screen.getByRole('heading', { name: 'Serinder AI', level: 1 })).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: '자료 질문' })).not.toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: '일정 Agent' })).not.toBeInTheDocument();
+  expect(screen.queryByText('화면 구성용 목업')).not.toBeInTheDocument();
+});
+
+it('sends a question to LangGraph and renders notice results', async () => {
+  fetchMock.mockResolvedValueOnce(new Response(JSON.stringify({
+    intent: 'notice_list',
+    tool: 'get_notice_list',
+    answer: '저장된 공지 1개를 가져왔어요.',
+    data: {
+      notices: [{
+        id: 'notice-1',
+        courseId: 'course-1',
+        courseName: '소프트웨어공학',
+        title: '중간고사 안내',
+        body: '시험 범위를 확인하세요.',
+        bodyHtml: null,
+        author: '교수자',
+        publishedAt: '2026-09-01T01:00:00Z',
+        sourceUrl: 'https://example.com/notice-1',
+      }],
+      lastSyncedAt: null,
+    },
+    metadata: { routerSource: 'llm', noticeCount: 1 },
+  }), { status: 200, headers: { 'Content-Type': 'application/json' } }));
+
+  render(<AgentPage />);
   fireEvent.change(screen.getByLabelText('Serinder AI 질문'), {
-    target: { value: '폭력예방교육 이수 기한 알려줘' },
+    target: { value: '현재 공지 목록 보여줘' },
   });
   fireEvent.click(screen.getByRole('button', { name: '질문 보내기' }));
 
-  expect(await screen.findByText('11월 30일까지 온라인으로 이수해야 해요.')).toBeInTheDocument();
-  expect(ask).toHaveBeenCalledWith('폭력예방교육 이수 기한 알려줘');
+  expect(await screen.findByText('저장된 공지 1개를 가져왔어요.')).toBeInTheDocument();
+  expect(screen.getByText('중간고사 안내')).toBeInTheDocument();
+  expect(screen.getByText('소프트웨어공학')).toBeInTheDocument();
+  expect(fetchMock).toHaveBeenCalledTimes(1);
+  expect(fetchMock.mock.calls[0][0]).toBe('http://localhost:8200/v1/agent/query');
+  expect(fetchMock.mock.calls[0][1]).toMatchObject({ method: 'POST', credentials: 'include' });
 });
 
-it('builds a non-executing Agent preview from selected mock courses', () => {
+it('groups planner results into scheduled items and library todos', async () => {
+  fetchMock.mockResolvedValueOnce(new Response(JSON.stringify({
+    intent: 'planner_list',
+    tool: 'get_planner_items',
+    answer: '조회 기간 일정 1개와 미배치 항목 1개를 가져왔어요.',
+    data: {
+      scheduled: [{
+        type: 'IMPORTED_EVENT',
+        id: 'event-1',
+        title: '알고리즘 수업',
+        startsAt: '2026-09-01T01:00:00Z',
+        endsAt: '2026-09-01T02:30:00Z',
+        allDay: false,
+        completed: false,
+        courseName: '알고리즘',
+      }],
+      library: [{
+        type: 'PERSONAL_TODO',
+        id: 'todo-1',
+        title: '과제 제출',
+        startsAt: '2026-09-03T09:00:00Z',
+        endsAt: null,
+        allDay: true,
+        completed: false,
+        courseName: null,
+      }],
+      from: '2026-08-30T15:00:00Z',
+      to: '2026-09-06T14:59:59.999999Z',
+    },
+    metadata: { routerSource: 'llm', scheduledCount: 1, libraryCount: 1 },
+  }), { status: 200, headers: { 'Content-Type': 'application/json' } }));
+
   render(<AgentPage />);
-
-  const modes = within(screen.getByRole('navigation', { name: 'AI 작업 방식' }));
-  fireEvent.click(modes.getByRole('button', { name: '일정 Agent' }));
-
-  expect(screen.getByText('화면 구성용 목업')).toBeInTheDocument();
-  fireEvent.click(screen.getByRole('checkbox', { name: '운영체제' }));
-  fireEvent.click(screen.getByRole('checkbox', { name: '소프트웨어공학' }));
-  fireEvent.change(screen.getByLabelText('Agent에게 요청할 내용'), {
-    target: { value: '다음 주 과제 준비 순서를 정리해줘' },
+  fireEvent.change(screen.getByLabelText('Serinder AI 질문'), {
+    target: { value: '이번 주 시간표와 Todo 보여줘' },
   });
-  fireEvent.click(screen.getByRole('button', { name: '계획 미리보기' }));
+  fireEvent.click(screen.getByRole('button', { name: '질문 보내기' }));
 
-  const preview = screen.getByRole('region', { name: 'Agent 계획 미리보기' });
-  expect(within(preview).getByText('운영체제, 소프트웨어공학')).toBeInTheDocument();
-  expect(within(preview).getByText('다음 주 과제 준비 순서를 정리해줘')).toBeInTheDocument();
-  expect(within(preview).getByText('실행하지 않는 미리보기')).toBeInTheDocument();
-  expect(screen.queryByRole('button', { name: /일정에 적용|Todo 생성/ })).not.toBeInTheDocument();
+  expect(await screen.findByText('조회 기간 일정 1개와 미배치 항목 1개를 가져왔어요.')).toBeInTheDocument();
+  expect(screen.getByText('시간표 일정')).toBeInTheDocument();
+  expect(screen.getByText('알고리즘 수업')).toBeInTheDocument();
+  expect(screen.getByText('미배치 Todo')).toBeInTheDocument();
+  expect(screen.getByText('과제 제출')).toBeInTheDocument();
+});
+
+it('explains when the Agent server is unavailable', async () => {
+  fetchMock.mockRejectedValueOnce(new TypeError('Failed to fetch'));
+
+  render(<AgentPage />);
+  fireEvent.change(screen.getByLabelText('Serinder AI 질문'), {
+    target: { value: '현재 공지 목록 보여줘' },
+  });
+  fireEvent.click(screen.getByRole('button', { name: '질문 보내기' }));
+
+  expect(await screen.findByRole('alert')).toHaveTextContent(
+    'Agent 서버에 연결하지 못했어요. Agent가 실행 중인지 확인해 주세요.',
+  );
 });

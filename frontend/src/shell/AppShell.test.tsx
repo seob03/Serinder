@@ -46,7 +46,7 @@ it('switches between global workspaces and exposes the current location', () => 
   expect(screen.getByRole('heading', { name: 'Serinder AI', level: 1 })).toBeInTheDocument();
   expect(screen.getByRole('button', { name: 'Serinder AI 안내' })).toBeInTheDocument();
   expect(screen.getByRole('tooltip', { name: 'Serinder AI 안내 내용' }))
-    .toHaveTextContent('자료를 찾거나 일정 조율 흐름을 설계해요.');
+    .toHaveTextContent('질문을 분류한 뒤 필요한 조회 도구만 실행해요.');
   expect(document.querySelector('.context-description')).not.toBeInTheDocument();
   expect(agent).toHaveAttribute('aria-current', 'page');
 
