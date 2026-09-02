@@ -3,6 +3,14 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { AgentPage } from './AgentPage';
 
 const fetchMock = vi.fn();
+function deferred<T>() {
+  let resolve!: (value: T | PromiseLike<T>) => void;
+  const promise = new Promise<T>((resolvePromise) => {
+    resolve = resolvePromise;
+  });
+  return { promise, resolve };
+}
+
 
 beforeEach(() => {
   fetchMock.mockReset();
@@ -14,11 +22,14 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-it('presents only the LangGraph Agent workspace', () => {
+it('keeps the AI workspace focused on the chat', () => {
   render(<AgentPage />);
 
-  expect(screen.getByText('LANGGRAPH AGENT')).toBeInTheDocument();
-  expect(screen.getByRole('heading', { name: 'Serinder AI', level: 1 })).toBeInTheDocument();
+  expect(screen.queryByText('LANGGRAPH AGENT')).not.toBeInTheDocument();
+  expect(screen.queryByRole('heading', { name: 'Serinder AI', level: 1 })).not.toBeInTheDocument();
+  expect(screen.queryByText('LangGraph Agent')).not.toBeInTheDocument();
+  expect(screen.queryByText('실시간 조회')).not.toBeInTheDocument();
+  expect(screen.getByLabelText('Serinder AI 질문')).toBeInTheDocument();
   expect(screen.queryByRole('button', { name: '자료 질문' })).not.toBeInTheDocument();
   expect(screen.queryByRole('button', { name: '일정 Agent' })).not.toBeInTheDocument();
   expect(screen.queryByText('화면 구성용 목업')).not.toBeInTheDocument();
@@ -50,9 +61,11 @@ it('sends a question to LangGraph and renders notice results', async () => {
   fireEvent.change(screen.getByLabelText('Serinder AI 질문'), {
     target: { value: '현재 공지 목록 보여줘' },
   });
-  fireEvent.click(screen.getByRole('button', { name: '질문 보내기' }));
+  expect(screen.getByRole('button', { name: '질문 보내기' })).not.toHaveTextContent('질문 보내기');
+  fireEvent.keyDown(screen.getByLabelText('Serinder AI 질문'), { key: 'Enter', code: 'Enter', charCode: 13 });
 
   expect(await screen.findByText('저장된 공지 1개를 가져왔어요.')).toBeInTheDocument();
+  expect(document.querySelector('.agent-intent-label')).not.toBeInTheDocument();
   expect(screen.getByText('중간고사 안내')).toBeInTheDocument();
   expect(screen.getByText('소프트웨어공학')).toBeInTheDocument();
   expect(fetchMock).toHaveBeenCalledTimes(1);
@@ -103,6 +116,33 @@ it('groups planner results into scheduled items and library todos', async () => 
   expect(screen.getByText('알고리즘 수업')).toBeInTheDocument();
   expect(screen.getByText('미배치 Todo')).toBeInTheDocument();
   expect(screen.getByText('과제 제출')).toBeInTheDocument();
+});
+it('shows the submitted question while the Agent response is pending', async () => {
+  const pendingResponse = deferred<Response>();
+  fetchMock.mockReturnValueOnce(pendingResponse.promise);
+
+  render(<AgentPage />);
+  fireEvent.change(screen.getByLabelText('Serinder AI 질문'), {
+    target: { value: '현재 공지 목록 보여줘' },
+  });
+  fireEvent.click(screen.getByRole('button', { name: '질문 보내기' }));
+
+  expect(document.querySelector('.agent-user-message')).toHaveTextContent('현재 공지 목록 보여줘');
+  expect(screen.getByRole('status')).toHaveTextContent('Agent가 자료를 확인하고 있어요');
+  expect(screen.queryByText('나', { exact: true })).not.toBeInTheDocument();
+  expect(screen.queryByText('질문', { exact: true })).not.toBeInTheDocument();
+  expect(screen.queryByText('저장된 공지 1개를 가져왔어요.')).not.toBeInTheDocument();
+
+  pendingResponse.resolve(new Response(JSON.stringify({
+    intent: 'notice_list',
+    tool: 'get_notice_list',
+    answer: '저장된 공지 1개를 가져왔어요.',
+    data: { notices: [], lastSyncedAt: null },
+    metadata: {},
+  }), { status: 200, headers: { 'Content-Type': 'application/json' } }));
+
+  expect(await screen.findByText('저장된 공지 1개를 가져왔어요.')).toBeInTheDocument();
+  expect(screen.queryByRole('status')).not.toBeInTheDocument();
 });
 
 it('explains when the Agent server is unavailable', async () => {

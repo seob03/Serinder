@@ -15,8 +15,10 @@ const QUICK_PROMPTS = [
 ];
 
 interface AgentExchange {
+  id: number;
   question: string;
-  response: AgentResponse;
+  response?: AgentResponse;
+  error?: string;
 }
 
 export function LangGraphAgentChat() {
@@ -43,16 +45,23 @@ export function LangGraphAgentChat() {
     const generation = ++requestGeneration.current;
     setLoading(true);
     setError('');
+    setExchanges((current) => [...current, { id: generation, question: submitted }]);
+    setQuestion('');
     try {
       const response = await askSerinderAgent(submitted);
       if (generation !== requestGeneration.current) return;
-      setExchanges((current) => [...current, { question: submitted, response }]);
-      setQuestion('');
+      setExchanges((current) => current.map((exchange) => (
+        exchange.id === generation ? { ...exchange, response } : exchange
+      )));
     } catch (cause) {
       if (generation !== requestGeneration.current) return;
-      setError(cause instanceof AgentRequestError
+      const message = cause instanceof AgentRequestError
         ? cause.message
-        : '답변을 가져오지 못했어요. 다시 시도해 주세요.');
+        : '답변을 가져오지 못했어요. 다시 시도해 주세요.';
+      setExchanges((current) => current.map((exchange) => (
+        exchange.id === generation ? { ...exchange, error: message } : exchange
+      )));
+      setError(message);
     } finally {
       if (generation === requestGeneration.current) setLoading(false);
     }
@@ -64,21 +73,10 @@ export function LangGraphAgentChat() {
   }
 
   return <div className="agent-chat" aria-busy={loading}>
-    <header className="agent-chat-header">
-      <div className="agent-chat-identity">
-        <span className="agent-avatar" aria-hidden="true">✦</span>
-        <div>
-          <strong>LangGraph Agent</strong>
-          <span>공지·시간표·Todo 조회</span>
-        </div>
-      </div>
-      <span className="agent-chat-status"><span aria-hidden="true" /> 실시간 조회</span>
-    </header>
 
     <div className="agent-conversation" ref={conversationRef} aria-live="polite">
       {exchanges.length === 0 && !loading && <EmptyState onPrompt={(prompt) => void sendQuestion(prompt)} />}
-      {exchanges.map((exchange, index) => <AgentExchangeView key={`${exchange.question}-${index}`} exchange={exchange} />)}
-      {loading && <div className="agent-loading" role="status"><span className="agent-loading-dots" aria-hidden="true">•••</span> Agent가 자료를 확인하고 있어요</div>}
+      {exchanges.map((exchange) => <AgentExchangeView key={exchange.id} exchange={exchange} />)}
     </div>
 
     <form className="agent-composer" onSubmit={submit}>
@@ -86,9 +84,15 @@ export function LangGraphAgentChat() {
       <div className="agent-composer-row">
         <textarea id="serinder-agent-question" value={question} maxLength={1000} rows={2}
           placeholder="공지나 시간표에 대해 질문해 보세요"
-          onChange={(event) => setQuestion(event.target.value)} />
-        <button className="primary-button" type="submit" disabled={!question.trim() || loading}>
-          {loading ? '조회 중…' : '질문 보내기'}
+          onChange={(event) => setQuestion(event.target.value)}
+          onKeyDown={(event) => {
+            if (event.key !== 'Enter' || event.shiftKey || event.nativeEvent.isComposing) return;
+            event.preventDefault();
+            void sendQuestion(question);
+          }} />
+        <button className="primary-button" type="submit" aria-label="질문 보내기" title="질문 보내기"
+          disabled={!question.trim() || loading}>
+          <span aria-hidden="true">↑</span>
         </button>
       </div>
       <div className="agent-composer-footer">
@@ -115,16 +119,17 @@ function EmptyState({ onPrompt }: { onPrompt(prompt: string): void }) {
 function AgentExchangeView({ exchange }: { exchange: AgentExchange }) {
   return <article className="agent-exchange">
     <div className="agent-message agent-user-message">
-      <div className="agent-message-meta"><span>나</span><span>질문</span></div>
       <p>{exchange.question}</p>
     </div>
     <div className="agent-message agent-assistant-message">
       <div className="agent-message-meta">
         <span className="agent-message-agent"><span className="agent-mini-avatar" aria-hidden="true">✦</span>Serinder AI</span>
-        <span className="agent-intent-label">{labelForIntent(exchange.response.intent)}</span>
       </div>
-      <p className="agent-answer">{exchange.response.answer}</p>
-      <AgentResult response={exchange.response} />
+      {exchange.response
+        ? <><p className="agent-answer">{exchange.response.answer}</p><AgentResult response={exchange.response} /></>
+        : exchange.error
+          ? <p className="agent-inline-error">{exchange.error}</p>
+          : <div className="agent-pending" role="status"><span className="agent-loading-dots" aria-hidden="true">•••</span> Agent가 자료를 확인하고 있어요</div>}
     </div>
   </article>;
 }
@@ -199,11 +204,6 @@ function isPlannerData(data: AgentResponse['data']): data is AgentPlannerData {
     && Array.isArray(data.scheduled) && Array.isArray(data.library));
 }
 
-function labelForIntent(intent: AgentResponse['intent']): string {
-  if (intent === 'notice_list') return '공지 조회';
-  if (intent === 'planner_list') return '일정 조회';
-  return '안내';
-}
 
 function formatPlannerItem(item: AgentPlannerItem): string {
   const date = item.scheduledDate || item.startsAt;

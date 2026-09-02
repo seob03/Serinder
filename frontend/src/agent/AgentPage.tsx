@@ -17,10 +17,6 @@ export function AgentPage({ railControl }: { railControl?: ReactNode } = {}) {
         <p className="agent-context-intro">공지와 시간표·Todo를 한 곳에서 확인하세요.</p>
       </header>
 
-      <section className="agent-context-status" aria-label="Agent 상태">
-        <span className="agent-status-dot" aria-hidden="true" />
-        <div><strong>실시간 조회</strong><p>현재 로그인한 계정의 데이터를 읽어요.</p></div>
-      </section>
 
       <div className="context-divider" />
       <section className="agent-context-capabilities" aria-label="사용 가능한 조회">
@@ -31,15 +27,7 @@ export function AgentPage({ railControl }: { railControl?: ReactNode } = {}) {
     </aside>
 
     <main className="workspace-main agent-main">
-      <header className="workspace-page-header agent-page-header">
-        <div>
-          <p className="eyebrow">LANGGRAPH AGENT</p>
-          <h1>Serinder AI</h1>
-          <p>공지·시간표·Todo를 질문하면 필요한 데이터만 골라서 보여드려요.</p>
-        </div>
-        <span className="status-badge is-live">실시간 조회</span>
-      </header>
-      <section className="agent-chat-surface" aria-label="LangGraph Agent">
+      <section className="agent-chat-surface" aria-label="Serinder AI 채팅">
         <LangGraphAgentChat />
       </section>
     </main>
