@@ -4165,12 +4165,13 @@ button:disabled {
 .agent-main {
   display: flex;
   flex-direction: column;
-  min-height: 100vh;
+  height: 100vh;
+  min-height: 0;
+  min-width: 0;
+  overflow: hidden;
+  padding: clamp(1.25rem, 2vw, 2rem);
 }
 
-.agent-page-header {
-  width: 100%;
-}
 
 .agent-rag-surface {
   display: flex;
@@ -6546,7 +6547,13 @@ button:disabled {
   }
 }
 
-/* LangGraph Agent workspace */
+/* Serinder AI workspace */
+.agent-workspace {
+  height: 100vh;
+  min-height: 0;
+  overflow: hidden;
+}
+
 .agent-context {
   display: flex;
   flex-direction: column;
@@ -6570,42 +6577,6 @@ button:disabled {
   line-height: 1.55;
 }
 
-.agent-context-status {
-  display: flex;
-  align-items: flex-start;
-  gap: 0.65rem;
-  padding: 0.85rem 0.8rem;
-  background: #ffffff82;
-  border: 1px solid #ffffffb0;
-  border-radius: 0.75rem;
-}
-
-.agent-status-dot {
-  flex: 0 0 auto;
-  width: 0.55rem;
-  height: 0.55rem;
-  margin-top: 0.25rem;
-  background: #2c9960;
-  border-radius: 50%;
-  box-shadow: 0 0 0 0.25rem #2c99601c;
-}
-
-.agent-context-status strong,
-.agent-context-status p {
-  display: block;
-}
-
-.agent-context-status strong {
-  color: var(--color-navy);
-  font-size: 0.78rem;
-}
-
-.agent-context-status p {
-  margin: 0.25rem 0 0;
-  color: var(--color-muted);
-  font-size: 0.7rem;
-  line-height: 1.45;
-}
 
 .agent-context-capabilities {
   margin-top: auto;
@@ -6655,20 +6626,22 @@ button:disabled {
 .agent-chat-surface {
   display: flex;
   flex: 1 1 auto;
-  width: min(78rem, 100%);
-  min-height: 32rem;
-  height: clamp(36rem, calc(100vh - 12rem), 58rem);
-  margin: 0 auto;
-  padding: 0.75rem;
-  background: #f4f1ef;
-  border: 1px solid var(--color-border);
-  border-radius: 1.15rem;
-  box-shadow: 0 1rem 3rem #17233c0d;
+  width: 100%;
+  min-width: 0;
+  min-height: 0;
+  height: auto;
+  margin: 0;
+  padding: 0;
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
 }
 
 .agent-chat {
   display: flex;
   flex: 1 1 auto;
+  height: 100%;
   flex-direction: column;
   min-width: 0;
   min-height: 0;
@@ -6678,24 +6651,6 @@ button:disabled {
   border-radius: 0.9rem;
 }
 
-.agent-chat-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 1rem;
-  padding: 1rem 1.25rem;
-  background: #fffdfc;
-  border-bottom: 1px solid #17233c12;
-}
-
-.agent-chat-identity {
-  display: flex;
-  align-items: center;
-  gap: 0.7rem;
-  min-width: 0;
-}
-
-.agent-avatar,
 .agent-mini-avatar {
   display: grid;
   place-items: center;
@@ -6703,49 +6658,6 @@ button:disabled {
   color: white;
   background: var(--color-burgundy);
   box-shadow: 0 0.35rem 0.8rem #7b23362e;
-}
-
-.agent-avatar {
-  width: 2.25rem;
-  height: 2.25rem;
-  border-radius: 0.75rem;
-  font-size: 1.05rem;
-}
-
-.agent-chat-identity strong,
-.agent-chat-identity span {
-  display: block;
-}
-
-.agent-chat-identity strong {
-  font-size: 0.88rem;
-}
-
-.agent-chat-identity span {
-  margin-top: 0.18rem;
-  color: var(--color-muted);
-  font-size: 0.7rem;
-}
-
-.agent-chat-status {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.35rem;
-  flex: 0 0 auto;
-  padding: 0.4rem 0.6rem;
-  color: #216943;
-  background: #e8f7ef;
-  border: 1px solid #b7dfc6;
-  border-radius: 999px;
-  font-size: 0.68rem;
-  font-weight: 800;
-}
-
-.agent-chat-status > span {
-  width: 0.4rem;
-  height: 0.4rem;
-  background: #2c9960;
-  border-radius: 50%;
 }
 
 .agent-conversation {
@@ -6824,8 +6736,8 @@ button:disabled {
 .agent-exchange {
   display: grid;
   gap: 0.75rem;
-  width: min(52rem, 100%);
-  margin: 0 auto 1.5rem;
+  width: min(70rem, 100%);
+  margin: 0 0 1.5rem;
 }
 
 .agent-message {
@@ -6843,6 +6755,7 @@ button:disabled {
 .agent-user-message {
   justify-self: end;
   max-width: min(78%, 36rem);
+  padding: 0.65rem 0.85rem;
   color: white;
   background: var(--color-burgundy);
   border-bottom-right-radius: 0.25rem;
@@ -6851,10 +6764,12 @@ button:disabled {
 
 .agent-assistant-message {
   width: 100%;
-  background: white;
-  border: 1px solid var(--color-border);
-  border-bottom-left-radius: 0.25rem;
-  box-shadow: 0 0.45rem 1.2rem #17233c0a;
+  padding: 0;
+  background: transparent;
+  border: 0;
+  border-style: none;
+  border-radius: 0;
+  box-shadow: none;
 }
 
 .agent-message-meta {
@@ -6866,10 +6781,6 @@ button:disabled {
   font-size: 0.66rem;
   font-weight: 850;
   letter-spacing: 0.04em;
-}
-
-.agent-user-message .agent-message-meta {
-  color: #f7dfe4;
 }
 
 .agent-message-agent {
@@ -6886,14 +6797,6 @@ button:disabled {
   font-size: 0.65rem;
 }
 
-.agent-intent-label {
-  padding: 0.24rem 0.45rem;
-  color: var(--color-muted);
-  background: #17233c0a;
-  border-radius: 999px;
-  font-size: 0.6rem;
-  letter-spacing: 0;
-}
 
 .agent-answer {
   white-space: pre-wrap;
@@ -7087,19 +6990,18 @@ button:disabled {
   font-size: 0.7rem;
 }
 
-.agent-loading {
+.agent-pending {
   display: inline-flex;
   align-items: center;
   gap: 0.5rem;
-  width: fit-content;
-  margin: 0 auto;
-  padding: 0.65rem 0.85rem;
   color: var(--color-muted);
-  background: white;
-  border: 1px solid var(--color-border);
-  border-radius: 999px;
   font-size: 0.7rem;
-  font-weight: 750;
+}
+
+.agent-inline-error {
+  margin: 0;
+  color: var(--color-burgundy);
+  font-size: 0.75rem;
 }
 
 .agent-loading-dots {
@@ -7147,8 +7049,14 @@ button:disabled {
 }
 
 .agent-composer .primary-button {
+  display: grid;
+  place-items: center;
+  width: 3.25rem;
   min-height: 3.25rem;
   margin-top: 0;
+  padding: 0;
+  font-size: 1.2rem;
+  line-height: 1;
   white-space: nowrap;
 }
 
@@ -7167,6 +7075,18 @@ button:disabled {
 }
 
 @media (max-width: 860px) {
+  .agent-workspace {
+    height: auto;
+    min-height: 100vh;
+    overflow: visible;
+  }
+
+  .agent-main {
+    height: auto;
+    min-height: 36rem;
+    overflow: visible;
+  }
+
   .agent-chat-surface {
     height: auto;
     min-height: 36rem;
@@ -7180,19 +7100,11 @@ button:disabled {
 @media (max-width: 720px) {
   .agent-chat-surface {
     min-height: calc(100vh - 13rem);
-    margin-bottom: 0.5rem;
-    padding: 0.35rem;
-    border-radius: 0.85rem;
+    margin-bottom: 0;
+    padding: 0;
+    border-radius: 0;
   }
 
-  .agent-chat-header {
-    padding: 0.8rem;
-  }
-
-  .agent-chat-status {
-    padding-inline: 0.45rem;
-    font-size: 0.6rem;
-  }
 
   .agent-conversation {
     padding: 0.85rem 0.65rem;

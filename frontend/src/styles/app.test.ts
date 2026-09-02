@@ -657,6 +657,42 @@ it('gives the LangGraph chat a full-height column surface', () => {
   expect(getComputedStyle(document.querySelector('.agent-chat')!).flexDirection).toBe('column');
 });
 
+it('lets the LangGraph chat use the full workspace without an extra frame margin', () => {
+  document.body.innerHTML = `
+    <main class="workspace-main agent-main">
+      <section class="agent-chat-surface"><div class="agent-chat"></div></section>
+    </main>`;
+
+  const surface = getComputedStyle(document.querySelector('.agent-chat-surface')!);
+  expect(surface.width).toBe('100%');
+  expect(surface.margin).toBe('0px');
+  expect(surface.padding).toBe('0px');
+  expect(surface.height).toBe('auto');
+});
+it('keeps the AI conversation as the only scroll surface and leaves answers unframed', () => {
+  document.body.innerHTML = `
+    <div class="agent-workspace">
+      <main class="agent-main">
+        <section class="agent-chat-surface">
+          <div class="agent-chat"><div class="agent-conversation"><div class="agent-message agent-user-message"></div></div></div>
+        </section>
+      </main>
+    </div>
+    <div class="agent-assistant-message"></div>`;
+
+  expect(getComputedStyle(document.querySelector('.agent-workspace')!).height).toBe('100vh');
+  expect(getComputedStyle(document.querySelector('.agent-workspace')!).overflow).toBe('hidden');
+  expect(getComputedStyle(document.querySelector('.agent-main')!).height).toBe('100vh');
+  expect(getComputedStyle(document.querySelector('.agent-main')!).overflow).toBe('hidden');
+  expect(getComputedStyle(document.querySelector('.agent-conversation')!).overflowY).toBe('auto');
+  const user = getComputedStyle(document.querySelector('.agent-user-message')!);
+  expect(user.paddingTop).toBe('0.65rem');
+  expect(user.paddingBottom).toBe('0.65rem');
+  const assistant = getComputedStyle(document.querySelector('.agent-assistant-message')!);
+  expect(assistant.backgroundColor).toBe('rgba(0, 0, 0, 0)');
+  expect(assistant.border).toBe('0px');
+  expect(assistant.boxShadow).toBe('none');
+});
 it('centers the monochrome SVG mark directly on the burgundy rail', () => {
   document.body.innerHTML = `
     <div class="app-rail-brand">
