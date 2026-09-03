@@ -17,6 +17,8 @@ class RecordingTransport:
 
     def __call__(self, request: httpx.Request) -> httpx.Response:
         self.requests.append(request)
+        if request.url.path == "/api/todos/all":
+            return httpx.Response(200, json=[{"id": "todo-1", "title": "복습"}], request=request)
         if request.url.path == "/api/ecampus/notices":
             return httpx.Response(
                 200,
@@ -67,3 +69,16 @@ async def test_client_rejects_missing_cookie_before_network_call():
 
     assert error.value.code == "AUTH_REQUIRED"
     assert transport.requests == []
+
+
+@pytest.mark.asyncio
+async def test_client_reads_all_personal_todos_for_target_resolution():
+    transport = RecordingTransport()
+    client = BackendClient("http://java.test", transport=httpx.MockTransport(transport))
+
+    result = await client.get_todo_candidates("JSESSIONID=abc")
+    await client.aclose()
+
+    assert result == {"items": [{"id": "todo-1", "title": "복습"}]}
+    assert transport.requests[0].url.path == "/api/todos/all"
+    assert transport.requests[0].headers["cookie"] == "JSESSIONID=abc"

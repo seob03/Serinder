@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 from contextlib import asynccontextmanager
+import logging
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
+from langgraph.checkpoint.memory import MemorySaver
 
 from .backend_client import BackendClient
 from .config import Settings
@@ -14,11 +16,31 @@ from .models import AgentQueryRequest, AgentResponse
 from .router import create_question_router
 
 
+def configure_agent_logging() -> None:
+    """Make Agent flow logs visible when Uvicorn configures only its loggers."""
+
+    agent_logger = logging.getLogger("serinder_agent")
+    agent_logger.setLevel(logging.INFO)
+    # Keep propagation enabled so pytest/caplog and host applications can also
+    # collect the same records; the marked handler below covers plain Uvicorn.
+    agent_logger.propagate = True
+    if any(getattr(handler, "_serinder_agent_handler", False) for handler in agent_logger.handlers):
+        return
+
+    handler = logging.StreamHandler()
+    handler.setLevel(logging.INFO)
+    handler.setFormatter(logging.Formatter("%(levelname)s: %(message)s"))
+    # Uvicorn's reload mode can import the app more than once in one process.
+    handler._serinder_agent_handler = True  # type: ignore[attr-defined]
+    agent_logger.addHandler(handler)
+
+
 def create_app(
     backend_client: BackendClient | None = None,
     settings: Settings | None = None,
     router=None,
 ) -> FastAPI:
+    configure_agent_logging()
     active_settings = settings or Settings()
     active_client = backend_client or BackendClient(
         active_settings.java_backend_url,
@@ -47,6 +69,8 @@ def create_app(
     )
     app.state.backend_client = active_client
     app.state.router = active_router
+    # One in-memory checkpointer keeps conversation threads alive until restart.
+    app.state.checkpointer = MemorySaver()
 
     @app.get("/health")
     async def health() -> dict[str, str]:
@@ -62,6 +86,9 @@ def create_app(
             cookie,
             app.state.backend_client,
             router=app.state.router,
+            checkpointer=app.state.checkpointer,
+            thread_id=payload.thread_id,
+            resume=payload.resume,
         )
 
     return app

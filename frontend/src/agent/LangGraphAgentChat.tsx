@@ -5,8 +5,12 @@ import {
   type AgentNotice,
   type AgentPlannerItem,
   type AgentResponse,
+  type AgentRequestOptions,
   type AgentNoticeData,
   type AgentPlannerData,
+  type AgentTodoCandidate,
+  type AgentFieldSpec,
+  type AgentInputSchema,
 } from '../api/agent';
 
 const QUICK_PROMPTS = [
@@ -26,6 +30,7 @@ export function LangGraphAgentChat() {
   const [exchanges, setExchanges] = useState<AgentExchange[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  const threadIdRef = useRef<string | undefined>(undefined);
   const requestGeneration = useRef(0);
   const conversationRef = useRef<HTMLDivElement>(null);
 
@@ -39,17 +44,25 @@ export function LangGraphAgentChat() {
     conversation.scrollTop = conversation.scrollHeight;
   }, [exchanges, loading]);
 
-  async function sendQuestion(value: string) {
+  async function sendQuestion(value: string, resumeOverride?: unknown) {
     const submitted = value.trim();
     if (!submitted || loading) return;
     const generation = ++requestGeneration.current;
+    const latestResponse = exchanges[exchanges.length - 1]?.response;
+    const options: AgentRequestOptions = { threadId: threadIdRef.current };
+    const resume = resumeOverride !== undefined
+      ? resumeOverride
+      : buildResume(latestResponse, submitted);
+    if (resume !== undefined) options.resume = resume;
+
     setLoading(true);
     setError('');
     setExchanges((current) => [...current, { id: generation, question: submitted }]);
     setQuestion('');
     try {
-      const response = await askSerinderAgent(submitted);
+      const response = await askSerinderAgent(submitted, options);
       if (generation !== requestGeneration.current) return;
+      if (response.threadId) threadIdRef.current = response.threadId;
       setExchanges((current) => current.map((exchange) => (
         exchange.id === generation ? { ...exchange, response } : exchange
       )));
@@ -73,10 +86,10 @@ export function LangGraphAgentChat() {
   }
 
   return <div className="agent-chat" aria-busy={loading}>
-
     <div className="agent-conversation" ref={conversationRef} aria-live="polite">
       {exchanges.length === 0 && !loading && <EmptyState onPrompt={(prompt) => void sendQuestion(prompt)} />}
-      {exchanges.map((exchange) => <AgentExchangeView key={exchange.id} exchange={exchange} />)}
+      {exchanges.map((exchange) => <AgentExchangeView key={exchange.id} exchange={exchange}
+        onFollowUp={(value, resume) => void sendQuestion(value, resume)} />)}
     </div>
 
     <form className="agent-composer" onSubmit={submit}>
@@ -104,6 +117,28 @@ export function LangGraphAgentChat() {
   </div>;
 }
 
+function buildResume(response: AgentResponse | undefined, submitted: string): unknown {
+  if (!response || !response.status || !response.threadId) return undefined;
+  if (response.status === 'awaiting_approval') {
+    const approval = parseApproval(submitted);
+    return approval === undefined ? submitted : { approved: approval };
+  }
+  if (response.status === 'needs_input') {
+    if (response.metadata.selectionType === 'todo') return { selection: submitted };
+    const fields = response.metadata.missingFields;
+    if (Array.isArray(fields) && fields.length === 1) return submitted;
+    return { message: submitted };
+  }
+  return undefined;
+}
+
+function parseApproval(value: string): boolean | undefined {
+  const normalized = value.trim().toLowerCase();
+  if (['승인', '확인', '진행', '예', '네', 'yes', 'y'].includes(normalized)) return true;
+  if (['취소', '거절', '아니', '아니요', 'no', 'n'].includes(normalized)) return false;
+  return undefined;
+}
+
 function EmptyState({ onPrompt }: { onPrompt(prompt: string): void }) {
   return <div className="agent-empty-state">
     <span className="agent-empty-icon" aria-hidden="true">✦</span>
@@ -116,7 +151,13 @@ function EmptyState({ onPrompt }: { onPrompt(prompt: string): void }) {
   </div>;
 }
 
-function AgentExchangeView({ exchange }: { exchange: AgentExchange }) {
+function AgentExchangeView({ exchange, onFollowUp }: {
+  exchange: AgentExchange;
+  onFollowUp(value: string, resume?: unknown): void;
+}) {
+  const response = exchange.response;
+  const isFollowUp = response?.status === 'needs_input' || response?.status === 'awaiting_approval';
+  const inputSchema = response ? getInputSchema(response) : null;
   return <article className="agent-exchange">
     <div className="agent-message agent-user-message">
       <p>{exchange.question}</p>
@@ -125,13 +166,135 @@ function AgentExchangeView({ exchange }: { exchange: AgentExchange }) {
       <div className="agent-message-meta">
         <span className="agent-message-agent"><span className="agent-mini-avatar" aria-hidden="true">✦</span>Serinder AI</span>
       </div>
-      {exchange.response
-        ? <><p className="agent-answer">{exchange.response.answer}</p><AgentResult response={exchange.response} /></>
+      {response
+        ? <p className={isFollowUp ? 'agent-answer agent-follow-up' : 'agent-answer'}
+          role={isFollowUp ? 'status' : undefined}>{response.answer}</p>
         : exchange.error
           ? <p className="agent-inline-error">{exchange.error}</p>
           : <div className="agent-pending" role="status"><span className="agent-loading-dots" aria-hidden="true">•••</span> Agent가 자료를 확인하고 있어요</div>}
+      {response && !isFollowUp && <AgentResult response={response} />}
+      {response && isFollowUp && response.status === 'needs_input' && inputSchema && (
+        <AgentFieldsForm formId={exchange.id} schema={inputSchema} onSubmit={onFollowUp} />
+      )}
+      {response && isFollowUp && <TodoCandidatePicker response={response} onSelect={onFollowUp} />}
     </div>
   </article>;
+}
+
+function getInputSchema(response: AgentResponse): AgentInputSchema | null {
+  const raw = response.metadata.inputSchema;
+  if (!raw || typeof raw !== 'object') return null;
+  const candidate = raw as Partial<AgentInputSchema>;
+  if (candidate.type !== 'fields' || !Array.isArray(candidate.fields)) return null;
+  const fields = candidate.fields.filter((field): field is AgentFieldSpec => Boolean(
+    field && typeof field === 'object'
+      && typeof (field as AgentFieldSpec).name === 'string'
+      && typeof (field as AgentFieldSpec).label === 'string'
+      && ['text', 'date', 'time', 'number', 'textarea'].includes((field as AgentFieldSpec).type),
+  ));
+  if (fields.length === 0) return null;
+  const presets = Array.isArray(candidate.presets)
+    ? candidate.presets.filter((preset) => Boolean(
+      preset && typeof preset === 'object'
+        && typeof (preset as { label?: unknown }).label === 'string'
+        && (preset as { values?: unknown }).values
+        && typeof (preset as { values: unknown }).values === 'object',
+    ))
+    : undefined;
+  return { type: 'fields', fields, presets };
+}
+
+function AgentFieldsForm({ formId, schema, onSubmit }: {
+  formId: number;
+  schema: AgentInputSchema;
+  onSubmit(value: string, resume: Record<string, unknown>): void;
+}) {
+  const [values, setValues] = useState<Record<string, string>>(() => Object.fromEntries(
+    schema.fields.map((field) => [field.name, field.defaultValue === undefined ? '' : String(field.defaultValue)]),
+  ));
+
+  function applyPreset(preset: { values: Record<string, string | number> }) {
+    setValues((current) => ({
+      ...current,
+      ...Object.fromEntries(Object.entries(preset.values).map(([key, value]) => [key, String(value)])),
+    }));
+  }
+
+  function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const resume: Record<string, unknown> = {};
+    const display = schema.fields.map((field) => {
+      const value = values[field.name]?.trim() || '';
+      resume[field.name] = field.type === 'number' && value ? Number(value) : value;
+      return `${field.label}: ${value}`;
+    }).join(', ');
+    onSubmit(display, resume);
+  }
+
+  return <form className="agent-fields-form" aria-label="필수 정보 입력" onSubmit={submit}>
+    {schema.presets && schema.presets.length > 0 && <div className="agent-field-presets" aria-label="빠른 기간 선택">
+      <span>빠른 선택</span>
+      {schema.presets.map((preset) => <button key={preset.label} type="button"
+        onClick={() => applyPreset(preset)}>{preset.label}</button>)}
+    </div>}
+    <div className="agent-fields-grid">
+      {schema.fields.map((field) => <label key={field.name} className="agent-field" htmlFor={`agent-field-${formId}-${field.name}`}>
+        <span>{field.label}</span>
+        {field.placeholder && <small>{field.placeholder}</small>}
+        <input
+          id={`agent-field-${formId}-${field.name}`}
+          name={field.name}
+          aria-label={field.label}
+          type={field.type === 'textarea' ? 'text' : field.type}
+          value={values[field.name] || ''}
+          placeholder={field.placeholder}
+          required={field.required !== false}
+          min={field.min}
+          max={field.max}
+          step={field.step}
+          onChange={(event) => setValues((current) => ({ ...current, [field.name]: event.target.value }))}
+        />
+      </label>)}
+    </div>
+    <button className="agent-fields-submit" type="submit">입력 완료</button>
+  </form>;
+}
+
+function TodoCandidatePicker({ response, onSelect }: {
+  response: AgentResponse;
+  onSelect(value: string, resume?: unknown): void;
+}) {
+  const candidates = getTodoCandidates(response);
+  if (response.metadata.selectionType !== 'todo' || candidates.length === 0) return null;
+  return <section className="agent-todo-candidates" aria-label="Todo 선택지">
+    <p>후보를 선택해 주세요.</p>
+    <ol>
+      {candidates.map((candidate) => <li key={candidate.choice}>
+        <button type="button" onClick={() => onSelect(`${candidate.choice}번`)}>
+          <span className="agent-todo-candidate-choice" aria-hidden="true">{candidate.choice}</span>
+          <span className="agent-todo-candidate-copy">
+            <strong>{candidate.title}</strong>
+            <span>{candidate.courseName || candidate.subject || '과목 정보 없음'} · {formatCandidateLocation(candidate)}</span>
+            {candidate.scheduledDate && <time dateTime={candidate.scheduledDate}>{formatDateOnly(candidate.scheduledDate)}</time>}
+          </span>
+        </button>
+      </li>)}
+    </ol>
+  </section>;
+}
+
+function getTodoCandidates(response: AgentResponse): AgentTodoCandidate[] {
+  const raw = response.metadata.candidateOptions;
+  if (!Array.isArray(raw)) return [];
+  return raw.filter((candidate): candidate is AgentTodoCandidate => Boolean(
+    candidate && typeof candidate === 'object'
+      && typeof (candidate as { choice?: unknown }).choice === 'number'
+      && typeof (candidate as { title?: unknown }).title === 'string',
+  ));
+}
+
+function formatCandidateLocation(candidate: AgentTodoCandidate): string {
+  return candidate.location || (candidate.scheduledDate ? '시간표' : '보관함');
 }
 
 function AgentResult({ response }: { response: AgentResponse }) {
@@ -187,7 +350,7 @@ function PlannerResultGroup({ label, items }: { label: string; items: AgentPlann
     <header><strong>{label}</strong><span>{items.length}개</span></header>
     {items.length === 0 ? <p className="agent-result-empty">등록된 항목이 없어요.</p> :
       <ul className="agent-planner-list">
-        {items.map((item) => <li key={`${item.type ?? 'item'}-${item.id}`}>
+        {items.map((item) => <li key={(item.type ?? 'item') + '-' + item.id}>
           <span className="agent-planner-bullet" aria-hidden="true" />
           <div><strong>{item.title}</strong><span>{formatPlannerItem(item)}</span></div>
         </li>)}
@@ -204,20 +367,19 @@ function isPlannerData(data: AgentResponse['data']): data is AgentPlannerData {
     && Array.isArray(data.scheduled) && Array.isArray(data.library));
 }
 
-
 function formatPlannerItem(item: AgentPlannerItem): string {
   const date = item.scheduledDate || item.startsAt;
   if (!date) return item.courseName || '날짜 정보 없음';
-  if (item.allDay) return `${formatDateOnly(date)}${item.courseName ? ` · ${item.courseName}` : ''}`;
+  if (item.allDay) return formatDateOnly(date) + (item.courseName ? ' · ' + item.courseName : '');
   const start = formatTime(item.startsAt);
   const end = formatTime(item.endsAt);
-  const time = start ? `${start}${end ? `–${end}` : ''}` : '';
-  return `${formatDateOnly(date)}${time ? ` · ${time}` : ''}${item.courseName ? ` · ${item.courseName}` : ''}`;
+  const time = start ? start + (end ? '–' + end : '') : '';
+  return formatDateOnly(date) + (time ? ' · ' + time : '') + (item.courseName ? ' · ' + item.courseName : '');
 }
 
 function formatPeriod(from: string, to: string): string {
   if (!from || !to) return '조회 기간';
-  return `${formatDateOnly(from)}–${formatDateOnly(to)}`;
+  return formatDateOnly(from) + '–' + formatDateOnly(to);
 }
 
 function formatDate(value: string): string {

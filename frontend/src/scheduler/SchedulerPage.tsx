@@ -45,21 +45,28 @@ export function SchedulerPage({ mode, onModeChange, weekStart: controlledWeekSta
   const [courses, setCourses] = useState<Course[]>([]);
   const [palette, setPalette] = useState<TodoColor[]>(DEFAULT_TODO_PALETTE);
 
-  const load = useCallback(async () => {
-    setLoading(true);
-    setError('');
+  const load = useCallback(async (isActive: () => boolean = () => true) => {
+    if (isActive()) {
+      setLoading(true);
+      setError('');
+    }
     try {
       const from = seoulMidnight(weekStart);
       const to = seoulMidnight(addDaysToDateKey(weekStart, 7));
-      setItems(await getCalendarItems(from, to));
+      const nextItems = await getCalendarItems(from, to);
+      if (isActive()) setItems(nextItems);
     } catch {
-      setError('시간표를 불러오지 못했어요. 잠시 후 다시 시도해 주세요.');
+      if (isActive()) setError('시간표를 불러오지 못했어요. 잠시 후 다시 시도해 주세요.');
     } finally {
-      setLoading(false);
+      if (isActive()) setLoading(false);
     }
   }, [weekStart]);
 
-  useEffect(() => { void load(); }, [load]);
+  useEffect(() => {
+    let active = true;
+    void load(() => active);
+    return () => { active = false; };
+  }, [load]);
   useEffect(() => {
     if (!selectedItem) return undefined;
     let active = true;

@@ -33,7 +33,7 @@ def _week_range(day: date) -> PlannerRange:
 
 
 def resolve_planner_range(question: str, now: datetime | None = None) -> PlannerRange:
-    """Resolve ``오늘``/``내일`` or default to the current Korean week."""
+    """Resolve a day or relative Korean week to an inclusive Seoul range."""
 
     text = question.strip().lower()
     current = _as_seoul(now)
@@ -42,4 +42,8 @@ def resolve_planner_range(question: str, now: datetime | None = None) -> Planner
         return _day_range(current.date() + timedelta(days=1))
     if "오늘" in text:
         return _day_range(current.date())
+    if "다음 주" in text or "다음주" in text:
+        return _week_range(current.date() + timedelta(days=7))
+    if any(value in text for value in ("지난 주", "지난주", "저번 주", "저번주")):
+        return _week_range(current.date() - timedelta(days=7))
     return _week_range(current.date())

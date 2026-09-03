@@ -41,6 +41,24 @@ async def test_llm_router_uses_structured_intent_output():
 
 
 @pytest.mark.asyncio
+async def test_llm_router_preserves_tool_candidates_and_mutation_operation():
+    class FakeStructuredModel:
+        async def ainvoke(self, messages):
+            return {
+                "intent": "todo_delete",
+                "toolCandidates": ["todo_mutation"],
+                "operation": "delete",
+                "slots": {"itemId": "todo-1"},
+            }
+
+    plan = await LLMQuestionRouter(FakeStructuredModel()).plan("todo-1 삭제해줘")
+
+    assert plan.intent is AgentIntent.TODO_DELETE
+    assert plan.tool_candidates == ["todo_mutation"]
+    assert plan.operation.value == "delete"
+
+
+@pytest.mark.asyncio
 async def test_llm_router_falls_back_when_model_fails():
     class BrokenModel:
         async def ainvoke(self, messages):
