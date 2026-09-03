@@ -68,6 +68,7 @@ async def run_agent(
             "extracted_slots": {},
             "missing_fields": [],
             "ambiguous_fields": [],
+            "todo_selection_status": None,
             "tool_results": {},
             "tool_errors": {},
             "mutation_results": [],
@@ -107,6 +108,17 @@ async def run_agent(
         pending_question = (
             interrupt_value.get("question") if isinstance(interrupt_value, dict) else str(interrupt_value)
         )
+        metadata = {
+            "routerSource": result.get("router_source", "fallback"),
+            "missingFields": result.get("missing_fields", []),
+            "ambiguousFields": result.get("ambiguous_fields", []),
+            "cragReason": result.get("crag_reason"),
+        }
+        if isinstance(interrupt_value, dict) and interrupt_type == "todo_selection":
+            metadata.update({
+                "selectionType": "todo",
+                "candidateOptions": interrupt_value.get("candidates", []),
+            })
         response = AgentResponse(
             intent=_impl._coerce_intent(result.get("intent")),
             answer=pending_question or "추가 정보가 필요합니다.",
@@ -114,12 +126,7 @@ async def run_agent(
             thread_id=active_thread_id,
             pending_question=pending_question,
             tool_plan=result.get("tool_plan"),
-            metadata={
-                "routerSource": result.get("router_source", "fallback"),
-                "missingFields": result.get("missing_fields", []),
-                "ambiguousFields": result.get("ambiguous_fields", []),
-                "cragReason": result.get("crag_reason"),
-            },
+            metadata=metadata,
         )
         _impl.logger.info(
             "agent-response stage=interrupt threadId=%s status=%s intent=%s missing=%s",

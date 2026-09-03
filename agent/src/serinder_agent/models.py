@@ -35,6 +35,7 @@ class ToolName(StrEnum):
     DEADLINE_SUMMARY = "deadline_summary"
     SCHEDULE_ANALYSIS = "schedule_analysis"
     SYNC_STATUS = "sync_status"
+    TODO_RESOLVE = "todo_resolve"
     TODO_MUTATION = "todo_mutation"
     SCHEDULE_MUTATION = "schedule_mutation"
 
@@ -120,7 +121,7 @@ class ToolPlan(BaseModel):
 class PendingAction(BaseModel):
     """Serializable action draft retained while waiting for the user."""
 
-    kind: Literal["fields", "approval"]
+    kind: Literal["fields", "selection", "approval"]
     question: str
     tool_plan: ToolPlan = Field(default_factory=ToolPlan)
     payload: dict[str, Any] = Field(default_factory=dict)
@@ -190,6 +191,11 @@ class LLMRouteDecision(BaseModel):
                     ToolName.SCHEDULE_ANALYSIS.value,
                 ],
             }.get(self.intent, [])
+            if self.intent in {AgentIntent.TODO_UPDATE, AgentIntent.TODO_DELETE}:
+                tool_candidates = [
+                    ToolName.TODO_RESOLVE.value,
+                    ToolName.TODO_MUTATION.value,
+                ]
         return IntentPlan(
             intent=self.intent,
             tool_candidates=tool_candidates,

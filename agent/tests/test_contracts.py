@@ -25,6 +25,18 @@ def test_todo_update_requires_item_id_and_at_least_one_changed_field():
     assert missing_change.missing_fields == ["changes"]
 
 
+def test_todo_update_allows_pending_target_until_candidate_selection():
+    pending = validate_tool_call(
+        ToolCallSpec(
+            tool=ToolName.TODO_MUTATION,
+            operation="update",
+            args={"itemId": "__pending_todo_id__"},
+        )
+    )
+
+    assert pending.allowed is True
+
+
 def test_schedule_place_requires_todo_id_date_start_and_duration():
     result = validate_tool_call(
         ToolCallSpec(

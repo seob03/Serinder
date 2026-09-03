@@ -64,6 +64,7 @@ class AgentState(MessagesState, total=False):
     extracted_slots: dict[str, Any]
     missing_fields: list[str]
     ambiguous_fields: list[str]
+    todo_selection_status: str
     tool_results: dict[str, Any]
     tool_errors: dict[str, str]
     mutation_results: list[dict[str, Any]]
@@ -85,6 +86,7 @@ READ_TOOL_NAMES = {
     ToolName.DEADLINE_SUMMARY,
     ToolName.SCHEDULE_ANALYSIS,
     ToolName.SYNC_STATUS,
+    ToolName.TODO_RESOLVE,
 }
 WRITE_TOOL_NAMES = {ToolName.TODO_MUTATION, ToolName.SCHEDULE_MUTATION}
 
@@ -171,6 +173,121 @@ def build_graph(
             _safe_log_value(decision.reason),
         )
         return update
+
+    def select_todo_target(state: AgentState) -> dict[str, Any]:
+        """Pause with ranked Todo candidates before an update/delete write."""
+
+        resolver_result = state.get("tool_results", {}).get(ToolName.TODO_RESOLVE.value, {})
+        raw_candidates = resolver_result.get("candidates", []) if isinstance(resolver_result, dict) else []
+        candidates = [item for item in raw_candidates if isinstance(item, dict)]
+        public_candidates = [_public_todo_candidate(item) for item in candidates[:5]]
+        question = (
+            "수정하거나 삭제할 Todo를 선택해 주세요. 번호를 입력하거나 제목·과목 단서를 더 알려주세요."
+            if public_candidates
+            else "일치하는 Todo를 찾지 못했어요. 제목이나 과목 단서를 더 알려주세요."
+        )
+        logger.info(
+            "agent-hitl stage=todo-selection status=waiting candidateCount=%s options=%s",
+            len(candidates),
+            _safe_log_value(public_candidates),
+        )
+        value = interrupt({
+            "type": "todo_selection",
+            "selectionType": "todo",
+            "question": question,
+            "candidates": public_candidates,
+        })
+        selected = _select_todo_candidate(value, candidates)
+        if selected is not None:
+            selected_id = str(selected.get("id") or selected.get("itemId"))
+            calls = []
+            for call in state.get("tool_plan", ToolPlan()).calls:
+                if call.tool is ToolName.TODO_MUTATION:
+                    args = dict(call.args)
+                    args["itemId"] = selected_id
+                    args["_selectedTodoTitle"] = selected.get("title")
+                    calls.append(call.model_copy(update={"args": args}))
+                else:
+                    calls.append(call)
+            plan = state.get("intent_plan")
+            updated_plan = plan
+            slots: dict[str, Any] = {}
+            if plan is not None:
+                slots = dict(plan.slots)
+                slots["itemId"] = selected_id
+                slots["_selectedTodoId"] = selected_id
+                updated_plan = plan.model_copy(update={"slots": slots})
+            logger.info(
+                "agent-hitl stage=todo-selection status=selected choice=%s title=%s",
+                selected.get("choice"),
+                _safe_log_value(selected.get("title")),
+            )
+            if any(
+                call.tool is ToolName.TODO_MUTATION
+                and call.operation is ToolOperation.UPDATE
+                and not _has_todo_changes(call.args)
+                for call in calls
+            ):
+                question = "선택한 Todo에서 수정할 내용을 알려주세요."
+                return {
+                    "tool_plan": ToolPlan(calls=calls),
+                    "intent_plan": updated_plan,
+                    "extracted_slots": slots,
+                    "todo_selection_status": "selected",
+                    "crag_status": "clarify",
+                    "missing_fields": ["changes"],
+                    "pending_action": PendingAction(
+                        kind="fields",
+                        question=question,
+                        tool_plan=ToolPlan(calls=calls),
+                        payload={"fields": ["changes"]},
+                    ),
+                    "messages": [HumanMessage(content=_resume_text(value))],
+                }
+            return {
+                "tool_plan": ToolPlan(calls=calls),
+                "intent_plan": updated_plan,
+                "extracted_slots": slots,
+                "todo_selection_status": "selected",
+                "pending_action": None,
+                "messages": [HumanMessage(content=_resume_text(value))],
+            }
+
+        # A non-matching reply is treated as a better search clue. The same
+        # mutation operation is retained, while only the resolver call reruns.
+        clue = _selection_text(value)
+        calls = []
+        for call in state.get("tool_plan", ToolPlan()).calls:
+            if call.tool is ToolName.TODO_RESOLVE:
+                args = dict(call.args)
+                args["query"] = clue
+                args.pop("targetQuery", None)
+                calls.append(call.model_copy(update={"args": args}))
+            else:
+                calls.append(call)
+        plan = state.get("intent_plan")
+        updated_plan = plan
+        slots = dict(plan.slots) if plan is not None else {}
+        if clue:
+            slots["targetQuery"] = clue
+        if plan is not None:
+            updated_plan = plan.model_copy(update={"slots": slots})
+        logger.info(
+            "agent-hitl stage=todo-selection status=retry-search clue=%s",
+            _safe_log_value(clue),
+        )
+        return {
+            "tool_plan": ToolPlan(calls=calls),
+            "intent_plan": updated_plan,
+            "extracted_slots": slots,
+            "tool_results": {},
+            "tool_errors": {},
+            "data": None,
+            "evidence": [],
+            "todo_selection_status": "retry_search",
+            "pending_action": None,
+            "messages": [HumanMessage(content=_resume_text(value))],
+        }
 
     def ask_fields(state: AgentState) -> dict[str, Any]:
         """Pause with HITL, then merge the supplied values into the same plan."""
@@ -385,9 +502,25 @@ def build_graph(
         return "select_tools"
 
     def route_after_reads(state: AgentState) -> str:
+        if state.get("tool_errors", {}).get(ToolName.TODO_RESOLVE.value):
+            return "format_result"
+        if _requires_todo_selection(state):
+            return "select_todo_target"
         if any(call.tool in WRITE_TOOL_NAMES for call in state.get("tool_plan", ToolPlan()).calls):
             return "draft_mutation"
         return "format_result"
+
+    def route_after_todo_selection(state: AgentState) -> str:
+        if state.get("crag_status") == "clarify":
+            return "ask_fields"
+        if state.get("crag_status") == "deny":
+            return "format_result"
+        status = state.get("todo_selection_status")
+        if status == "selected":
+            return "draft_mutation"
+        if status == "retry_search":
+            return "execute_reads"
+        return "select_todo_target"
 
     def route_after_approval(state: AgentState) -> str:
         return "apply_mutations" if state.get("approval_state") == "approved" else "format_result"
@@ -397,6 +530,7 @@ def build_graph(
     builder.add_node("select_tools", select_plan)
     builder.add_node("ask_fields", ask_fields)
     builder.add_node("execute_reads", execute_reads)
+    builder.add_node("select_todo_target", select_todo_target)
     builder.add_node("draft_mutation", draft_mutation)
     builder.add_node("apply_mutations", apply_mutations)
     builder.add_node("verify_results", verify_results)
@@ -417,7 +551,21 @@ def build_graph(
     builder.add_conditional_edges(
         "execute_reads",
         route_after_reads,
-        {"draft_mutation": "draft_mutation", "format_result": "format_result"},
+        {
+            "select_todo_target": "select_todo_target",
+            "draft_mutation": "draft_mutation",
+            "format_result": "format_result",
+        },
+    )
+    builder.add_conditional_edges(
+        "select_todo_target",
+        route_after_todo_selection,
+        {
+            "select_todo_target": "select_todo_target",
+            "execute_reads": "execute_reads",
+            "draft_mutation": "draft_mutation",
+            "ask_fields": "ask_fields",
+        },
     )
     builder.add_conditional_edges(
         "draft_mutation",
@@ -466,8 +614,8 @@ def _intent_plan_from_decision(decision: RouteDecision, question: str) -> Intent
         AgentIntent.DEADLINE_SUMMARY: [ToolName.PLANNER_QUERY.value, ToolName.DEADLINE_SUMMARY.value],
         AgentIntent.SCHEDULE_ANALYSIS: [ToolName.PLANNER_QUERY.value, ToolName.SCHEDULE_ANALYSIS.value],
         AgentIntent.TODO_CREATE: [ToolName.TODO_MUTATION.value],
-        AgentIntent.TODO_UPDATE: [ToolName.TODO_MUTATION.value],
-        AgentIntent.TODO_DELETE: [ToolName.TODO_MUTATION.value],
+        AgentIntent.TODO_UPDATE: [ToolName.TODO_RESOLVE.value, ToolName.TODO_MUTATION.value],
+        AgentIntent.TODO_DELETE: [ToolName.TODO_RESOLVE.value, ToolName.TODO_MUTATION.value],
         AgentIntent.SCHEDULE_MUTATION: [ToolName.SCHEDULE_MUTATION.value],
     }
     if decision.intent is AgentIntent.COMPOSITE_READ:
@@ -495,6 +643,7 @@ def _tool_attribute(tool: ToolName) -> str:
         ToolName.DEADLINE_SUMMARY: "deadline_summary",
         ToolName.SCHEDULE_ANALYSIS: "schedule_analysis",
         ToolName.SYNC_STATUS: "sync_status",
+        ToolName.TODO_RESOLVE: "todo_resolve",
         ToolName.TODO_MUTATION: "todo_mutation",
         ToolName.SCHEDULE_MUTATION: "schedule_mutation",
     }[tool]
@@ -518,6 +667,15 @@ def _tool_args(
         return {key: source[key] for key in ("noticeId", "externalId") if key in source}
     if call.tool is ToolName.COURSE_CONTEXT:
         return {key: source[key] for key in ("courseId", "courseName") if key in source}
+    if call.tool is ToolName.TODO_RESOLVE:
+        return {
+            key: source[key]
+            for key in (
+                "query", "targetQuery", "titleHint", "subjectHint", "dateHint",
+                "folderHint", "itemId", "topK",
+            )
+            if key in source
+        }
     if call.tool is ToolName.PLANNER_QUERY:
         args = {key: source[key] for key in ("question", "includeCompleted", "courseIds") if key in source}
         if "from" in source:
@@ -558,6 +716,80 @@ def _tool_args(
     return {}
 
 
+def _requires_todo_selection(state: AgentState | dict[str, Any]) -> bool:
+    """Return true only for update/delete plans that resolved candidates."""
+
+    if state.get("todo_selection_status") == "selected":
+        return False
+    calls = state.get("tool_plan", ToolPlan()).calls
+    has_resolver = any(call.tool is ToolName.TODO_RESOLVE for call in calls)
+    has_mutation = any(
+        call.tool is ToolName.TODO_MUTATION
+        and call.operation in {ToolOperation.UPDATE, ToolOperation.DELETE}
+        for call in calls
+    )
+    return has_resolver and has_mutation
+
+
+def _has_todo_changes(args: dict[str, Any]) -> bool:
+    """Return whether an update call contains at least one editable field."""
+
+    return any(
+        args.get(key) is not None
+        for key in {
+            "title", "subject", "dueDate", "endsAt", "allDay", "color",
+            "important", "folderId", "completed",
+        }
+    )
+
+
+def _public_todo_candidate(candidate: dict[str, Any]) -> dict[str, Any]:
+    """Strip internal ids and scoring details before exposing an option."""
+
+    return {
+        key: candidate.get(key)
+        for key in (
+            "choice", "title", "subject", "courseName", "folderName", "scheduledDate",
+            "startsAt", "endsAt", "location", "completed", "important", "matchType",
+        )
+        if candidate.get(key) is not None
+    }
+
+
+def _select_todo_candidate(value: Any, candidates: list[dict[str, Any]]) -> dict[str, Any] | None:
+    """Resolve an ordinal, explicit candidate title, or exact internal choice."""
+
+    if not candidates:
+        return None
+    raw = value.get("selection") if isinstance(value, dict) else value
+    text = str(raw or "").strip()
+    if not text:
+        return None
+    ordinal = re.search(r"(?:^|\s)(\d{1,2})(?:\s*번)?(?:\s|$)", text)
+    if ordinal:
+        index = int(ordinal.group(1)) - 1
+        if 0 <= index < len(candidates):
+            return candidates[index]
+    normalized = _compact_text(text)
+    exact = [
+        candidate for candidate in candidates
+        if normalized and normalized == _compact_text(candidate.get("title"))
+    ]
+    if len(exact) == 1:
+        return exact[0]
+    return None
+
+
+def _selection_text(value: Any) -> str:
+    if isinstance(value, dict):
+        return str(value.get("message") or value.get("answer") or value.get("selection") or "").strip()
+    return str(value or "").strip()
+
+
+def _compact_text(value: Any) -> str:
+    return re.sub(r"[^\w가-힣]+", "", str(value or "").casefold())
+
+
 def _aggregate_data(results: dict[str, Any]) -> Any:
     if len(results) == 1:
         return next(iter(results.values()))
@@ -572,6 +804,7 @@ def _aggregate_data(results: dict[str, Any]) -> Any:
         ToolName.DEADLINE_SUMMARY.value: "deadlineSummary",
         ToolName.SCHEDULE_ANALYSIS.value: "scheduleAnalysis",
         ToolName.SYNC_STATUS.value: "syncStatus",
+        ToolName.TODO_RESOLVE.value: "todoCandidates",
     }
     return {mapping.get(key, key): value for key, value in results.items()}
 
@@ -603,7 +836,28 @@ def _result_identifier(value: Any) -> str | None:
 
 
 def _write_preview(call: ToolCallSpec) -> dict[str, Any]:
-    args = {key: value for key, value in call.args.items() if key != "_tool_candidates"}
+    raw_args = call.args
+    if call.tool is ToolName.TODO_MUTATION:
+        args = {
+            key: raw_args[key]
+            for key in (
+                "title", "subject", "dueDate", "endsAt", "allDay", "color",
+                "important", "folderId", "completed",
+            )
+            if raw_args.get(key) is not None
+        }
+        if call.operation in {ToolOperation.UPDATE, ToolOperation.DELETE}:
+            target = raw_args.get("_selectedTodoTitle")
+            if target:
+                args = {"target": target, **args}
+    elif call.tool is ToolName.SCHEDULE_MUTATION:
+        args = {
+            key: raw_args[key]
+            for key in ("date", "start", "duration", "folderId", "displayOrder")
+            if raw_args.get(key) is not None
+        }
+    else:
+        args = {key: value for key, value in raw_args.items() if not key.startswith("_")}
     return {"tool": call.tool.value, "operation": call.operation.value, "args": args}
 
 
@@ -617,8 +871,10 @@ def _clarification_question(missing: list[str], ambiguous: list[str]) -> str:
 def _field_label(field: str) -> str:
     return {
         "title": "Todo 제목",
-        "itemId": "Todo 식별자",
-        "todoId": "Todo 식별자",
+        "itemId": "Todo 검색 단서",
+        "todoId": "Todo 검색 단서",
+        "todoQuery": "Todo 제목이나 과목 단서",
+        "targetQuery": "Todo 제목이나 과목 단서",
         "date": "날짜",
         "start": "시작 시각",
         "duration": "소요 시간(분)",
@@ -633,12 +889,18 @@ def _field_label(field: str) -> str:
 
 def _resume_slots(value: Any, fields: list[str]) -> dict[str, Any]:
     if isinstance(value, dict):
-        return {str(key): item for key, item in value.items() if item is not None}
+        values = {str(key): item for key, item in value.items() if item is not None}
+        if fields == ["changes"] and isinstance(values.get("changes"), str):
+            return _parse_change_slots(values["changes"]) or values
+        return values
     text = _resume_text(value)
     if len(fields) == 1:
         field = fields[0]
         if field == "noticeId or externalId":
             return {"noticeId": text}
+        if field == "changes":
+            parsed_changes = _parse_change_slots(text)
+            return parsed_changes or {"changes": text}
         return {field: text}
     parsed: dict[str, Any] = {}
     for part in text.replace("\n", ",").split(","):
@@ -646,6 +908,35 @@ def _resume_slots(value: Any, fields: list[str]) -> dict[str, Any]:
             key, item = part.split("=", 1)
             parsed[key.strip()] = item.strip()
     return parsed
+
+
+def _parse_change_slots(text: str) -> dict[str, Any]:
+    """Extract the common natural-language fields used by a Todo update HITL."""
+
+    changes: dict[str, Any] = {}
+    title = re.search(
+        r"(?:제목|이름)\s*(?:을|를)?\s*(?P<value>.+?)\s*(?:로|으로)\s*(?:바꿔|변경|수정)",
+        text,
+        flags=re.IGNORECASE,
+    )
+    if title:
+        changes["title"] = title.group("value").strip(" .,!?\"")
+    subject = re.search(
+        r"(?:과목|subject)\s*(?:을|를)?\s*(?P<value>.+?)\s*(?:로|으로)\s*(?:바꿔|변경|수정)",
+        text,
+        flags=re.IGNORECASE,
+    )
+    if subject:
+        changes["subject"] = subject.group("value").strip(" .,!?\"")
+    if re.search(r"완료(?:로|로)?\s*(?:표시|처리)|완료해", text, flags=re.IGNORECASE):
+        changes["completed"] = True
+    elif re.search(r"미완료|완료 취소|다시 열", text, flags=re.IGNORECASE):
+        changes["completed"] = False
+    if re.search(r"중요(?:로|으로)?\s*(?:표시|설정)|중요 일정", text, flags=re.IGNORECASE):
+        changes["important"] = True
+    elif re.search(r"중요하지 않|중요 해제", text, flags=re.IGNORECASE):
+        changes["important"] = False
+    return {key: value for key, value in changes.items() if value not in (None, "")}
 
 
 def _resume_text(value: Any) -> str:
@@ -745,6 +1036,7 @@ def _summarize_tool_output(value: Any) -> dict[str, Any]:
         "deadlines",
         "conflicts",
         "freeSlots",
+        "candidates",
     ):
         if isinstance(value.get(key), list):
             summary[f"{key}Count"] = len(value[key])
@@ -800,6 +1092,17 @@ async def run_agent(
         pending_question = (
             interrupt_value.get("question") if isinstance(interrupt_value, dict) else str(interrupt_value)
         )
+        metadata = {
+            "routerSource": result.get("router_source", "fallback"),
+            "missingFields": result.get("missing_fields", []),
+            "ambiguousFields": result.get("ambiguous_fields", []),
+            "cragReason": result.get("crag_reason"),
+        }
+        if isinstance(interrupt_value, dict) and interrupt_type == "todo_selection":
+            metadata.update({
+                "selectionType": "todo",
+                "candidateOptions": interrupt_value.get("candidates", []),
+            })
         return AgentResponse(
             intent=_coerce_intent(result.get("intent")),
             answer=pending_question or "추가 정보가 필요합니다.",
@@ -807,12 +1110,7 @@ async def run_agent(
             thread_id=active_thread_id,
             pending_question=pending_question,
             tool_plan=result.get("tool_plan"),
-            metadata={
-                "routerSource": result.get("router_source", "fallback"),
-                "missingFields": result.get("missing_fields", []),
-                "ambiguousFields": result.get("ambiguous_fields", []),
-                "cragReason": result.get("crag_reason"),
-            },
+            metadata=metadata,
         )
 
     response = result.get("response")

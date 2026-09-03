@@ -499,6 +499,22 @@ class CalendarApiIntegrationTest {
     }
 
     @Test
+    void allTodosReturnsOwnedTodoDetailsForAgentTargetResolution() throws Exception {
+        PersonalTodo todo = todos.saveAndFlush(new PersonalTodo(
+                UUID.randomUUID(), userA, "운영체제 과제1", Instant.parse("2026-09-10T00:00:00Z"),
+                false, false, null, Instant.now()));
+        todos.saveAndFlush(new PersonalTodo(
+                UUID.randomUUID(), userB, "Private task", Instant.parse("2026-09-10T00:00:00Z"),
+                false, false, null, Instant.now()));
+
+        mvc.perform(get("/api/todos/all").with(user("a@example.com")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[*].id").value(hasItem(todo.getId().toString())))
+                .andExpect(jsonPath("$[*].title").value(hasItem("운영체제 과제1")))
+                .andExpect(jsonPath("$[*].title").value(org.hamcrest.Matchers.not(hasItem("Private task"))));
+    }
+
+    @Test
     void libraryReorderPersistsTheWholeRootOrderAtomically() throws Exception {
         PersonalTodo first = todos.saveAndFlush(new PersonalTodo(
                 UUID.randomUUID(), userA, "First library todo", Instant.parse("2026-08-10T00:00:00Z"),

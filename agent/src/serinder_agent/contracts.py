@@ -44,6 +44,9 @@ TOOL_CONTRACTS: dict[ToolName, ToolContract] = {
     ToolName.SYNC_STATUS: ToolContract(
         required_fields_by_operation={ToolOperation.STATUS: ()}, read_only=True, risk="low"
     ),
+    ToolName.TODO_RESOLVE: ToolContract(
+        required_fields_by_operation={ToolOperation.RESOLVE: ()}, read_only=True, risk="low"
+    ),
     ToolName.TODO_MUTATION: ToolContract(
         required_fields_by_operation={
             ToolOperation.CREATE: ("title",),
@@ -84,13 +87,17 @@ def validate_tool_call(spec: ToolCallSpec) -> ValidationResult:
         _present(spec.args.get("noticeId")) or _present(spec.args.get("externalId"))
     ):
         missing.append("noticeId or externalId")
+    # A resolver without a clue intentionally returns the first candidate page.
+    # This lets every update/delete request enter the same explicit selection
+    # step instead of asking the user for an internal identifier first.
     if spec.tool is ToolName.TODO_MUTATION and spec.operation is ToolOperation.UPDATE:
         changed_fields = {
             key for key in spec.args if key in {
                 "title", "subject", "dueDate", "endsAt", "allDay", "color", "important", "folderId", "completed"
             } and spec.args[key] is not None
         }
-        if not changed_fields:
+        pending_target = spec.args.get("itemId") == "__pending_todo_id__"
+        if not changed_fields and not pending_target:
             missing.append("changes")
 
     if missing:

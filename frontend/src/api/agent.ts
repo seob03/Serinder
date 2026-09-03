@@ -50,6 +50,21 @@ export interface AgentPlannerData {
   to: string;
 }
 
+export interface AgentTodoCandidate {
+  choice: number;
+  title: string;
+  subject?: string | null;
+  courseName?: string | null;
+  folderName?: string | null;
+  scheduledDate?: string | null;
+  startsAt?: string | null;
+  endsAt?: string | null;
+  location?: string | null;
+  completed?: boolean;
+  important?: boolean;
+  matchType?: string | null;
+}
+
 export type AgentResponseData = AgentNoticeData | AgentPlannerData | Record<string, unknown> | null;
 
 export interface AgentToolCall {

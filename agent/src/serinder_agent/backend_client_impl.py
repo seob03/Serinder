@@ -249,6 +249,14 @@ class BackendClient:
             "to": query["to"],
         }
 
+    async def get_todo_candidates(self, cookie: str) -> dict[str, Any]:
+        """Read every personal Todo for the update/delete candidate resolver."""
+
+        result = await self._get_json("/api/todos/all", cookie)
+        if not isinstance(result, list):
+            raise BackendError("INVALID_BACKEND_RESPONSE", "Todo 응답 형식이 올바르지 않습니다.")
+        return {"items": result}
+
     async def create_todo(self, cookie: str, payload: dict[str, Any]) -> dict[str, Any]:
         """Create a scheduled Todo or an unscheduled library Todo."""
 

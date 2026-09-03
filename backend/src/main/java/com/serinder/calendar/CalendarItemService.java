@@ -131,6 +131,26 @@ public class CalendarItemService {
                 .toList();
     }
 
+    @Transactional(readOnly = true)
+    public List<CalendarItemResponse> allTodos(UUID userId) {
+        Map<PlacementKey, CalendarItemPlacement> placementByItem = placementMap(userId);
+        return todos.findByUserId(userId).stream()
+                .sorted(Comparator.comparing(PersonalTodo::getFolderId,
+                                Comparator.nullsFirst(Comparator.naturalOrder()))
+                        .thenComparingInt(PersonalTodo::getDisplayOrder)
+                        .thenComparing(PersonalTodo::getTitle)
+                        .thenComparing(PersonalTodo::getId))
+                .map(todo -> todoResponse(
+                        userId,
+                        todo,
+                        placementByItem.get(new PlacementKey(
+                                CalendarItemOrderOverride.ItemType.PERSONAL_TODO, todo.getId())),
+                        null,
+                        null,
+                        Map.of()))
+                .toList();
+    }
+
     private boolean placementReferencesVisibleItem(UUID userId, CalendarItemPlacement placement) {
         return switch (placement.getItemType()) {
             case IMPORTED_EVENT -> events.findByIdAndUserId(placement.getItemId(), userId)

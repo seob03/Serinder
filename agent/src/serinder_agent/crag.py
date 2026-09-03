@@ -34,6 +34,12 @@ def select_tools(plan: IntentPlan, state: dict[str, Any] | None = None) -> ToolP
     """Convert an intent plan into a validated, dependency-aware tool plan."""
 
     tool_candidates = [candidate.strip() for candidate in plan.tool_candidates if candidate.strip()]
+    if not tool_candidates:
+        tool_candidates = {
+            AgentIntent.TODO_CREATE: ["todo_mutation"],
+            AgentIntent.TODO_UPDATE: ["todo_resolve", "todo_mutation"],
+            AgentIntent.TODO_DELETE: ["todo_resolve", "todo_mutation"],
+        }.get(plan.intent, [])
     if any(candidate == "assessment_dates" for candidate in tool_candidates):
         return ToolPlanDecision(
             status="deny",
@@ -43,9 +49,19 @@ def select_tools(plan: IntentPlan, state: dict[str, Any] | None = None) -> ToolP
         return ToolPlanDecision(status="deny", reason="실행할 도구가 없습니다.")
 
     slots = dict(plan.slots)
-    slots["_tool_candidates"] = tool_candidates
+    # HITL field labels use ``todoQuery`` while the resolver accepts the more
+    # explicit ``targetQuery``. Keep both names compatible without exposing a
+    # raw identifier requirement to the user.
+    if slots.get("todoQuery") and not any(
+        slots.get(field) for field in ("query", "targetQuery", "titleHint", "itemId")
+    ):
+        slots["targetQuery"] = slots["todoQuery"]
     todo_action: ToolOperation | None = None
-    if "todo_mutation" in tool_candidates:
+    if "todo_mutation" in tool_candidates or plan.intent in {
+        AgentIntent.TODO_CREATE,
+        AgentIntent.TODO_UPDATE,
+        AgentIntent.TODO_DELETE,
+    }:
         todo_action, operation_issue = _resolve_todo_operation(plan, slots)
         if operation_issue == "missing":
             return ToolPlanDecision(
@@ -55,8 +71,16 @@ def select_tools(plan: IntentPlan, state: dict[str, Any] | None = None) -> ToolP
             )
         if operation_issue:
             return ToolPlanDecision(status="deny", reason=operation_issue)
+        # Update/delete always resolve a human-readable target before the
+        # mutation call, even when the model omitted the resolver candidate.
+        if todo_action in {ToolOperation.UPDATE, ToolOperation.DELETE}:
+            if "todo_resolve" not in tool_candidates:
+                tool_candidates.insert(0, "todo_resolve")
+            if "todo_mutation" not in tool_candidates:
+                tool_candidates.append("todo_mutation")
         # Keep the normalized action available to dependent schedule calls.
         slots["_todo_operation"] = todo_action.value
+    slots["_tool_candidates"] = tool_candidates
     calls: list[ToolCallSpec] = []
     for tool_candidate in tool_candidates:
         spec = _spec_for_tool(
@@ -98,6 +122,7 @@ def _spec_for_tool(
         "deadline_summary": (ToolName.DEADLINE_SUMMARY, ToolOperation.SUMMARIZE),
         "schedule_analysis": (ToolName.SCHEDULE_ANALYSIS, ToolOperation.ANALYZE),
         "sync_status": (ToolName.SYNC_STATUS, ToolOperation.STATUS),
+        "todo_resolve": (ToolName.TODO_RESOLVE, ToolOperation.RESOLVE),
     }
     if tool_candidate in direct:
         tool_name, tool_operation = direct[tool_candidate]
@@ -108,6 +133,15 @@ def _spec_for_tool(
             dependencies = ["academic_search"] if "academic_search" in slots.get("_tool_candidates", []) else []
         elif tool_candidate in {"deadline_summary", "schedule_analysis"}:
             dependencies = ["planner_query"]
+        elif tool_candidate == "todo_resolve":
+            args = {
+                key: slots[key]
+                for key in (
+                    "query", "targetQuery", "titleHint", "subjectHint", "dateHint",
+                    "folderHint", "itemId", "topK",
+                )
+                if key in slots
+            }
         return ToolCallSpec(tool=tool_name, operation=tool_operation, args=args, depends_on=dependencies)
 
     if tool_candidate == "todo_mutation":
@@ -217,6 +251,15 @@ def _selection_args(spec: ToolCallSpec, slots: dict[str, Any]) -> ToolCallSpec:
     ):
         # The original spec remains empty so graph._tool_args can inject the new ID.
         args["todoId"] = "__pending_todo_id__"
+    if (
+        spec.tool is ToolName.TODO_MUTATION
+        and spec.operation in {ToolOperation.UPDATE, ToolOperation.DELETE}
+        and not args.get("itemId")
+        and "todo_resolve" in slots.get("_tool_candidates", [])
+    ):
+        # Candidate selection supplies the real id after HITL. This placeholder
+        # lets CRAG validate the mutation contract without asking for a UUID.
+        args["itemId"] = "__pending_todo_id__"
     return spec.model_copy(update={"args": args})
 
 

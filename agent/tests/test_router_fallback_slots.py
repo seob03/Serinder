@@ -36,4 +36,15 @@ def test_fallback_delete_plan_carries_delete_operation_outside_slots():
 
     assert plan.intent is AgentIntent.TODO_DELETE
     assert plan.operation is ToolOperation.DELETE
-    assert plan.tool_candidates == [ToolName.TODO_MUTATION.value]
+    assert plan.tool_candidates == [
+        ToolName.TODO_RESOLVE.value,
+        ToolName.TODO_MUTATION.value,
+    ]
+
+
+def test_fallback_extracts_new_title_from_todo_title_change_request():
+    plan = fallback_intent_plan("운영체제 과제 제목을 복습 제출로 바꿔줘")
+
+    assert plan.intent is AgentIntent.TODO_UPDATE
+    assert plan.slots["targetQuery"] == "운영체제 과제"
+    assert plan.slots["title"] == "복습 제출"

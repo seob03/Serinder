@@ -92,6 +92,11 @@ class TodoController {
         return service.library(userId(authentication));
     }
 
+    @GetMapping("/all")
+    List<CalendarItemResponse> all(Authentication authentication) {
+        return calendarItems.allTodos(userId(authentication));
+    }
+
     @DeleteMapping("/{todoId}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     void delete(@PathVariable UUID todoId, Authentication authentication) {

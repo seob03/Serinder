@@ -9,7 +9,7 @@ Serinder의 Python Agent 오케스트레이터다. LLM은 질문을 `intent`·`t
 | 공지 | `academic_list`, `academic_search`, `academic_detail` |
 | 과목·상태 | `course_context`, `sync_status` |
 | 일정 조회 | `planner_query`, `deadline_summary`, `schedule_analysis` |
-| 변경 | `todo_mutation`, `schedule_mutation` |
+| Todo 대상 확인·변경 | `todo_resolve`, `todo_mutation`, `schedule_mutation` |
 
 기존 프론트와 호환하기 위해 `get_notice_list`, `get_planner_items` 별칭도 유지한다. 강의계획서에서 시험 날짜를 읽는 `assessment_dates`는 현재 범위에서 제외한다.
 
@@ -19,6 +19,8 @@ Serinder의 Python Agent 오케스트레이터다. LLM은 질문을 `intent`·`t
 `create`·`update`·`delete` 또는 시간표의 `place`·`move`·`resize`·`remove` 작업이다.
 Tool-CRAG는 후보를 검증해 실행 가능한 `toolPlan`으로 바꾼다. `todo_delete` 의도에서
 작업 유형이 누락돼도 `create`로 추정하지 않고, `delete`로 보정하거나 필드 확인을 요청한다.
+Todo 수정·삭제는 단서가 없어도 `todo_resolve`가 후보 첫 페이지를 반환한 뒤 선택을 요청하며,
+선택 전에는 `todo_mutation`을 호출하지 않는다.
 
 ```mermaid
 flowchart TD
@@ -29,6 +31,8 @@ flowchart TD
     C -->|조회| R[독립 도구 병렬·의존 도구 순차 실행]
     R --> V[근거·결과 검증]
     V --> A[응답]
+    C -->|Todo 수정·삭제| T[실제 Todo 후보 검색]
+    T -->|후보 선택 HITL| D[변경 초안]
     C -->|쓰기| D[변경 초안]
     D --> Y{사용자 승인}
     Y -->|거절| A
@@ -77,4 +81,4 @@ cd /Users/seob/Desktop/Serinder/agent
 ./.venv/bin/python scripts/render_graph.py
 ```
 
-상세한 파일별 설명, 각 노드의 입력·출력, 도구 operation별 필수 필드, HITL 재개 JSON, 백엔드 API 매핑은 로컬 전용 [Agent 구현 가이드](../docs/agent/2026-09-03-agent-implementation-guide.md)에 정리했다.
+상세한 파일별 설명, 각 노드의 입력·출력, 도구 operation별 필수 필드, HITL 재개 JSON, 백엔드 API 매핑은 로컬 전용 [Agent 구현 가이드](../docs/agent/2026-09-03-agent-implementation-guide.md)에 정리했다. Todo 수정·삭제는 `todo_resolve`가 실제 목록을 검색한 뒤 후보를 항상 보여주고, 선택한 항목만 승인 단계로 넘긴다.

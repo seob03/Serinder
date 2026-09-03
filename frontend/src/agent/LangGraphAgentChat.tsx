@@ -8,6 +8,7 @@ import {
   type AgentRequestOptions,
   type AgentNoticeData,
   type AgentPlannerData,
+  type AgentTodoCandidate,
 } from '../api/agent';
 
 const QUICK_PROMPTS = [
@@ -83,7 +84,8 @@ export function LangGraphAgentChat() {
   return <div className="agent-chat" aria-busy={loading}>
     <div className="agent-conversation" ref={conversationRef} aria-live="polite">
       {exchanges.length === 0 && !loading && <EmptyState onPrompt={(prompt) => void sendQuestion(prompt)} />}
-      {exchanges.map((exchange) => <AgentExchangeView key={exchange.id} exchange={exchange} />)}
+      {exchanges.map((exchange) => <AgentExchangeView key={exchange.id} exchange={exchange}
+        onFollowUp={(value) => void sendQuestion(value)} />)}
     </div>
 
     <form className="agent-composer" onSubmit={submit}>
@@ -118,6 +120,7 @@ function buildResume(response: AgentResponse | undefined, submitted: string): un
     return approval === undefined ? submitted : { approved: approval };
   }
   if (response.status === 'needs_input') {
+    if (response.metadata.selectionType === 'todo') return { selection: submitted };
     const fields = response.metadata.missingFields;
     if (Array.isArray(fields) && fields.length === 1) return submitted;
     return { message: submitted };
@@ -144,7 +147,10 @@ function EmptyState({ onPrompt }: { onPrompt(prompt: string): void }) {
   </div>;
 }
 
-function AgentExchangeView({ exchange }: { exchange: AgentExchange }) {
+function AgentExchangeView({ exchange, onFollowUp }: {
+  exchange: AgentExchange;
+  onFollowUp(value: string): void;
+}) {
   const response = exchange.response;
   const isFollowUp = response?.status === 'needs_input' || response?.status === 'awaiting_approval';
   return <article className="agent-exchange">
@@ -162,8 +168,46 @@ function AgentExchangeView({ exchange }: { exchange: AgentExchange }) {
           ? <p className="agent-inline-error">{exchange.error}</p>
           : <div className="agent-pending" role="status"><span className="agent-loading-dots" aria-hidden="true">•••</span> Agent가 자료를 확인하고 있어요</div>}
       {response && !isFollowUp && <AgentResult response={response} />}
+      {response && isFollowUp && <TodoCandidatePicker response={response} onSelect={onFollowUp} />}
     </div>
   </article>;
+}
+
+function TodoCandidatePicker({ response, onSelect }: {
+  response: AgentResponse;
+  onSelect(value: string): void;
+}) {
+  const candidates = getTodoCandidates(response);
+  if (response.metadata.selectionType !== 'todo' || candidates.length === 0) return null;
+  return <section className="agent-todo-candidates" aria-label="Todo 선택지">
+    <p>후보를 선택해 주세요.</p>
+    <ol>
+      {candidates.map((candidate) => <li key={candidate.choice}>
+        <button type="button" onClick={() => onSelect(`${candidate.choice}번`)}>
+          <span className="agent-todo-candidate-choice" aria-hidden="true">{candidate.choice}</span>
+          <span className="agent-todo-candidate-copy">
+            <strong>{candidate.title}</strong>
+            <span>{candidate.courseName || candidate.subject || '과목 정보 없음'} · {formatCandidateLocation(candidate)}</span>
+            {candidate.scheduledDate && <time dateTime={candidate.scheduledDate}>{formatDateOnly(candidate.scheduledDate)}</time>}
+          </span>
+        </button>
+      </li>)}
+    </ol>
+  </section>;
+}
+
+function getTodoCandidates(response: AgentResponse): AgentTodoCandidate[] {
+  const raw = response.metadata.candidateOptions;
+  if (!Array.isArray(raw)) return [];
+  return raw.filter((candidate): candidate is AgentTodoCandidate => Boolean(
+    candidate && typeof candidate === 'object'
+      && typeof (candidate as { choice?: unknown }).choice === 'number'
+      && typeof (candidate as { title?: unknown }).title === 'string',
+  ));
+}
+
+function formatCandidateLocation(candidate: AgentTodoCandidate): string {
+  return candidate.location || (candidate.scheduledDate ? '시간표' : '보관함');
 }
 
 function AgentResult({ response }: { response: AgentResponse }) {

@@ -40,6 +40,7 @@ def main() -> int:
         "select_tools",
         "ask_fields",
         "execute_reads",
+        "select_todo_target",
         "draft_mutation",
         "apply_mutations",
         "verify_results",

@@ -7,6 +7,7 @@ from langchain_core.tools import StructuredTool, tool
 
 from .backend_client import BackendClient, BackendError
 from .date_range import resolve_planner_range
+from .todo_resolver import rank_todo_candidates
 
 
 @dataclass(frozen=True)
@@ -21,6 +22,7 @@ class AgentTools:
     deadline_summary: StructuredTool
     schedule_analysis: StructuredTool
     sync_status: StructuredTool
+    todo_resolve: StructuredTool
     todo_mutation: StructuredTool
     schedule_mutation: StructuredTool
     get_notice_list: StructuredTool
@@ -125,6 +127,48 @@ def create_agent_tools(client: BackendClient, cookie: str) -> AgentTools:
             return {"lastSyncedAt": source.get("lastSyncedAt"), "noticeCount": len(source.get("notices", []))}
         return await status(cookie)
 
+    @tool("todo_resolve", description="제목·과목·날짜 단서로 현재 사용자의 Todo 후보를 찾습니다.")
+    async def todo_resolve(
+        query: str | None = None,
+        targetQuery: str | None = None,
+        titleHint: str | None = None,
+        subjectHint: str | None = None,
+        dateHint: str | None = None,
+        folderHint: str | None = None,
+        itemId: str | None = None,
+        topK: int = 20,
+    ) -> dict[str, Any]:
+        # 후보 검색은 인증된 사용자 범위에서만 수행하고, 결과 id는 그래프
+        # 내부 선택 단계에서만 사용한다.
+        resolver = getattr(client, "get_todo_candidates", None)
+        if resolver is not None:
+            source = await resolver(cookie)
+        else:
+            planner_range = resolve_planner_range("이번 주")
+            source = await client.get_planner_items(cookie, planner_range, include_completed=True)
+        if isinstance(source, dict):
+            if isinstance(source.get("items"), list):
+                items = source["items"]
+            else:
+                items = list(source.get("scheduled", [])) + list(source.get("library", []))
+        else:
+            items = source if isinstance(source, list) else []
+        # 구버전 planner fallback에서 가져온 imported event는 후보에서 제외한다.
+        todo_items = [
+            item for item in items
+            if isinstance(item, dict) and item.get("type") not in {"IMPORTED_EVENT", "imported_event"}
+        ]
+        return rank_todo_candidates(
+            todo_items,
+            query or targetQuery,
+            title_hint=titleHint,
+            subject_hint=subjectHint,
+            date_hint=dateHint,
+            folder_hint=folderHint,
+            item_id=itemId,
+            top_k=topK,
+        )
+
     @tool("todo_mutation", description="사용자 Todo 생성·수정·삭제 초안을 승인 후 적용합니다.")
     async def todo_mutation(
         operation: str,
@@ -205,6 +249,7 @@ def create_agent_tools(client: BackendClient, cookie: str) -> AgentTools:
         deadline_summary=deadline_summary,
         schedule_analysis=schedule_analysis,
         sync_status=sync_status,
+        todo_resolve=todo_resolve,
         todo_mutation=todo_mutation,
         schedule_mutation=schedule_mutation,
         get_notice_list=get_notice_list,

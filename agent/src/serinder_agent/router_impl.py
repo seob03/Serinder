@@ -19,6 +19,7 @@ from .models import (
     ToolName,
     ToolOperation,
 )
+from .todo_resolver import clean_target_query
 
 
 logger = logging.getLogger(__name__)
@@ -30,11 +31,14 @@ Todo 생성·수정·삭제 요청은 operation에 각각 create·update·delete
 조회 요청의 operation은 null로 둔다. intent와 operation이 모순되지 않게 한다.
 허용 도구는 academic_list, academic_search, academic_detail, course_context,
 planner_query, deadline_summary, schedule_analysis, sync_status,
-todo_mutation, schedule_mutation이다.
+todo_resolve, todo_mutation, schedule_mutation이다.
 강의계획서 시험 날짜를 읽는 assessment_dates 도구는 사용하지 않는다.
 읽기는 필요한 도구를 여러 개 제안할 수 있지만, 서로 의존하는 호출은 toolCandidates 순서로 표현한다.
 쓰기 요청은 실제 저장하지 말고 todo_mutation 또는 schedule_mutation 초안만 제안한다.
 날짜·Todo ID·제목을 질문에 명시하지 않았으면 slots에 임의 값을 만들지 않는다.
+Todo 수정·삭제는 대상 제목이나 과목 단서를 targetQuery/titleHint에 담고
+todo_resolve와 todo_mutation을 함께 제안한다. 새 Todo 제목(title)과 기존 대상
+제목(targetQuery)을 혼동하지 않는다.
 """.strip()
 
 
@@ -79,14 +83,20 @@ def fallback_intent_plan(question: str) -> IntentPlan:
         slots["courseId"] = course_id
 
     if is_delete:
+        target_query = _extract_target_query(question)
+        if target_query:
+            slots["targetQuery"] = target_query
         return IntentPlan(
             intent=AgentIntent.TODO_DELETE,
-            tool_candidates=[ToolName.TODO_MUTATION.value],
+            tool_candidates=[ToolName.TODO_RESOLVE.value, ToolName.TODO_MUTATION.value],
             operation=ToolOperation.DELETE,
             slots=slots,
             source="fallback",
         )
     if is_update:
+        target_query = _extract_target_query(question)
+        if target_query:
+            slots["targetQuery"] = target_query
         changed_title = _extract_title(question)
         if changed_title:
             slots["title"] = changed_title
@@ -104,7 +114,7 @@ def fallback_intent_plan(question: str) -> IntentPlan:
             )
         return IntentPlan(
             intent=AgentIntent.TODO_UPDATE,
-            tool_candidates=[ToolName.TODO_MUTATION.value],
+            tool_candidates=[ToolName.TODO_RESOLVE.value, ToolName.TODO_MUTATION.value],
             operation=ToolOperation.UPDATE,
             slots=slots,
             source="fallback",
@@ -319,6 +329,26 @@ def _extract_notice_identifier(question: str) -> str | None:
     return _extract_uuid_after_word(question, "notice") or _extract_uuid_after_word(question, "공지")
 
 
+def _extract_target_query(question: str) -> str | None:
+    """Extract the existing Todo clue separately from a new update title."""
+
+    text = question.strip()
+    # In "운영체제 과제 제목을 복습으로 바꿔줘", the target is the prefix.
+    title_change = re.search(r"(.+?)\s*(?:제목|이름)\s*(?:을|를)?\s*.+?(?:로|으로)\s*(?:바꿔|변경|수정)", text)
+    if title_change:
+        text = title_change.group(1)
+    text = re.sub(
+        r"(?:삭제|지워|제거|수정|변경|바꿔|바꾸|옮겨|이동|해줘|해주세요|줘|주세요)\s*$",
+        "",
+        text,
+        flags=re.IGNORECASE,
+    )
+    # Remove an optional leading Todo marker, but leave the human title intact.
+    text = re.sub(r"^(?:todo|할\s*일)\s*", "", text, flags=re.IGNORECASE)
+    text = clean_target_query(text)
+    return text or None
+
+
 # The fallback parser is deliberately kept deterministic so local development
 # still understands a scheduled Todo when the provider router is unavailable.
 _WEEKDAY_OFFSETS = {
@@ -336,6 +366,14 @@ def _extract_title(question: str) -> str | None:
     """Extract a Todo title after removing action, date, and time context."""
 
     text = question.strip()
+    title_change = re.search(
+        r"(?:제목|이름)\s*(?:을|를)?\s*(?P<title>.+?)\s*(?:로|으로)\s*(?:바꿔|변경|수정)",
+        text,
+        flags=re.IGNORECASE,
+    )
+    if title_change:
+        candidate = title_change.group("title").strip(" .,!?\"")
+        return candidate or None
     if not re.search(r"(?:todo|할\s*일)", text, flags=re.IGNORECASE) and not re.search(
         r"(?:추가|생성|등록|만들어|넣어)\s*(?:해줘|해주세요|줘|주세요)?\s*$", text
     ):

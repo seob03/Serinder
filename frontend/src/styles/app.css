@@ -7004,6 +7004,83 @@ button:disabled {
   font-size: 0.75rem;
 }
 
+.agent-todo-candidates {
+  width: min(34rem, 100%);
+  margin-top: 0.75rem;
+}
+
+.agent-todo-candidates > p {
+  margin: 0 0 0.45rem;
+  color: var(--color-muted);
+  font-size: 0.68rem;
+  font-weight: 750;
+}
+
+.agent-todo-candidates ol {
+  display: grid;
+  gap: 0.4rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.agent-todo-candidates button {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  gap: 0.65rem;
+  padding: 0.6rem 0.7rem;
+  color: var(--color-navy);
+  text-align: left;
+  background: white;
+  border: 1px solid #17233c16;
+  border-radius: 0.65rem;
+  transition: border-color 120ms ease, box-shadow 120ms ease, transform 120ms ease;
+}
+
+.agent-todo-candidates button:hover,
+.agent-todo-candidates button:focus-visible {
+  border-color: #b98995;
+  box-shadow: 0 0.3rem 0.8rem #17233c10;
+  outline: none;
+  transform: translateY(-1px);
+}
+
+.agent-todo-candidate-choice {
+  display: grid;
+  place-items: center;
+  flex: 0 0 auto;
+  width: 1.45rem;
+  height: 1.45rem;
+  color: white;
+  background: var(--color-burgundy);
+  border-radius: 50%;
+  font-size: 0.7rem;
+  font-weight: 850;
+}
+
+.agent-todo-candidate-copy {
+  display: grid;
+  min-width: 0;
+  gap: 0.12rem;
+}
+
+.agent-todo-candidate-copy strong {
+  overflow: hidden;
+  font-size: 0.76rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.agent-todo-candidate-copy span,
+.agent-todo-candidate-copy time {
+  overflow: hidden;
+  color: var(--color-muted);
+  font-size: 0.64rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .agent-loading-dots {
   color: var(--color-burgundy);
   letter-spacing: 0.12em;

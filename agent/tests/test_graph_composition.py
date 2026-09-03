@@ -29,6 +29,20 @@ class CompositeBackend:
         self.calls.append("planner_query")
         return {"scheduled": [{"id": "event-1", "title": "수업"}], "library": [], "from": "2026-09-07", "to": "2026-09-13"}
 
+    async def get_todo_candidates(self, cookie):
+        self.calls.append("todo_resolve")
+        return {
+            "items": [
+                {
+                    "id": "todo-1",
+                    "title": "복습",
+                    "courseName": "운영체제",
+                    "scheduledDate": "2026-09-10",
+                    "inLibrary": True,
+                }
+            ]
+        }
+
     async def get_sync_status(self, cookie):
         self.calls.append("sync_status")
         return {"lastSyncedAt": None}
@@ -160,9 +174,21 @@ async def test_graph_delete_intent_executes_delete_operation_after_approval():
         thread_id=thread_id,
     )
 
-    assert pending.status == "awaiting_approval"
-    assert pending.tool_plan.calls[0].operation is ToolOperation.DELETE
+    assert pending.status == "needs_input"
+    assert pending.metadata["selectionType"] == "todo"
     assert backend.write_calls == []
+
+    approval_pending = await run_agent(
+        "1번",
+        "JSESSIONID=abc",
+        backend,
+        router=DeleteRouter(),
+        checkpointer=checkpointer,
+        thread_id=thread_id,
+        resume={"selection": "1"},
+    )
+
+    assert approval_pending.status == "awaiting_approval"
 
     completed = await run_agent(
         "승인",

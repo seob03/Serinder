@@ -73,7 +73,57 @@ def test_crag_derives_delete_operation_from_delete_intent_when_slot_is_missing()
     decision = select_tools(plan)
 
     assert decision.status == "allow"
-    assert decision.tool_plan.calls[0].operation is ToolOperation.DELETE
+    assert [call.tool for call in decision.tool_plan.calls] == [
+        ToolName.TODO_RESOLVE,
+        ToolName.TODO_MUTATION,
+    ]
+    assert decision.tool_plan.calls[1].operation is ToolOperation.DELETE
+    assert decision.tool_plan.calls[1].args["itemId"] == "todo-1"
+
+
+def test_crag_maps_todo_query_hitl_field_to_resolver_target_query():
+    plan = IntentPlan(
+        intent=AgentIntent.TODO_DELETE,
+        tool_candidates=["todo_resolve", "todo_mutation"],
+        operation=ToolOperation.DELETE,
+        slots={"todoQuery": "운영체제 과제"},
+    )
+
+    decision = select_tools(plan)
+
+    assert decision.status == "allow"
+    resolver = decision.tool_plan.calls[0]
+    assert resolver.tool is ToolName.TODO_RESOLVE
+    assert resolver.args["targetQuery"] == "운영체제 과제"
+    assert "itemId" not in decision.tool_plan.calls[1].args
+
+
+def test_crag_allows_todo_selection_without_an_initial_query():
+    plan = IntentPlan(
+        intent=AgentIntent.TODO_DELETE,
+        tool_candidates=["todo_resolve", "todo_mutation"],
+        operation=ToolOperation.DELETE,
+    )
+
+    decision = select_tools(plan)
+
+    assert decision.status == "allow"
+    assert [call.tool for call in decision.tool_plan.calls] == [
+        ToolName.TODO_RESOLVE,
+        ToolName.TODO_MUTATION,
+    ]
+
+
+def test_crag_infers_todo_resolver_when_update_plan_omits_tool_candidates():
+    plan = IntentPlan(intent=AgentIntent.TODO_UPDATE, operation=ToolOperation.UPDATE)
+
+    decision = select_tools(plan)
+
+    assert decision.status == "allow"
+    assert [call.tool for call in decision.tool_plan.calls] == [
+        ToolName.TODO_RESOLVE,
+        ToolName.TODO_MUTATION,
+    ]
 
 
 def test_crag_does_not_default_generic_todo_mutation_to_create():
