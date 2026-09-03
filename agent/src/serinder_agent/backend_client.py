@@ -1,109 +1,87 @@
-"""Authenticated, read-only HTTP client for the existing Java backend."""
+"""Public backend client facade with complete Todo update payloads."""
 
 from __future__ import annotations
 
 from typing import Any
-from zoneinfo import ZoneInfo
 
-import httpx
+import logging
 
-from .models import PlannerRange
-
-
-class BackendError(RuntimeError):
-    """Safe error abstraction that never stores or exposes a session Cookie."""
-
-    def __init__(self, code: str, message: str, status_code: int | None = None):
-        super().__init__(message)
-        self.code = code
-        self.message = message
-        self.status_code = status_code
+from . import backend_client_impl as _impl
+from .backend_client_impl import BackendError
 
 
-class BackendClient:
-    """Call only the Java read endpoints needed by the first Agent."""
+logger = logging.getLogger(__name__)
 
-    def __init__(
+
+class BackendClient(_impl.BackendClient):
+    """Keep the authenticated HTTP boundary and include title edits on PATCH."""
+
+    async def _request_json(
         self,
-        base_url: str = "http://localhost:8080",
-        timeout_seconds: float = 10.0,
-        transport: httpx.AsyncBaseTransport | None = None,
-    ):
-        self._client = httpx.AsyncClient(
-            base_url=base_url.rstrip("/"),
-            timeout=timeout_seconds,
-            transport=transport,
-        )
-
-    async def aclose(self) -> None:
-        await self._client.aclose()
-
-    @staticmethod
-    def _require_cookie(cookie: str) -> str:
-        normalized = cookie.strip()
-        if not normalized:
-            raise BackendError("AUTH_REQUIRED", "로그인이 필요합니다.")
-        return normalized
-
-    async def _get_json(
-        self,
+        method: str,
         path: str,
         cookie: str,
+        *,
         params: dict[str, str] | None = None,
+        payload: dict[str, Any] | None = None,
     ) -> Any:
-        session_cookie = self._require_cookie(cookie)
+        # Trace the endpoint and query shape, but never emit the session Cookie or payload values.
+        logger.info(
+            "agent-backend stage=request method=%s path=%s params=%s payloadKeys=%s csrfCookie=%s",
+            method,
+            path,
+            _safe_log_params(params),
+            sorted(payload) if payload else [],
+            "present" if _cookie_has(cookie, "XSRF-TOKEN") and method.upper() in {"POST", "PUT", "PATCH", "DELETE"} else "not-required",
+        )
         try:
-            response = await self._client.get(
+            result = await super()._request_json(method, path, cookie, params=params, payload=payload)
+        except BackendError as exc:
+            logger.info(
+                "agent-backend stage=response method=%s path=%s result=failed errorCode=%s statusCode=%s",
+                method,
                 path,
-                headers={"Cookie": session_cookie},
-                params=params,
+                exc.code,
+                exc.status_code or "",
             )
-        except httpx.TimeoutException as exc:
-            raise BackendError("BACKEND_TIMEOUT", "백엔드 응답 시간이 초과되었습니다.") from exc
-        except httpx.HTTPError as exc:
-            raise BackendError("BACKEND_UNAVAILABLE", "백엔드에 연결하지 못했습니다.") from exc
-
-        if response.status_code in (401, 403):
-            raise BackendError("AUTH_REQUIRED", "로그인이 만료되었거나 권한이 없습니다.", response.status_code)
-        if response.status_code >= 500:
-            raise BackendError("BACKEND_ERROR", "백엔드에서 데이터를 가져오지 못했습니다.", response.status_code)
-        if response.status_code >= 400:
-            raise BackendError("BACKEND_REQUEST_ERROR", "백엔드 요청을 처리하지 못했습니다.", response.status_code)
-
-        try:
-            return response.json()
-        except ValueError as exc:
-            raise BackendError("INVALID_BACKEND_RESPONSE", "백엔드 응답 형식이 올바르지 않습니다.") from exc
-
-    async def get_notice_list(self, cookie: str) -> dict[str, Any]:
-        """Read the current user's persisted eCampus notice list."""
-
-        result = await self._get_json("/api/ecampus/notices", cookie)
-        if not isinstance(result, dict):
-            raise BackendError("INVALID_BACKEND_RESPONSE", "공지 응답 형식이 올바르지 않습니다.")
+            raise
+        logger.info(
+            "agent-backend stage=response method=%s path=%s result=success",
+            method,
+            path,
+        )
         return result
 
-    async def get_planner_items(
-        self,
-        cookie: str,
-        planner_range: PlannerRange,
-        include_completed: bool = True,
-    ) -> dict[str, Any]:
-        """Read scheduled calendar items and unscheduled library/Todo items."""
+    async def update_todo(self, cookie: str, todo_id: str, payload: dict[str, Any]) -> dict[str, Any]:
+        target = str(todo_id or "").strip()
+        if not target:
+            raise BackendError("FIELD_REQUIRED", "Todo 식별자가 필요합니다.")
+        # The original helper omits title when include_title=False; updates may rename a Todo.
+        body = _impl._todo_payload(payload, include_title=True)
+        if "allDay" not in payload:
+            body.pop("allDay", None)
+        result = await self._mutate_json("PATCH", f"/api/todos/{target}", cookie, body)
+        if not isinstance(result, dict):
+            raise BackendError("INVALID_BACKEND_RESPONSE", "Todo 수정 응답 형식이 올바르지 않습니다.")
+        return result
 
-        query = {
-            "from": planner_range.start.astimezone(ZoneInfo("UTC")).isoformat().replace("+00:00", "Z"),
-            "to": planner_range.end.astimezone(ZoneInfo("UTC")).isoformat().replace("+00:00", "Z"),
-            "includeCompleted": str(include_completed).lower(),
-        }
-        scheduled = await self._get_json("/api/calendar-items", cookie, query)
-        library = await self._get_json("/api/calendar-items/library", cookie)
 
-        if not isinstance(scheduled, list) or not isinstance(library, list):
-            raise BackendError("INVALID_BACKEND_RESPONSE", "일정 응답 형식이 올바르지 않습니다.")
-        return {
-            "scheduled": scheduled,
-            "library": library,
-            "from": query["from"],
-            "to": query["to"],
-        }
+__all__ = ["BackendClient", "BackendError"]
+
+
+def _safe_log_params(params: dict[str, str] | None) -> dict[str, str]:
+    if not params:
+        return {}
+    sensitive = {"token", "authtoken", "cookie", "authorization", "password", "secret"}
+    result: dict[str, str] = {}
+    for key, value in params.items():
+        result[key] = "[REDACTED]" if key.casefold() in sensitive else str(value)[:240]
+    return result
+
+
+def _cookie_has(cookie: str, name: str) -> bool:
+    target = name.casefold()
+    return any(
+        separator and key.strip().casefold() == target
+        for key, separator, _ in (part.partition("=") for part in cookie.split(";"))
+    )

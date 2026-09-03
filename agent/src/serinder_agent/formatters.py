@@ -1,4 +1,4 @@
-"""Deterministic response formatting for the first Agent slice."""
+"""Deterministic response formatting for single and multi-tool graph runs."""
 
 from __future__ import annotations
 
@@ -15,25 +15,29 @@ def format_agent_response(
     router_source: str = "fallback",
     error_code: str | None = None,
 ) -> AgentResponse:
+    """Keep the original response contract for the existing frontend."""
+
     metadata: dict[str, Any] = {"routerSource": router_source}
 
     if error_code:
         metadata["errorCode"] = error_code
-        if error_code == "AUTH_REQUIRED":
-            answer = "로그인이 필요합니다."
-        elif error_code == "BACKEND_TIMEOUT":
-            answer = "백엔드 응답이 늦어 데이터를 가져오지 못했어요. 잠시 후 다시 시도해 주세요."
-        else:
-            answer = "백엔드 데이터를 가져오지 못했어요. 잠시 후 다시 시도해 주세요."
-        return AgentResponse(intent=intent, tool=tool, answer=answer, data=None, metadata=metadata)
+        return AgentResponse(
+            intent=intent,
+            tool=tool,
+            answer=_backend_error_answer(error_code),
+            data=None,
+            metadata=metadata,
+            status="error",
+        )
 
     if intent is AgentIntent.NOTICE_LIST:
         notices = data.get("notices", []) if isinstance(data, dict) else []
         metadata["noticeCount"] = len(notices) if isinstance(notices, list) else 0
-        if metadata["noticeCount"] == 0:
-            answer = "저장된 공지가 없습니다. 먼저 eCampus 동기화를 실행해 주세요."
-        else:
-            answer = f"저장된 공지 {metadata['noticeCount']}개를 가져왔어요."
+        answer = (
+            "저장된 공지가 없습니다. 먼저 eCampus 동기화를 실행해 주세요."
+            if metadata["noticeCount"] == 0
+            else f"저장된 공지 {metadata['noticeCount']}개를 가져왔어요."
+        )
         if isinstance(data, dict) and data.get("lastSyncedAt"):
             metadata["lastSyncedAt"] = data["lastSyncedAt"]
         return AgentResponse(intent=intent, tool=tool, answer=answer, data=data, metadata=metadata)
@@ -60,3 +64,194 @@ def format_agent_response(
         data=None,
         metadata=metadata,
     )
+
+
+def format_state_response(state: dict[str, Any]) -> AgentResponse:
+    """Format the complete graph state, including evidence and mutation checks."""
+
+    intent = _coerce_intent(state.get("intent"))
+    source = state.get("router_source", "fallback")
+    results = state.get("tool_results", {}) or {}
+    errors = state.get("tool_errors", {}) or {}
+    evidence = state.get("evidence", []) or []
+    verification = state.get("verification") or {}
+    metadata: dict[str, Any] = {
+        "routerSource": source,
+        "toolCalls": list(results.keys()) + list(errors.keys()),
+    }
+    if errors:
+        metadata["toolErrors"] = errors
+    if verification:
+        metadata["verification"] = verification
+
+    if state.get("approval_state") == "rejected":
+        return AgentResponse(
+            intent=intent,
+            answer="변경을 취소했어요.",
+            status="cancelled",
+            metadata=metadata,
+            evidence=evidence,
+        )
+
+    mutations = state.get("mutation_results", []) or []
+    if mutations:
+        passed = verification.get("status") == "passed"
+        failed = [item for item in mutations if not item.get("ok")]
+        metadata["mutationCount"] = len(mutations)
+        if failed:
+            metadata["mutationErrors"] = [item.get("errorCode") for item in failed]
+        return AgentResponse(
+            intent=intent,
+            tool=_mutation_tool_name(mutations),
+            answer="변경사항을 적용했어요." if passed else "일부 변경을 적용하지 못했어요.",
+            data={"mutations": mutations, "verification": verification},
+            metadata=metadata,
+            status="completed" if passed else "error",
+            evidence=evidence,
+        )
+
+    if not results and errors:
+        code = next(iter(errors.values()))
+        response = format_agent_response(
+            intent=intent,
+            tool=_legacy_tool_name(results, errors),
+            router_source=source,
+            error_code=code,
+        )
+        return response.model_copy(update={"metadata": {**response.metadata, **metadata}, "evidence": evidence})
+
+    data = state.get("data")
+    if intent in {AgentIntent.NOTICE_LIST, AgentIntent.PLANNER_LIST} and len(results) == 1:
+        only_tool = next(iter(results))
+        legacy = "get_notice_list" if only_tool == "academic_list" else "get_planner_items"
+        response = format_agent_response(
+            intent=intent,
+            tool=legacy,
+            data=data,
+            router_source=source,
+        )
+        return response.model_copy(update={"metadata": {**response.metadata, **metadata}, "evidence": evidence})
+
+    if intent is AgentIntent.NOTICE_SEARCH:
+        notices = data.get("notices", []) if isinstance(data, dict) else []
+        return AgentResponse(
+            intent=intent,
+            tool="academic_search",
+            answer=f"공지 검색 결과 {len(notices)}개를 찾았어요.",
+            data=data,
+            metadata={**metadata, "noticeCount": len(notices)},
+            evidence=evidence,
+        )
+
+    if intent is AgentIntent.NOTICE_DETAIL:
+        title = data.get("title") if isinstance(data, dict) else None
+        return AgentResponse(
+            intent=intent,
+            tool="academic_detail",
+            answer=f"{title or '공지'} 원문을 확인했어요.",
+            data=data,
+            metadata=metadata,
+            evidence=evidence,
+        )
+
+    if intent is AgentIntent.DEADLINE_SUMMARY:
+        summary = _find_result(results, "deadline_summary") or {}
+        count = summary.get("count", len(summary.get("deadlines", []))) if isinstance(summary, dict) else 0
+        return AgentResponse(
+            intent=intent,
+            tool="deadline_summary",
+            answer=f"마감 일정 {count}개를 정리했어요.",
+            data=data,
+            metadata={**metadata, "deadlineCount": count},
+            evidence=evidence,
+        )
+
+    if intent is AgentIntent.SCHEDULE_ANALYSIS:
+        analysis = _find_result(results, "schedule_analysis") or {}
+        conflicts = analysis.get("conflicts", []) if isinstance(analysis, dict) else []
+        return AgentResponse(
+            intent=intent,
+            tool="schedule_analysis",
+            answer=f"일정을 분석했어요. 충돌 {len(conflicts)}개를 찾았어요.",
+            data=data,
+            metadata={**metadata, "conflictCount": len(conflicts)},
+            evidence=evidence,
+        )
+
+    if intent is AgentIntent.COMPOSITE_READ:
+        notice_data = results.get("academic_list") or results.get("academic_search") or {}
+        planner_data = results.get("planner_query") or {}
+        notice_count = len(notice_data.get("notices", [])) if isinstance(notice_data, dict) else 0
+        scheduled_count = len(planner_data.get("scheduled", [])) if isinstance(planner_data, dict) else 0
+        library_count = len(planner_data.get("library", [])) if isinstance(planner_data, dict) else 0
+        return AgentResponse(
+            intent=intent,
+            tool="composite_read",
+            answer=(
+                f"공지 {notice_count}개와 일정 {scheduled_count}개, "
+                f"미배치 Todo {library_count}개를 확인했어요."
+            ),
+            data=data,
+            metadata=metadata,
+            evidence=evidence,
+        )
+
+    if intent is AgentIntent.SYNC_STATUS:
+        status = data if isinstance(data, dict) else {}
+        return AgentResponse(
+            intent=intent,
+            tool="sync_status",
+            answer=f"공지 {status.get('noticeCount', 0)}개와 동기화 상태를 확인했어요.",
+            data=data,
+            metadata=metadata,
+            evidence=evidence,
+        )
+
+    if state.get("crag_status") == "deny":
+        reason = state.get("crag_reason") or "지원하지 않는 요청입니다."
+        return AgentResponse(
+            intent=intent,
+            answer=reason,
+            data=None,
+            metadata=metadata,
+            status="error",
+            evidence=evidence,
+        )
+
+    return AgentResponse(
+        intent=AgentIntent.UNSUPPORTED,
+        answer="공지 조회 또는 시간표·일정·Todo 조회 질문으로 말해 주세요.",
+        metadata=metadata,
+        evidence=evidence,
+    )
+
+
+def _backend_error_answer(error_code: str) -> str:
+    if error_code == "AUTH_REQUIRED":
+        return "로그인이 필요합니다."
+    if error_code == "BACKEND_TIMEOUT":
+        return "백엔드 응답이 늦어 데이터를 가져오지 못했어요. 잠시 후 다시 시도해 주세요."
+    return "백엔드 데이터를 가져오지 못했어요. 잠시 후 다시 시도해 주세요."
+
+
+def _find_result(results: dict[str, Any], key: str) -> Any:
+    return results.get(key)
+
+
+def _legacy_tool_name(results: dict[str, Any], errors: dict[str, Any]) -> str | None:
+    key = next(iter(results or errors), None)
+    return {"academic_list": "get_notice_list", "planner_query": "get_planner_items"}.get(key, key)
+
+
+def _mutation_tool_name(mutations: list[dict[str, Any]]) -> str | None:
+    names = {str(item.get("tool")) for item in mutations if item.get("tool")}
+    if len(names) == 1:
+        return next(iter(names))
+    return "composite_mutation"
+
+
+def _coerce_intent(value: Any) -> AgentIntent:
+    try:
+        return value if isinstance(value, AgentIntent) else AgentIntent(value)
+    except (TypeError, ValueError):
+        return AgentIntent.UNSUPPORTED

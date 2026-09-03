@@ -5,6 +5,7 @@ import {
   type AgentNotice,
   type AgentPlannerItem,
   type AgentResponse,
+  type AgentRequestOptions,
   type AgentNoticeData,
   type AgentPlannerData,
 } from '../api/agent';
@@ -26,6 +27,7 @@ export function LangGraphAgentChat() {
   const [exchanges, setExchanges] = useState<AgentExchange[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  const threadIdRef = useRef<string | undefined>(undefined);
   const requestGeneration = useRef(0);
   const conversationRef = useRef<HTMLDivElement>(null);
 
@@ -43,13 +45,19 @@ export function LangGraphAgentChat() {
     const submitted = value.trim();
     if (!submitted || loading) return;
     const generation = ++requestGeneration.current;
+    const latestResponse = exchanges[exchanges.length - 1]?.response;
+    const options: AgentRequestOptions = { threadId: threadIdRef.current };
+    const resume = buildResume(latestResponse, submitted);
+    if (resume !== undefined) options.resume = resume;
+
     setLoading(true);
     setError('');
     setExchanges((current) => [...current, { id: generation, question: submitted }]);
     setQuestion('');
     try {
-      const response = await askSerinderAgent(submitted);
+      const response = await askSerinderAgent(submitted, options);
       if (generation !== requestGeneration.current) return;
+      if (response.threadId) threadIdRef.current = response.threadId;
       setExchanges((current) => current.map((exchange) => (
         exchange.id === generation ? { ...exchange, response } : exchange
       )));
@@ -73,7 +81,6 @@ export function LangGraphAgentChat() {
   }
 
   return <div className="agent-chat" aria-busy={loading}>
-
     <div className="agent-conversation" ref={conversationRef} aria-live="polite">
       {exchanges.length === 0 && !loading && <EmptyState onPrompt={(prompt) => void sendQuestion(prompt)} />}
       {exchanges.map((exchange) => <AgentExchangeView key={exchange.id} exchange={exchange} />)}
@@ -104,6 +111,27 @@ export function LangGraphAgentChat() {
   </div>;
 }
 
+function buildResume(response: AgentResponse | undefined, submitted: string): unknown {
+  if (!response || !response.status || !response.threadId) return undefined;
+  if (response.status === 'awaiting_approval') {
+    const approval = parseApproval(submitted);
+    return approval === undefined ? submitted : { approved: approval };
+  }
+  if (response.status === 'needs_input') {
+    const fields = response.metadata.missingFields;
+    if (Array.isArray(fields) && fields.length === 1) return submitted;
+    return { message: submitted };
+  }
+  return undefined;
+}
+
+function parseApproval(value: string): boolean | undefined {
+  const normalized = value.trim().toLowerCase();
+  if (['승인', '확인', '진행', '예', '네', 'yes', 'y'].includes(normalized)) return true;
+  if (['취소', '거절', '아니', '아니요', 'no', 'n'].includes(normalized)) return false;
+  return undefined;
+}
+
 function EmptyState({ onPrompt }: { onPrompt(prompt: string): void }) {
   return <div className="agent-empty-state">
     <span className="agent-empty-icon" aria-hidden="true">✦</span>
@@ -117,6 +145,8 @@ function EmptyState({ onPrompt }: { onPrompt(prompt: string): void }) {
 }
 
 function AgentExchangeView({ exchange }: { exchange: AgentExchange }) {
+  const response = exchange.response;
+  const isFollowUp = response?.status === 'needs_input' || response?.status === 'awaiting_approval';
   return <article className="agent-exchange">
     <div className="agent-message agent-user-message">
       <p>{exchange.question}</p>
@@ -125,11 +155,13 @@ function AgentExchangeView({ exchange }: { exchange: AgentExchange }) {
       <div className="agent-message-meta">
         <span className="agent-message-agent"><span className="agent-mini-avatar" aria-hidden="true">✦</span>Serinder AI</span>
       </div>
-      {exchange.response
-        ? <><p className="agent-answer">{exchange.response.answer}</p><AgentResult response={exchange.response} /></>
+      {response
+        ? <p className={isFollowUp ? 'agent-answer agent-follow-up' : 'agent-answer'}
+          role={isFollowUp ? 'status' : undefined}>{response.answer}</p>
         : exchange.error
           ? <p className="agent-inline-error">{exchange.error}</p>
           : <div className="agent-pending" role="status"><span className="agent-loading-dots" aria-hidden="true">•••</span> Agent가 자료를 확인하고 있어요</div>}
+      {response && !isFollowUp && <AgentResult response={response} />}
     </div>
   </article>;
 }
@@ -187,7 +219,7 @@ function PlannerResultGroup({ label, items }: { label: string; items: AgentPlann
     <header><strong>{label}</strong><span>{items.length}개</span></header>
     {items.length === 0 ? <p className="agent-result-empty">등록된 항목이 없어요.</p> :
       <ul className="agent-planner-list">
-        {items.map((item) => <li key={`${item.type ?? 'item'}-${item.id}`}>
+        {items.map((item) => <li key={(item.type ?? 'item') + '-' + item.id}>
           <span className="agent-planner-bullet" aria-hidden="true" />
           <div><strong>{item.title}</strong><span>{formatPlannerItem(item)}</span></div>
         </li>)}
@@ -204,20 +236,19 @@ function isPlannerData(data: AgentResponse['data']): data is AgentPlannerData {
     && Array.isArray(data.scheduled) && Array.isArray(data.library));
 }
 
-
 function formatPlannerItem(item: AgentPlannerItem): string {
   const date = item.scheduledDate || item.startsAt;
   if (!date) return item.courseName || '날짜 정보 없음';
-  if (item.allDay) return `${formatDateOnly(date)}${item.courseName ? ` · ${item.courseName}` : ''}`;
+  if (item.allDay) return formatDateOnly(date) + (item.courseName ? ' · ' + item.courseName : '');
   const start = formatTime(item.startsAt);
   const end = formatTime(item.endsAt);
-  const time = start ? `${start}${end ? `–${end}` : ''}` : '';
-  return `${formatDateOnly(date)}${time ? ` · ${time}` : ''}${item.courseName ? ` · ${item.courseName}` : ''}`;
+  const time = start ? start + (end ? '–' + end : '') : '';
+  return formatDateOnly(date) + (time ? ' · ' + time : '') + (item.courseName ? ' · ' + item.courseName : '');
 }
 
 function formatPeriod(from: string, to: string): string {
   if (!from || !to) return '조회 기간';
-  return `${formatDateOnly(from)}–${formatDateOnly(to)}`;
+  return formatDateOnly(from) + '–' + formatDateOnly(to);
 }
 
 function formatDate(value: string): string {

@@ -1,0 +1,836 @@
+"""LangGraph orchestration for Serinder's multi-tool academic Agent.
+
+The graph separates routing, deterministic Tool-CRAG selection, read execution,
+human approval, mutation, verification, and response formatting.  The Java
+backend remains the source of truth; this layer only coordinates calls.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+import re
+import uuid
+from typing import Any, Protocol
+
+from langchain_core.messages import HumanMessage
+from langgraph.checkpoint.memory import MemorySaver
+from langgraph.graph import END, START, MessagesState, StateGraph
+from langgraph.types import Command, interrupt
+
+from .backend_client import BackendError
+from .config import Settings
+from .contracts import TOOL_CONTRACTS
+from .crag import ToolPlanDecision, select_tools
+from .formatters import format_agent_response, format_state_response
+from .models import (
+    AgentIntent,
+    AgentQueryRequest,
+    AgentResponse,
+    IntentPlan,
+    PendingAction,
+    RouteDecision,
+    ToolCallSpec,
+    ToolName,
+    ToolOperation,
+    ToolPlan,
+)
+from .router import FallbackQuestionRouter, create_question_router, fallback_intent_plan
+from .tools import AgentTools, create_agent_tools
+
+
+logger = logging.getLogger(__name__)
+DEFAULT_CHECKPOINTER = MemorySaver()
+
+
+class QuestionRouter(Protocol):
+    async def plan(self, question: str) -> IntentPlan:
+        """Return a structured multi-tool plan."""
+
+    async def classify(self, question: str) -> RouteDecision:
+        """Return the legacy single-intent result."""
+
+
+class AgentState(MessagesState, total=False):
+    """MessagesState plus the serializable fields used by each graph node."""
+
+    question: str
+    intent: AgentIntent
+    router_source: str
+    intent_plan: IntentPlan
+    tool_plan: ToolPlan
+    crag_status: str
+    crag_reason: str | None
+    extracted_slots: dict[str, Any]
+    missing_fields: list[str]
+    ambiguous_fields: list[str]
+    tool_results: dict[str, Any]
+    tool_errors: dict[str, str]
+    mutation_results: list[dict[str, Any]]
+    verification: dict[str, Any]
+    evidence: list[dict[str, Any]]
+    approval_state: str | None
+    pending_action: PendingAction | None
+    data: Any
+    error_code: str | None
+    response: AgentResponse
+
+
+READ_TOOL_NAMES = {
+    ToolName.ACADEMIC_LIST,
+    ToolName.ACADEMIC_SEARCH,
+    ToolName.ACADEMIC_DETAIL,
+    ToolName.COURSE_CONTEXT,
+    ToolName.PLANNER_QUERY,
+    ToolName.DEADLINE_SUMMARY,
+    ToolName.SCHEDULE_ANALYSIS,
+    ToolName.SYNC_STATUS,
+}
+WRITE_TOOL_NAMES = {ToolName.TODO_MUTATION, ToolName.SCHEDULE_MUTATION}
+
+
+def build_graph(
+    client,
+    cookie: str,
+    router: QuestionRouter | None = None,
+    checkpointer=None,
+):
+    """Compile the Agent graph for one authenticated backend session."""
+
+    # The FastAPI app injects the configured LLM router. Direct library callers
+    # and tests stay deterministic unless they explicitly provide a router.
+    active_router = router or FallbackQuestionRouter()
+    active_tools: AgentTools = create_agent_tools(client, cookie)
+    saver = checkpointer if checkpointer is not None else DEFAULT_CHECKPOINTER
+
+    async def extract_plan(state: AgentState) -> dict[str, Any]:
+        """Use the LLM router when available, while retaining the old classifier API."""
+
+        try:
+            planner = getattr(active_router, "plan", None)
+            if planner is not None:
+                raw = await planner(state["question"])
+                plan = raw if isinstance(raw, IntentPlan) else IntentPlan.model_validate(raw)
+            else:
+                decision = await active_router.classify(state["question"])
+                plan = _intent_plan_from_decision(decision, state["question"])
+        except Exception as exc:
+            # A provider/schema outage must degrade to the conservative local router.
+            logger.warning("Agent plan failed; using fallback: %s", type(exc).__name__)
+            plan = fallback_intent_plan(state["question"])
+        logger.info(
+            "agent-plan stage=extract result=success intent=%s source=%s toolCandidates=%s operation=%s slots=%s question=%s",
+            plan.intent.value,
+            plan.source,
+            plan.tool_candidates,
+            plan.operation.value if plan.operation else "",
+            _safe_log_value(plan.slots),
+            _safe_log_value(state["question"]),
+        )
+        return {
+            "intent": plan.intent,
+            "router_source": plan.source,
+            "intent_plan": plan,
+            "extracted_slots": dict(plan.slots),
+        }
+
+    def select_plan(state: AgentState) -> dict[str, Any]:
+        """CRAG validates fields and builds only calls from the fixed tool catalog."""
+
+        plan = state.get("intent_plan") or IntentPlan(intent=AgentIntent.UNSUPPORTED)
+        decision = select_tools(plan, state)
+        update: dict[str, Any] = {
+            "crag_status": decision.status,
+            "crag_reason": decision.reason,
+            "tool_plan": decision.tool_plan,
+            "missing_fields": decision.missing_fields,
+            "ambiguous_fields": decision.ambiguous_fields,
+        }
+        if decision.status == "clarify":
+            question = _clarification_question(decision.missing_fields, decision.ambiguous_fields)
+            update["pending_action"] = PendingAction(
+                kind="fields",
+                question=question,
+                tool_plan=decision.tool_plan,
+                payload={"fields": decision.missing_fields, "ambiguous": decision.ambiguous_fields},
+            )
+        logger.info(
+            "agent-crag stage=select result=%s intent=%s toolCandidates=%s operation=%s selected=%s filtered=%s missing=%s ambiguous=%s reason=%s",
+            decision.status,
+            plan.intent.value,
+            plan.tool_candidates,
+            plan.operation.value if plan.operation else "",
+            [call.tool.value for call in decision.tool_plan.calls],
+            [
+                candidate
+                for candidate in plan.tool_candidates
+                if candidate not in {call.tool.value for call in decision.tool_plan.calls}
+            ],
+            decision.missing_fields,
+            decision.ambiguous_fields,
+            _safe_log_value(decision.reason),
+        )
+        return update
+
+    def ask_fields(state: AgentState) -> dict[str, Any]:
+        """Pause with HITL, then merge the supplied values into the same plan."""
+
+        pending = state.get("pending_action")
+        fields = list(state.get("missing_fields", []))
+        logger.info("agent-hitl stage=fields status=waiting fields=%s", fields)
+        value = interrupt({
+            "type": "fields",
+            "question": pending.question if pending else _clarification_question(fields, []),
+            "fields": fields,
+            "ambiguousFields": state.get("ambiguous_fields", []),
+        })
+        plan = state.get("intent_plan") or IntentPlan(intent=AgentIntent.UNSUPPORTED)
+        slots = dict(plan.slots)
+        slots.update(_resume_slots(value, fields))
+        updated_plan = plan.model_copy(update={"slots": slots})
+        logger.info("agent-hitl stage=fields status=received values=%s", _safe_log_value(slots))
+        return {
+            "intent_plan": updated_plan,
+            "extracted_slots": slots,
+            "pending_action": None,
+            "messages": [HumanMessage(content=_resume_text(value))],
+        }
+
+    async def execute_reads(state: AgentState) -> dict[str, Any]:
+        """Run independent reads concurrently and dependency chains in order."""
+
+        calls = [
+            call for call in state.get("tool_plan", ToolPlan()).calls
+            if call.tool in READ_TOOL_NAMES
+        ]
+        logger.info(
+            "agent-execution stage=start kind=read planned=%s",
+            [call.tool.value for call in calls],
+        )
+        results: dict[str, Any] = {}
+        errors: dict[str, str] = {}
+        remaining = list(calls)
+        wave = 0
+
+        while remaining:
+            ready = [
+                call for call in remaining
+                if all(dep in results or dep in errors for dep in call.depends_on)
+            ]
+            if not ready:
+                for call in remaining:
+                    errors[call.tool.value] = "DEPENDENCY_CYCLE"
+                break
+
+            # All ready calls have no unresolved dependency and can share one gather.
+            wave += 1
+            logger.info(
+                "agent-execution stage=wave kind=read wave=%s ready=%s dependencies=%s",
+                wave,
+                [call.tool.value for call in ready],
+                {call.tool.value: call.depends_on for call in ready if call.depends_on},
+            )
+            outcomes = await asyncio.gather(
+                *[_invoke_read(call, active_tools, results, errors) for call in ready],
+                return_exceptions=True,
+            )
+            for call, outcome in zip(ready, outcomes):
+                key = call.tool.value
+                if isinstance(outcome, Exception):
+                    errors[key] = _error_code(outcome)
+                elif outcome[0]:
+                    results[key] = outcome[1]
+                else:
+                    errors[key] = outcome[1]
+                remaining.remove(call)
+
+        logger.info(
+            "agent-execution stage=summary kind=read success=%s failed=%s waves=%s",
+            sorted(results),
+            errors,
+            wave,
+        )
+        return {
+            "tool_results": results,
+            "tool_errors": errors,
+            "data": _aggregate_data(results),
+            "evidence": _collect_evidence(results),
+        }
+
+    def draft_mutation(state: AgentState) -> dict[str, Any]:
+        """Show a complete write preview and wait for explicit approval."""
+
+        calls = [
+            call for call in state.get("tool_plan", ToolPlan()).calls
+            if call.tool in WRITE_TOOL_NAMES
+        ]
+        preview = [_write_preview(call) for call in calls]
+        logger.info("agent-hitl stage=approval status=waiting actions=%s", _safe_log_value(preview))
+        while True:
+            answer = interrupt({
+                "type": "approval",
+                "question": "다음 변경을 적용할까요? 승인 또는 취소를 입력해 주세요.",
+                "actions": preview,
+            })
+            decision = _approval_value(answer)
+            if decision is not None:
+                break
+        if decision:
+            approval_state = "approved"
+        else:
+            approval_state = "rejected"
+        logger.info("agent-hitl stage=approval status=%s", approval_state)
+        return {
+            "approval_state": approval_state,
+            "messages": [HumanMessage(content=_resume_text(answer))],
+        }
+
+    async def apply_mutations(state: AgentState) -> dict[str, Any]:
+        """Execute approved writes sequentially and pass a created Todo id downstream."""
+
+        calls = [
+            call for call in state.get("tool_plan", ToolPlan()).calls
+            if call.tool in WRITE_TOOL_NAMES
+        ]
+        results: list[dict[str, Any]] = []
+        created_id: str | None = None
+        for call in calls:
+            args = _tool_args(call, state.get("tool_results", {}), created_id=created_id)
+            tool = getattr(active_tools, _tool_attribute(call.tool))
+            _log_tool_start(call, args, kind="write")
+            try:
+                output = await tool.ainvoke(args)
+                results.append({
+                    "tool": call.tool.value,
+                    "operation": call.operation.value,
+                    "ok": True,
+                    "data": output,
+                })
+                if call.tool is ToolName.TODO_MUTATION and call.operation.value == "create":
+                    created_id = _result_identifier(output)
+                _log_tool_end(
+                    call,
+                    kind="write",
+                    result="success",
+                    summary=_summarize_tool_output(output),
+                )
+            except BackendError as exc:
+                results.append({
+                    "tool": call.tool.value,
+                    "operation": call.operation.value,
+                    "ok": False,
+                    "errorCode": exc.code,
+                })
+                _log_tool_end(call, kind="write", result="failed", error_code=exc.code)
+            except Exception as exc:
+                logger.exception("mutation tool failed: %s", type(exc).__name__)
+                results.append({
+                    "tool": call.tool.value,
+                    "operation": call.operation.value,
+                    "ok": False,
+                    "errorCode": "AGENT_TOOL_ERROR",
+                })
+                _log_tool_end(call, kind="write", result="failed", error_code="AGENT_TOOL_ERROR")
+        logger.info(
+            "agent-execution stage=summary kind=write success=%s failed=%s",
+            [item["tool"] for item in results if item.get("ok")],
+            [
+                {"tool": item.get("tool"), "errorCode": item.get("errorCode")}
+                for item in results
+                if not item.get("ok")
+            ],
+        )
+        return {"mutation_results": results}
+
+    def verify_results(state: AgentState) -> dict[str, Any]:
+        """Perform deterministic post-write checks before claiming success."""
+
+        mutations = state.get("mutation_results", [])
+        checks = [
+            {
+                "tool": item.get("tool"),
+                "operation": item.get("operation"),
+                "passed": bool(item.get("ok")),
+            }
+            for item in mutations
+        ]
+        passed = bool(checks) and all(item["passed"] for item in checks)
+        logger.info(
+            "agent-verify stage=write result=%s checks=%s",
+            "passed" if passed else "failed",
+            checks,
+        )
+        return {"verification": {"status": "passed" if passed else "failed", "checks": checks}}
+
+    def format_result(state: AgentState) -> dict[str, Any]:
+        """Turn tool outputs and verification metadata into the stable API envelope."""
+
+        response = format_state_response(state)
+        return {"response": response}
+
+    def route_after_selection(state: AgentState) -> str:
+        if state.get("crag_status") == "clarify":
+            return "ask_fields"
+        if state.get("crag_status") != "allow":
+            return "format_result"
+        calls = state.get("tool_plan", ToolPlan()).calls
+        if any(call.tool in READ_TOOL_NAMES for call in calls):
+            return "execute_reads"
+        if any(call.tool in WRITE_TOOL_NAMES for call in calls):
+            return "draft_mutation"
+        return "format_result"
+
+    def route_after_fields(state: AgentState) -> str:
+        # Re-run CRAG with the merged HITL slots instead of bypassing validation.
+        return "select_tools"
+
+    def route_after_reads(state: AgentState) -> str:
+        if any(call.tool in WRITE_TOOL_NAMES for call in state.get("tool_plan", ToolPlan()).calls):
+            return "draft_mutation"
+        return "format_result"
+
+    def route_after_approval(state: AgentState) -> str:
+        return "apply_mutations" if state.get("approval_state") == "approved" else "format_result"
+
+    builder = StateGraph(AgentState)
+    builder.add_node("extract_plan", extract_plan)
+    builder.add_node("select_tools", select_plan)
+    builder.add_node("ask_fields", ask_fields)
+    builder.add_node("execute_reads", execute_reads)
+    builder.add_node("draft_mutation", draft_mutation)
+    builder.add_node("apply_mutations", apply_mutations)
+    builder.add_node("verify_results", verify_results)
+    builder.add_node("format_result", format_result)
+    builder.add_edge(START, "extract_plan")
+    builder.add_edge("extract_plan", "select_tools")
+    builder.add_conditional_edges(
+        "select_tools",
+        route_after_selection,
+        {
+            "ask_fields": "ask_fields",
+            "execute_reads": "execute_reads",
+            "draft_mutation": "draft_mutation",
+            "format_result": "format_result",
+        },
+    )
+    builder.add_edge("ask_fields", "select_tools")
+    builder.add_conditional_edges(
+        "execute_reads",
+        route_after_reads,
+        {"draft_mutation": "draft_mutation", "format_result": "format_result"},
+    )
+    builder.add_conditional_edges(
+        "draft_mutation",
+        route_after_approval,
+        {"apply_mutations": "apply_mutations", "format_result": "format_result"},
+    )
+    builder.add_edge("apply_mutations", "verify_results")
+    builder.add_edge("verify_results", "format_result")
+    builder.add_edge("format_result", END)
+    return builder.compile(checkpointer=saver)
+
+
+async def _invoke_read(
+    call: ToolCallSpec,
+    active_tools: AgentTools,
+    results: dict[str, Any],
+    errors: dict[str, str],
+) -> tuple[bool, Any]:
+    tool = getattr(active_tools, _tool_attribute(call.tool))
+    args = _tool_args(call, results)
+    _log_tool_start(call, args, kind="read")
+    try:
+        output = await tool.ainvoke(args)
+        _log_tool_end(
+            call,
+            kind="read",
+            result="success",
+            summary=_summarize_tool_output(output),
+        )
+        return True, output
+    except BackendError as exc:
+        _log_tool_end(call, kind="read", result="failed", error_code=exc.code)
+        return False, exc.code
+    except Exception as exc:
+        logger.exception("read tool failed: %s", type(exc).__name__)
+        _log_tool_end(call, kind="read", result="failed", error_code="AGENT_TOOL_ERROR")
+        return False, "AGENT_TOOL_ERROR"
+
+
+def _intent_plan_from_decision(decision: RouteDecision, question: str) -> IntentPlan:
+    defaults = {
+        AgentIntent.NOTICE_LIST: [ToolName.ACADEMIC_LIST.value],
+        AgentIntent.NOTICE_SEARCH: [ToolName.ACADEMIC_SEARCH.value],
+        AgentIntent.NOTICE_DETAIL: [ToolName.ACADEMIC_DETAIL.value],
+        AgentIntent.PLANNER_LIST: [ToolName.PLANNER_QUERY.value],
+        AgentIntent.DEADLINE_SUMMARY: [ToolName.PLANNER_QUERY.value, ToolName.DEADLINE_SUMMARY.value],
+        AgentIntent.SCHEDULE_ANALYSIS: [ToolName.PLANNER_QUERY.value, ToolName.SCHEDULE_ANALYSIS.value],
+        AgentIntent.TODO_CREATE: [ToolName.TODO_MUTATION.value],
+        AgentIntent.TODO_UPDATE: [ToolName.TODO_MUTATION.value],
+        AgentIntent.TODO_DELETE: [ToolName.TODO_MUTATION.value],
+        AgentIntent.SCHEDULE_MUTATION: [ToolName.SCHEDULE_MUTATION.value],
+    }
+    if decision.intent is AgentIntent.COMPOSITE_READ:
+        return fallback_intent_plan(question)
+    operation = {
+        AgentIntent.TODO_CREATE: ToolOperation.CREATE,
+        AgentIntent.TODO_UPDATE: ToolOperation.UPDATE,
+        AgentIntent.TODO_DELETE: ToolOperation.DELETE,
+    }.get(decision.intent)
+    return IntentPlan(
+        intent=decision.intent,
+        tool_candidates=defaults.get(decision.intent, []),
+        operation=operation,
+        source=decision.source,
+    )
+
+
+def _tool_attribute(tool: ToolName) -> str:
+    return {
+        ToolName.ACADEMIC_LIST: "academic_list",
+        ToolName.ACADEMIC_SEARCH: "academic_search",
+        ToolName.ACADEMIC_DETAIL: "academic_detail",
+        ToolName.COURSE_CONTEXT: "course_context",
+        ToolName.PLANNER_QUERY: "planner_query",
+        ToolName.DEADLINE_SUMMARY: "deadline_summary",
+        ToolName.SCHEDULE_ANALYSIS: "schedule_analysis",
+        ToolName.SYNC_STATUS: "sync_status",
+        ToolName.TODO_MUTATION: "todo_mutation",
+        ToolName.SCHEDULE_MUTATION: "schedule_mutation",
+    }[tool]
+
+
+def _tool_args(
+    call: ToolCallSpec,
+    results: dict[str, Any],
+    *,
+    created_id: str | None = None,
+) -> dict[str, Any]:
+    """Translate contract field names into each Python tool's camelCase schema."""
+
+    source = dict(call.args)
+    source.pop("_tool_candidates", None)
+    if call.tool is ToolName.ACADEMIC_LIST or call.tool is ToolName.SYNC_STATUS:
+        return {}
+    if call.tool is ToolName.ACADEMIC_SEARCH:
+        return {key: source[key] for key in ("query", "courseId", "dateFrom", "dateTo", "topK") if key in source}
+    if call.tool is ToolName.ACADEMIC_DETAIL:
+        return {key: source[key] for key in ("noticeId", "externalId") if key in source}
+    if call.tool is ToolName.COURSE_CONTEXT:
+        return {key: source[key] for key in ("courseId", "courseName") if key in source}
+    if call.tool is ToolName.PLANNER_QUERY:
+        args = {key: source[key] for key in ("question", "includeCompleted", "courseIds") if key in source}
+        if "from" in source:
+            args["fromDate"] = source["from"]
+        if "to" in source:
+            args["toDate"] = source["to"]
+        return args
+    if call.tool in {ToolName.DEADLINE_SUMMARY, ToolName.SCHEDULE_ANALYSIS}:
+        dependency = source.get("plannerData")
+        if not isinstance(dependency, dict) or dependency.get("pending"):
+            dependency = results.get(ToolName.PLANNER_QUERY.value, dependency)
+        args: dict[str, Any] = {"plannerData": dependency or {}}
+        if "from" in source:
+            args["fromDate"] = source["from"]
+        if "to" in source:
+            args["toDate"] = source["to"]
+        if call.tool is ToolName.SCHEDULE_ANALYSIS:
+            for key in ("workingHours", "minSlotMinutes"):
+                if key in source:
+                    args[key] = source[key]
+        elif "includeCompleted" in source:
+            args["includeCompleted"] = source["includeCompleted"]
+        return args
+    if call.tool is ToolName.TODO_MUTATION:
+        allowed = (
+            "title", "itemId", "subject", "dueDate", "endsAt", "allDay",
+            "color", "important", "folderId", "completed",
+        )
+        args = {key: source[key] for key in allowed if key in source}
+        args["operation"] = call.operation.value
+        return args
+    if call.tool is ToolName.SCHEDULE_MUTATION:
+        args = {key: source[key] for key in ("todoId", "date", "start", "duration", "folderId", "displayOrder") if key in source}
+        if not args.get("todoId") and created_id:
+            args["todoId"] = created_id
+        args["operation"] = call.operation.value
+        return args
+    return {}
+
+
+def _aggregate_data(results: dict[str, Any]) -> Any:
+    if len(results) == 1:
+        return next(iter(results.values()))
+    if not results:
+        return None
+    mapping = {
+        ToolName.ACADEMIC_LIST.value: "notices",
+        ToolName.ACADEMIC_SEARCH.value: "notices",
+        ToolName.ACADEMIC_DETAIL.value: "notice",
+        ToolName.COURSE_CONTEXT.value: "course",
+        ToolName.PLANNER_QUERY.value: "planner",
+        ToolName.DEADLINE_SUMMARY.value: "deadlineSummary",
+        ToolName.SCHEDULE_ANALYSIS.value: "scheduleAnalysis",
+        ToolName.SYNC_STATUS.value: "syncStatus",
+    }
+    return {mapping.get(key, key): value for key, value in results.items()}
+
+
+def _collect_evidence(results: dict[str, Any]) -> list[dict[str, Any]]:
+    evidence: list[dict[str, Any]] = []
+    for key, value in results.items():
+        notices = value.get("notices", []) if isinstance(value, dict) else []
+        if isinstance(value, dict) and value.get("id") and key == ToolName.ACADEMIC_DETAIL.value:
+            notices = [value]
+        for notice in notices if isinstance(notices, list) else []:
+            if isinstance(notice, dict):
+                evidence.append({
+                    "type": "notice",
+                    "tool": key,
+                    "id": notice.get("id") or notice.get("externalId"),
+                    "title": notice.get("title"),
+                    "sourceUrl": notice.get("sourceUrl"),
+                })
+    return evidence
+
+
+def _result_identifier(value: Any) -> str | None:
+    if isinstance(value, dict):
+        for key in ("id", "todoId", "itemId"):
+            if value.get(key):
+                return str(value[key])
+    return None
+
+
+def _write_preview(call: ToolCallSpec) -> dict[str, Any]:
+    args = {key: value for key, value in call.args.items() if key != "_tool_candidates"}
+    return {"tool": call.tool.value, "operation": call.operation.value, "args": args}
+
+
+def _clarification_question(missing: list[str], ambiguous: list[str]) -> str:
+    labels = [_field_label(field) for field in [*missing, *ambiguous]]
+    if not labels:
+        return "필요한 정보를 알려주세요."
+    return f"{', '.join(labels)} 정보를 알려주세요."
+
+
+def _field_label(field: str) -> str:
+    return {
+        "title": "Todo 제목",
+        "itemId": "Todo 식별자",
+        "todoId": "Todo 식별자",
+        "date": "날짜",
+        "start": "시작 시각",
+        "duration": "소요 시간(분)",
+        "from": "조회 시작일",
+        "to": "조회 종료일",
+        "query": "검색어",
+        "noticeId or externalId": "공지 식별자",
+        "changes": "수정할 내용",
+        "courseId": "과목 식별자",
+    }.get(field, field)
+
+
+def _resume_slots(value: Any, fields: list[str]) -> dict[str, Any]:
+    if isinstance(value, dict):
+        return {str(key): item for key, item in value.items() if item is not None}
+    text = _resume_text(value)
+    if len(fields) == 1:
+        field = fields[0]
+        if field == "noticeId or externalId":
+            return {"noticeId": text}
+        return {field: text}
+    parsed: dict[str, Any] = {}
+    for part in text.replace("\n", ",").split(","):
+        if "=" in part:
+            key, item = part.split("=", 1)
+            parsed[key.strip()] = item.strip()
+    return parsed
+
+
+def _resume_text(value: Any) -> str:
+    if isinstance(value, str):
+        return value
+    if isinstance(value, dict):
+        return str(value.get("message") or value.get("answer") or value)
+    return str(value)
+
+
+def _approval_value(value: Any) -> bool | None:
+    if isinstance(value, dict):
+        if "approved" in value:
+            return bool(value["approved"])
+        if "approve" in value:
+            return bool(value["approve"])
+        if value.get("cancelled") or value.get("rejected"):
+            return False
+    text = _resume_text(value).strip().lower()
+    if text in {"승인", "확인", "진행", "예", "네", "yes", "y", "approve", "approved"}:
+        return True
+    if text in {"취소", "거절", "아니", "아니요", "no", "n", "cancel", "reject", "rejected"}:
+        return False
+    return None
+
+
+def _error_code(exc: Exception) -> str:
+    return exc.code if isinstance(exc, BackendError) else "AGENT_TOOL_ERROR"
+
+
+_SENSITIVE_LOG_KEYS = {
+    "cookie", "authorization", "password", "passwd", "token", "authtoken", "secret",
+}
+_SENSITIVE_LOG_PATTERN = re.compile(
+    r"(?i)(JSESSIONID|MoodleSession|authtoken|authorization|password|secret|token)(\s*[:=]\s*)[^\s,;]+"
+)
+
+
+def _safe_log_value(value: Any, *, key: str | None = None) -> Any:
+    """Keep trace logs useful while excluding credentials and huge user payloads."""
+
+    if key and key.casefold() in _SENSITIVE_LOG_KEYS:
+        return "[REDACTED]"
+    if isinstance(value, dict):
+        return {str(item_key): _safe_log_value(item, key=str(item_key)) for item_key, item in value.items()}
+    if isinstance(value, (list, tuple, set)):
+        return [_safe_log_value(item) for item in value]
+    if isinstance(value, str):
+        compact = value.replace("\r", " ").replace("\n", " ")
+        compact = _SENSITIVE_LOG_PATTERN.sub(r"\1\2[REDACTED]", compact)
+        return compact if len(compact) <= 240 else compact[:237] + "..."
+    return value
+
+
+def _log_tool_start(call: ToolCallSpec, args: dict[str, Any], *, kind: str) -> None:
+    logger.info(
+        "agent-tool stage=start kind=%s tool=%s operation=%s dependsOn=%s args=%s",
+        kind,
+        call.tool.value,
+        call.operation.value,
+        call.depends_on,
+        _safe_log_value(args),
+    )
+
+
+def _log_tool_end(
+    call: ToolCallSpec,
+    *,
+    kind: str,
+    result: str,
+    error_code: str | None = None,
+    summary: dict[str, Any] | None = None,
+) -> None:
+    logger.info(
+        "agent-tool stage=end kind=%s tool=%s operation=%s result=%s errorCode=%s summary=%s",
+        kind,
+        call.tool.value,
+        call.operation.value,
+        result,
+        error_code or "",
+        _safe_log_value(summary or {}),
+    )
+
+
+def _summarize_tool_output(value: Any) -> dict[str, Any]:
+    """Log useful counts and identifiers without dumping full academic data."""
+
+    if isinstance(value, list):
+        return {"items": len(value)}
+    if not isinstance(value, dict):
+        return {"type": type(value).__name__}
+    summary: dict[str, Any] = {"keys": sorted(str(key) for key in value)[:20]}
+    for key in (
+        "notices",
+        "scheduled",
+        "library",
+        "deadlines",
+        "conflicts",
+        "freeSlots",
+    ):
+        if isinstance(value.get(key), list):
+            summary[f"{key}Count"] = len(value[key])
+    for key in ("id", "todoId", "itemId", "title", "count", "lastSyncedAt"):
+        if value.get(key) is not None:
+            summary[key] = value[key]
+    return summary
+
+
+async def run_agent(
+    question: str,
+    cookie: str,
+    client,
+    router: QuestionRouter | None = None,
+    *,
+    checkpointer=None,
+    thread_id: str | None = None,
+    resume: Any | None = None,
+) -> AgentResponse:
+    """Run or resume a graph thread backed by MemorySaver."""
+
+    request = AgentQueryRequest(question=question, thread_id=thread_id, resume=resume)
+    active_thread_id = request.thread_id or uuid.uuid4().hex
+    graph = build_graph(client, cookie, router=router, checkpointer=checkpointer)
+    config = {"configurable": {"thread_id": active_thread_id}}
+    if request.resume is None:
+        graph_input: Any = {
+            "question": request.question,
+            "messages": [HumanMessage(content=request.question)],
+        }
+    else:
+        # The response field is kept in the same conversation as the HITL answer.
+        graph_input = Command(
+            resume=request.resume,
+            update={"messages": [HumanMessage(content=_resume_text(request.resume))]},
+        )
+    try:
+        result = await graph.ainvoke(graph_input, config=config)
+    except Exception as exc:
+        logger.exception("Agent graph failed: %s", type(exc).__name__)
+        return AgentResponse(
+            intent=AgentIntent.UNSUPPORTED,
+            answer="Agent 요청을 처리하지 못했어요. 잠시 후 다시 시도해 주세요.",
+            status="error",
+            thread_id=active_thread_id,
+            metadata={"errorCode": "AGENT_GRAPH_ERROR"},
+        )
+
+    if result.get("__interrupt__"):
+        interrupt_value = result["__interrupt__"][0].value
+        interrupt_type = interrupt_value.get("type") if isinstance(interrupt_value, dict) else "fields"
+        status = "awaiting_approval" if interrupt_type == "approval" else "needs_input"
+        pending_question = (
+            interrupt_value.get("question") if isinstance(interrupt_value, dict) else str(interrupt_value)
+        )
+        return AgentResponse(
+            intent=_coerce_intent(result.get("intent")),
+            answer=pending_question or "추가 정보가 필요합니다.",
+            status=status,
+            thread_id=active_thread_id,
+            pending_question=pending_question,
+            tool_plan=result.get("tool_plan"),
+            metadata={
+                "routerSource": result.get("router_source", "fallback"),
+                "missingFields": result.get("missing_fields", []),
+                "ambiguousFields": result.get("ambiguous_fields", []),
+                "cragReason": result.get("crag_reason"),
+            },
+        )
+
+    response = result.get("response")
+    if isinstance(response, AgentResponse):
+        return response.model_copy(update={"thread_id": active_thread_id})
+    if isinstance(response, dict):
+        return AgentResponse.model_validate(response).model_copy(update={"thread_id": active_thread_id})
+    return AgentResponse(
+        intent=_coerce_intent(result.get("intent")),
+        answer="Agent 응답을 만들지 못했어요.",
+        status="error",
+        thread_id=active_thread_id,
+        metadata={"errorCode": "MISSING_RESPONSE"},
+    )
+
+
+def _coerce_intent(value: Any) -> AgentIntent:
+    try:
+        return value if isinstance(value, AgentIntent) else AgentIntent(value)
+    except (ValueError, TypeError):
+        return AgentIntent.UNSUPPORTED

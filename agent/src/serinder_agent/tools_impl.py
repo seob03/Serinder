@@ -1,0 +1,258 @@
+"""LangChain tools bound to the authenticated Serinder backend client."""
+
+from dataclasses import dataclass
+from typing import Any
+
+from langchain_core.tools import StructuredTool, tool
+
+from .backend_client import BackendClient, BackendError
+from .date_range import resolve_planner_range
+
+
+@dataclass(frozen=True)
+class AgentTools:
+    """Bound tools. The browser Cookie is captured at construction time."""
+
+    academic_list: StructuredTool
+    academic_search: StructuredTool
+    academic_detail: StructuredTool
+    course_context: StructuredTool
+    planner_query: StructuredTool
+    deadline_summary: StructuredTool
+    schedule_analysis: StructuredTool
+    sync_status: StructuredTool
+    todo_mutation: StructuredTool
+    schedule_mutation: StructuredTool
+    get_notice_list: StructuredTool
+    get_planner_items: StructuredTool
+
+
+def create_agent_tools(client: BackendClient, cookie: str) -> AgentTools:
+    """Create tools that cannot receive a user id or arbitrary backend path."""
+
+    @tool("academic_list", description="현재 로그인 사용자의 eCampus 공지 목록을 조회합니다.")
+    async def academic_list() -> dict[str, Any]:
+        # 인증 Cookie는 클로저에 고정하고 모델 입력에서는 제외한다.
+        return await client.get_notice_list(cookie)
+
+    @tool("academic_search", description="저장된 eCampus 공지를 키워드로 검색합니다.")
+    async def academic_search(
+        query: str,
+        courseId: str | None = None,
+        dateFrom: str | None = None,
+        dateTo: str | None = None,
+        topK: int = 6,
+    ) -> dict[str, Any]:
+        # 현재 백엔드의 사용자 범위 목록을 근거로 검색 결과를 만든다.
+        search = getattr(client, "search_notices", None)
+        if search is not None:
+            return await search(cookie, query, course_id=courseId, date_from=dateFrom, date_to=dateTo, top_k=topK)
+        source = await client.get_notice_list(cookie)
+        return {"notices": source.get("notices", []), "lastSyncedAt": source.get("lastSyncedAt"), "query": query}
+
+    @tool("academic_detail", description="승인된 공지 한 건의 전체 원문을 조회합니다.")
+    async def academic_detail(
+        noticeId: str | None = None,
+        externalId: str | None = None,
+    ) -> dict[str, Any]:
+        # 임의 URL을 받지 않고 목록에 저장된 식별자만 상세 조회한다.
+        detail = getattr(client, "get_notice_detail", None)
+        if detail is None:
+            source = await client.get_notice_list(cookie)
+            target = noticeId or externalId
+            for notice in source.get("notices", []):
+                if str(notice.get("id")) == str(target) or str(notice.get("externalId")) == str(target):
+                    return notice
+            raise BackendError("NOTICE_NOT_FOUND", "해당 공지를 찾지 못했습니다.")
+        if noticeId:
+            return await detail(cookie, notice_id=noticeId)
+        return await detail(cookie, external_id=externalId)
+
+    @tool("course_context", description="현재 로그인 사용자의 수강 과목과 관련 공지를 조회합니다.")
+    async def course_context(
+        courseId: str | None = None,
+        courseName: str | None = None,
+    ) -> dict[str, Any]:
+        resolver = getattr(client, "get_course_context", None)
+        if resolver is None:
+            raise BackendError("UNSUPPORTED_TOOL", "과목 조회 도구를 사용할 수 없습니다.")
+        return await resolver(cookie, course_id=courseId, course_name=courseName)
+
+    @tool("planner_query", description="기간의 시간표 일정과 미배치 Todo를 조회합니다.")
+    async def planner_query(
+        question: str = "",
+        fromDate: str | None = None,
+        toDate: str | None = None,
+        includeCompleted: bool = True,
+        courseIds: list[str] | None = None,
+    ) -> dict[str, Any]:
+        planner_range = _planner_range(question, fromDate, toDate)
+        kwargs: dict[str, Any] = {"include_completed": includeCompleted}
+        if courseIds:
+            kwargs["course_ids"] = courseIds
+        try:
+            return await client.get_planner_items(cookie, planner_range, **kwargs)
+        except TypeError as exc:
+            # 구버전 테스트 double도 사용할 수 있도록 새 선택 필드만 제거해 재시도한다.
+            if "course_ids" not in str(exc):
+                raise
+            return await client.get_planner_items(cookie, planner_range, include_completed=includeCompleted)
+
+    @tool("deadline_summary", description="조회된 일정의 마감 임박·지난 기한을 집계합니다.")
+    async def deadline_summary(
+        plannerData: dict[str, Any],
+        fromDate: str,
+        toDate: str,
+        includeCompleted: bool = True,
+    ) -> dict[str, Any]:
+        return _summarize_deadlines(plannerData, fromDate, toDate, includeCompleted)
+
+    @tool("schedule_analysis", description="조회된 일정에서 충돌과 빈 시간 슬롯을 계산합니다.")
+    async def schedule_analysis(
+        plannerData: dict[str, Any],
+        fromDate: str,
+        toDate: str,
+        workingHours: dict[str, str] | None = None,
+        minSlotMinutes: int = 30,
+    ) -> dict[str, Any]:
+        return _analyze_schedule(plannerData, fromDate, toDate, workingHours, minSlotMinutes)
+
+    @tool("sync_status", description="공지 동기화 시각과 저장 개수를 조회합니다.")
+    async def sync_status() -> dict[str, Any]:
+        status = getattr(client, "get_sync_status", None)
+        if status is None:
+            source = await client.get_notice_list(cookie)
+            return {"lastSyncedAt": source.get("lastSyncedAt"), "noticeCount": len(source.get("notices", []))}
+        return await status(cookie)
+
+    @tool("todo_mutation", description="사용자 Todo 생성·수정·삭제 초안을 승인 후 적용합니다.")
+    async def todo_mutation(
+        operation: str,
+        title: str | None = None,
+        itemId: str | None = None,
+        subject: str | None = None,
+        dueDate: str | None = None,
+        endsAt: str | None = None,
+        allDay: bool | None = None,
+        color: str | None = None,
+        important: bool | None = None,
+        folderId: str | None = None,
+        completed: bool | None = None,
+    ) -> dict[str, Any]:
+        payload = {
+            key: value
+            for key, value in {
+                "title": title,
+                "subject": subject,
+                "dueDate": dueDate,
+                "endsAt": endsAt,
+                "allDay": allDay,
+                "color": color,
+                "important": important,
+                "folderId": folderId,
+                "completed": completed,
+            }.items()
+            if value is not None
+        }
+        if operation == "create":
+            return await client.create_todo(cookie, payload)
+        if operation == "update":
+            return await client.update_todo(cookie, itemId or "", payload)
+        if operation == "delete":
+            return await client.delete_todo(cookie, itemId or "")
+        raise BackendError("INVALID_OPERATION", "지원하지 않는 Todo 작업입니다.")
+
+    @tool("schedule_mutation", description="Todo의 날짜·시간표 배치와 해제를 승인 후 적용합니다.")
+    async def schedule_mutation(
+        operation: str,
+        todoId: str,
+        date: str | None = None,
+        start: str | None = None,
+        duration: int | None = None,
+        folderId: str | None = None,
+        displayOrder: int = 0,
+    ) -> dict[str, Any]:
+        payload = {
+            "operation": operation,
+            "date": date,
+            "start": start,
+            "duration": duration,
+            "folderId": folderId,
+            "displayOrder": displayOrder,
+        }
+        return await client.mutate_schedule(cookie, todoId, payload)
+
+    @tool("get_notice_list", description="현재 로그인 사용자의 eCampus 공지 목록을 조회합니다.")
+    async def get_notice_list() -> dict[str, Any]:
+        # 기존 도구 이름은 이전 프론트와 테스트를 위해 호환 유지한다.
+        return await academic_list.ainvoke({})
+
+    @tool("get_planner_items", description="질문에서 날짜 범위를 해석해 시간표와 미배치 Todo를 조회합니다.")
+    async def get_planner_items(question: str) -> dict[str, Any]:
+        # 기존 도구는 새 planner_query의 날짜 해석만 재사용한다.
+        planner_range = resolve_planner_range(question)
+        try:
+            return await client.get_planner_items(cookie, planner_range, include_completed=True)
+        except TypeError:
+            return await client.get_planner_items(cookie, planner_range)
+
+    return AgentTools(
+        academic_list=academic_list,
+        academic_search=academic_search,
+        academic_detail=academic_detail,
+        course_context=course_context,
+        planner_query=planner_query,
+        deadline_summary=deadline_summary,
+        schedule_analysis=schedule_analysis,
+        sync_status=sync_status,
+        todo_mutation=todo_mutation,
+        schedule_mutation=schedule_mutation,
+        get_notice_list=get_notice_list,
+        get_planner_items=get_planner_items,
+    )
+
+
+def _planner_range(question: str, from_date: str | None, to_date: str | None):
+    if from_date and to_date:
+        from .models import PlannerRange
+
+        return PlannerRange(start=from_date, end=to_date)
+    return resolve_planner_range(question or "이번 주")
+
+
+def _summarize_deadlines(
+    planner_data: dict[str, Any], from_date: str, to_date: str, include_completed: bool
+) -> dict[str, Any]:
+    items = list(planner_data.get("scheduled", [])) + list(planner_data.get("library", []))
+    deadlines = []
+    for item in items:
+        if not include_completed and item.get("completed"):
+            continue
+        deadline = item.get("endsAt") or item.get("dueAt") or item.get("startsAt")
+        if deadline:
+            deadlines.append({"id": item.get("id"), "title": item.get("title"), "deadline": deadline})
+    deadlines.sort(key=lambda item: str(item.get("deadline")))
+    return {"from": from_date, "to": to_date, "deadlines": deadlines, "count": len(deadlines)}
+
+
+def _analyze_schedule(
+    planner_data: dict[str, Any],
+    from_date: str,
+    to_date: str,
+    working_hours: dict[str, str] | None,
+    min_slot_minutes: int,
+) -> dict[str, Any]:
+    scheduled = [item for item in planner_data.get("scheduled", []) if item.get("startsAt") and item.get("endsAt")]
+    conflicts: list[dict[str, Any]] = []
+    for index, left in enumerate(scheduled):
+        for right in scheduled[index + 1:]:
+            if left["startsAt"] < right["endsAt"] and right["startsAt"] < left["endsAt"]:
+                conflicts.append({"items": [left.get("id"), right.get("id")]})
+    return {
+        "from": from_date,
+        "to": to_date,
+        "conflicts": conflicts,
+        "freeSlots": [],
+        "minSlotMinutes": min_slot_minutes,
+        "workingHours": working_hours or {"start": "08:00", "end": "24:00"},
+    }

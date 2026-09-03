@@ -1,4 +1,18 @@
-export type AgentIntent = 'notice_list' | 'planner_list' | 'unsupported';
+export type AgentIntent =
+  | 'notice_list'
+  | 'notice_search'
+  | 'notice_detail'
+  | 'planner_list'
+  | 'deadline_summary'
+  | 'schedule_analysis'
+  | 'todo_create'
+  | 'todo_update'
+  | 'todo_delete'
+  | 'schedule_mutation'
+  | 'composite_read'
+  | 'unsupported';
+
+export type AgentStatus = 'completed' | 'needs_input' | 'awaiting_approval' | 'cancelled' | 'error';
 
 export interface AgentNotice {
   id: string;
@@ -36,7 +50,18 @@ export interface AgentPlannerData {
   to: string;
 }
 
-export type AgentResponseData = AgentNoticeData | AgentPlannerData | null;
+export type AgentResponseData = AgentNoticeData | AgentPlannerData | Record<string, unknown> | null;
+
+export interface AgentToolCall {
+  tool: string;
+  operation: string;
+  args: Record<string, unknown>;
+  depends_on?: string[];
+}
+
+export interface AgentToolPlan {
+  calls: AgentToolCall[];
+}
 
 export interface AgentResponse {
   intent: AgentIntent;
@@ -44,6 +69,16 @@ export interface AgentResponse {
   answer: string;
   data: AgentResponseData;
   metadata: Record<string, unknown>;
+  status: AgentStatus;
+  threadId?: string | null;
+  pendingQuestion?: string | null;
+  toolPlan?: AgentToolPlan | null;
+  evidence?: Array<Record<string, unknown>>;
+}
+
+export interface AgentRequestOptions {
+  threadId?: string;
+  resume?: unknown;
 }
 
 export class AgentRequestError extends Error {
@@ -59,11 +94,18 @@ export class AgentRequestError extends Error {
 
 const DEFAULT_AGENT_URL = 'http://localhost:8200';
 
-export async function askSerinderAgent(question: string): Promise<AgentResponse> {
+export async function askSerinderAgent(
+  question: string,
+  options: AgentRequestOptions = {},
+): Promise<AgentResponse> {
   const normalized = question.trim();
   if (!normalized) {
     throw new AgentRequestError('질문을 입력해 주세요.', 'REQUEST_FAILED');
   }
+
+  const body: Record<string, unknown> = { question: normalized };
+  if (options.threadId) body.threadId = options.threadId;
+  if (options.resume !== undefined) body.resume = options.resume;
 
   let response: Response;
   try {
@@ -71,7 +113,7 @@ export async function askSerinderAgent(question: string): Promise<AgentResponse>
       method: 'POST',
       credentials: 'include',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ question: normalized }),
+      body: JSON.stringify(body),
     });
   } catch (cause) {
     throw new AgentRequestError(
@@ -99,6 +141,11 @@ export async function askSerinderAgent(question: string): Promise<AgentResponse>
       answer: result.answer,
       data: (result.data as AgentResponseData | undefined) ?? null,
       metadata: result.metadata ?? {},
+      status: result.status ?? 'completed',
+      threadId: result.threadId ?? null,
+      pendingQuestion: result.pendingQuestion ?? null,
+      toolPlan: result.toolPlan ?? null,
+      evidence: result.evidence ?? [],
     };
   } catch (cause) {
     throw new AgentRequestError('Agent 응답 형식이 올바르지 않아요.', 'INVALID_RESPONSE');

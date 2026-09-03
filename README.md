@@ -65,7 +65,7 @@ export PYTHONPATH=src
 uvicorn serinder_agent.main:app --reload --port 8200
 ```
 
-실제 LLM 라우팅을 사용하려면 `OPENAI_API_KEY`와 `OPENAI_CHAT_MODEL`을 설정합니다. 키가 없으면 제한적인 로컬 fallback 라우터로 실행됩니다. 파일별 구조와 Cookie 전달 방식은 [Agent 코드 설명서](agent/README.md)를 참고하세요.
+실제 LLM 라우팅을 사용하려면 `OPENAI_API_KEY`와 `OPENAI_AGENT_MODEL`을 설정합니다. `OPENAI_CHAT_MODEL`은 Java 백엔드의 기존 답변 모델과 분리되어 있습니다. 키가 없으면 제한적인 로컬 fallback 라우터로 실행됩니다. 파일별 구조와 Cookie 전달 방식은 [Agent 코드 설명서](agent/README.md)를 참고하세요.
 
 ## 환경 변수
 
@@ -83,6 +83,7 @@ uvicorn serinder_agent.main:app --reload --port 8200
 | `SPRING_AI_MODEL_CHAT` | `none` | `openai`로 설정하면 답변 모델 활성화 |
 | `OPENAI_EMBEDDING_MODEL` | 필수 | 1,536차원 임베딩 모델. 로컬 `.env`에서 지정 |
 | `OPENAI_CHAT_MODEL` | 필수 | 읽기 전용 답변 생성 모델. 로컬 `.env`에서 지정 |
+| `OPENAI_AGENT_MODEL` | `gpt-5.6-luna` | Python Agent 의도·필드·도구 계획 모델. 로컬 `.env`에서 지정 |
 | `OPENAI_CHAT_REASONING_EFFORT` | 필수 | 채팅 모델 추론 수준. Luna의 저지연 기준값은 `none` |
 | `JAVA_BACKEND_URL` | `http://localhost:8080` | Python Agent가 호출할 Java 백엔드 주소 |
 | `CORS_ORIGINS` | `http://localhost:5173,http://127.0.0.1:5173` | Python Agent에 접근할 프론트엔드 origin 목록(쉼표 구분) |

@@ -1,0 +1,445 @@
+"""LLM-first intent and slot routing with a deterministic offline fallback."""
+
+from __future__ import annotations
+
+import logging
+import re
+from datetime import date, datetime, time, timedelta
+from typing import Any, Protocol
+
+from langchain_core.messages import HumanMessage, SystemMessage
+
+from .config import Settings
+from .date_range import SEOUL, resolve_planner_range
+from .models import (
+    AgentIntent,
+    IntentPlan,
+    LLMRouteDecision,
+    RouteDecision,
+    ToolName,
+    ToolOperation,
+)
+
+
+logger = logging.getLogger(__name__)
+
+ROUTER_SYSTEM_PROMPT = """
+너는 Serinder 학업 도우미의 실행 계획 라우터다.
+질문에서 intent, toolCandidates, operation, slots, constraints를 구조화한다.
+Todo 생성·수정·삭제 요청은 operation에 각각 create·update·delete를 반드시 넣는다.
+조회 요청의 operation은 null로 둔다. intent와 operation이 모순되지 않게 한다.
+허용 도구는 academic_list, academic_search, academic_detail, course_context,
+planner_query, deadline_summary, schedule_analysis, sync_status,
+todo_mutation, schedule_mutation이다.
+강의계획서 시험 날짜를 읽는 assessment_dates 도구는 사용하지 않는다.
+읽기는 필요한 도구를 여러 개 제안할 수 있지만, 서로 의존하는 호출은 toolCandidates 순서로 표현한다.
+쓰기 요청은 실제 저장하지 말고 todo_mutation 또는 schedule_mutation 초안만 제안한다.
+날짜·Todo ID·제목을 질문에 명시하지 않았으면 slots에 임의 값을 만들지 않는다.
+""".strip()
+
+
+class StructuredRouterModel(Protocol):
+    async def ainvoke(self, messages: list[Any]) -> Any:
+        """Return an object that can be validated as LLMRouteDecision."""
+
+
+def fallback_intent_plan(question: str) -> IntentPlan:
+    """Build a conservative plan for local development and provider outages."""
+
+    text = question.strip().lower()
+    has_notice = any(word in text for word in ("공지", "공지사항", "안내", "게시글"))
+    has_planner = any(word in text for word in ("시간표", "일정", "todo", "할 일", "캘린더", "수업"))
+    is_create = any(word in text for word in ("추가", "생성", "등록", "만들어", "넣어"))
+    is_update = any(word in text for word in ("수정", "변경", "바꿔", "옮겨", "이동"))
+    is_delete = any(word in text for word in ("삭제", "지워", "제거"))
+    wants_search = any(word in text for word in ("내용", "요약", "설명", "왜", "찾아"))
+    wants_detail = any(word in text for word in ("자세히", "본문", "원문", "상세"))
+    wants_deadline = any(word in text for word in ("마감", "기한", "d-day", "디데이"))
+    wants_analysis = any(
+        word in text for word in ("빈 시간", "남는 시간", "충돌", "겹치", "배치", "시간을 짜", "계획")
+    )
+    wants_sync = any(word in text for word in ("동기화", "갱신", "최신"))
+    slots: dict[str, Any] = {}
+
+    if has_planner or wants_deadline or wants_analysis or is_create or is_update or is_delete:
+        planner_range = resolve_planner_range(question)
+        slots.update(
+            {
+                "from": planner_range.start.isoformat(),
+                "to": planner_range.end.isoformat(),
+            }
+        )
+
+    item_id = _extract_identifier(question, "todo")
+    if item_id:
+        slots["itemId"] = item_id
+        slots["todoId"] = item_id
+    course_id = _extract_uuid_after_word(question, "course")
+    if course_id:
+        slots["courseId"] = course_id
+
+    if is_delete:
+        return IntentPlan(
+            intent=AgentIntent.TODO_DELETE,
+            tool_candidates=[ToolName.TODO_MUTATION.value],
+            operation=ToolOperation.DELETE,
+            slots=slots,
+            source="fallback",
+        )
+    if is_update:
+        changed_title = _extract_title(question)
+        if changed_title:
+            slots["title"] = changed_title
+        if any(word in text for word in ("시간표", "배치", "옮겨", "이동")):
+            return IntentPlan(
+                intent=AgentIntent.SCHEDULE_MUTATION,
+                tool_candidates=[
+                    ToolName.PLANNER_QUERY.value,
+                    ToolName.SCHEDULE_ANALYSIS.value,
+                    ToolName.SCHEDULE_MUTATION.value,
+                ],
+                operation=ToolOperation.MOVE,
+                slots=slots,
+                source="fallback",
+            )
+        return IntentPlan(
+            intent=AgentIntent.TODO_UPDATE,
+            tool_candidates=[ToolName.TODO_MUTATION.value],
+            operation=ToolOperation.UPDATE,
+            slots=slots,
+            source="fallback",
+        )
+    if is_create:
+        title = _extract_title(question)
+        if title:
+            slots["title"] = title
+        planner_range = resolve_planner_range(question)
+        schedule_slots = _extract_schedule_slots(question, planner_range)
+        slots.update(schedule_slots)
+        if schedule_slots.get("date"):
+            slots["dueDate"] = schedule_slots["date"]
+        schedule_requested = _schedule_requested(text) or bool(schedule_slots.get("start"))
+        if wants_analysis or "시간표" in text:
+            return IntentPlan(
+                intent=AgentIntent.TODO_CREATE,
+                tool_candidates=[
+                    ToolName.PLANNER_QUERY.value,
+                    ToolName.SCHEDULE_ANALYSIS.value,
+                    ToolName.TODO_MUTATION.value,
+                    ToolName.SCHEDULE_MUTATION.value,
+                ],
+                operation=ToolOperation.CREATE,
+                slots=slots,
+                source="fallback",
+            )
+        if schedule_requested:
+            return IntentPlan(
+                intent=AgentIntent.TODO_CREATE,
+                tool_candidates=[ToolName.TODO_MUTATION.value, ToolName.SCHEDULE_MUTATION.value],
+                operation=ToolOperation.CREATE,
+                slots=slots,
+                source="fallback",
+            )
+        return IntentPlan(
+            intent=AgentIntent.TODO_CREATE,
+            tool_candidates=[ToolName.TODO_MUTATION.value],
+            operation=ToolOperation.CREATE,
+            slots=slots,
+            source="fallback",
+        )
+
+    tool_candidates: list[str] = []
+    if has_notice:
+        if wants_detail and _extract_notice_identifier(question):
+            tool_candidates.append(ToolName.ACADEMIC_DETAIL.value)
+        elif wants_search:
+            tool_candidates.append(ToolName.ACADEMIC_SEARCH.value)
+            query = _extract_notice_query(question)
+            if query:
+                slots["query"] = query
+        else:
+            tool_candidates.append(ToolName.ACADEMIC_LIST.value)
+    if has_planner:
+        tool_candidates.append(ToolName.PLANNER_QUERY.value)
+        if wants_deadline:
+            tool_candidates.append(ToolName.DEADLINE_SUMMARY.value)
+        if wants_analysis:
+            tool_candidates.append(ToolName.SCHEDULE_ANALYSIS.value)
+    if wants_sync and not tool_candidates:
+        tool_candidates.append(ToolName.SYNC_STATUS.value)
+
+    if not tool_candidates:
+        return IntentPlan(intent=AgentIntent.UNSUPPORTED, source="fallback")
+    if len(tool_candidates) > 1:
+        intent = AgentIntent.COMPOSITE_READ
+    elif tool_candidates[0] == ToolName.ACADEMIC_SEARCH.value:
+        intent = AgentIntent.NOTICE_SEARCH
+    elif tool_candidates[0] == ToolName.ACADEMIC_DETAIL.value:
+        intent = AgentIntent.NOTICE_DETAIL
+    elif tool_candidates[0] == ToolName.PLANNER_QUERY.value:
+        if wants_deadline:
+            intent = AgentIntent.DEADLINE_SUMMARY
+        elif wants_analysis:
+            intent = AgentIntent.SCHEDULE_ANALYSIS
+        else:
+            intent = AgentIntent.PLANNER_LIST
+    else:
+        intent = AgentIntent.NOTICE_LIST
+    return IntentPlan(intent=intent, tool_candidates=tool_candidates, slots=slots, source="fallback")
+
+
+def fallback_route_question(question: str) -> AgentIntent:
+    """Return the primary intent for backward-compatible callers."""
+
+    return fallback_intent_plan(question).intent
+
+
+def route_question(question: str) -> AgentIntent:
+    """Synchronous compatibility helper for tests and offline checks."""
+
+    return fallback_route_question(question)
+
+
+class FallbackQuestionRouter:
+    source = "fallback"
+
+    async def plan(self, question: str) -> IntentPlan:
+        return fallback_intent_plan(question)
+
+    async def classify(self, question: str) -> RouteDecision:
+        plan = await self.plan(question)
+        return RouteDecision(intent=plan.intent, source="fallback")
+
+
+class LLMQuestionRouter:
+    """Ask an LLM for a strict multi-tool plan and fall back on failures."""
+
+    source = "llm"
+
+    def __init__(self, model: StructuredRouterModel, fallback: FallbackQuestionRouter | None = None):
+        self._model = model
+        self._fallback = fallback or FallbackQuestionRouter()
+
+    async def plan(self, question: str) -> IntentPlan:
+        try:
+            raw = await self._model.ainvoke(
+                [
+                    SystemMessage(content=ROUTER_SYSTEM_PROMPT),
+                    HumanMessage(content=question),
+                ]
+            )
+            parsed = raw if isinstance(raw, LLMRouteDecision) else LLMRouteDecision.model_validate(raw)
+            return parsed.to_intent_plan(source="llm")
+        except Exception as exc:  # provider/network/schema errors must not break read-only flow
+            logger.warning(
+                "LLM plan failed; using fallback classifier: errorType=%s error=%s",
+                type(exc).__name__,
+                _safe_error_message(exc),
+            )
+            return await self._fallback.plan(question)
+
+    async def classify(self, question: str) -> RouteDecision:
+        plan = await self.plan(question)
+        return RouteDecision(intent=plan.intent, source=plan.source)
+
+
+def create_question_router(settings: Settings):
+    """Create an LLM router when configured, otherwise the offline router."""
+
+    if not settings.openai_api_key:
+        return FallbackQuestionRouter()
+
+    from langchain_openai import ChatOpenAI
+
+    model = ChatOpenAI(**_agent_model_kwargs(settings)).with_structured_output(
+        LLMRouteDecision,
+        method="function_calling",
+    )
+    return LLMQuestionRouter(model)
+
+
+def _agent_model_kwargs(settings: Settings) -> dict[str, Any]:
+    """Build provider kwargs compatible with the configured Agent model.
+
+    GPT-5.6 exposes an explicit reasoning budget. The router only extracts a
+    small intent/slot plan, so ``none`` keeps this high-volume call low-latency
+    and avoids sending sampling-only parameters on the reasoning path.
+    """
+
+    kwargs: dict[str, Any] = {
+        "api_key": settings.openai_api_key,
+        "model": settings.openai_agent_model,
+    }
+    if settings.openai_agent_model.lower().startswith("gpt-5.6"):
+        kwargs["reasoning_effort"] = "none"
+    else:
+        # GPT-4.x and other non-GPT-5.6 overrides retain deterministic routing.
+        kwargs["temperature"] = 0
+    return kwargs
+
+
+def _extract_title_legacy(question: str) -> str | None:
+    text = question.strip()
+    match = re.search(
+        r"(?:todo|할\s*일)(?:을|를|로)?\s*(?P<title>.+?)(?:\s*(?:추가|생성|등록|만들어|넣어)(?:줘|주세요)?|$)",
+        text,
+        flags=re.IGNORECASE,
+    )
+    if match:
+        candidate = match.group("title").strip(" .,!?")
+        return candidate or None
+    match = re.search(r"(?P<title>.+?)\s+(?:todo|할\s*일)\s*(?:추가|생성|등록)", text, flags=re.IGNORECASE)
+    if match:
+        candidate = match.group("title").strip(" .,!?")
+        for prefix in ("오늘", "내일", "이번 주", "다음 주"):
+            candidate = candidate.removeprefix(prefix).strip()
+        return candidate or None
+    return None
+
+
+def _extract_notice_query(question: str) -> str | None:
+    candidate = _extract_title(question)
+    if candidate:
+        return candidate
+    words = [word for word in re.findall(r"[\w가-힣]+", question) if word not in {"공지", "공지사항", "알려줘", "보여줘"}]
+    return " ".join(words) or None
+
+
+def _extract_identifier(question: str, prefix: str) -> str | None:
+    match = re.search(rf"{prefix}[-_ ]?([0-9a-f]{{8}}(?:-[0-9a-f]{{4}}){{3}}-[0-9a-f]{{12}})", question, flags=re.IGNORECASE)
+    return match.group(1) if match else None
+
+
+def _extract_uuid_after_word(question: str, word: str) -> str | None:
+    match = re.search(rf"{word}\s*(?:id|아이디)?\s*[:=]?\s*([0-9a-f]{{8}}(?:-[0-9a-f]{{4}}){{3}}-[0-9a-f]{{12}})", question, flags=re.IGNORECASE)
+    return match.group(1) if match else None
+
+
+def _extract_notice_identifier(question: str) -> str | None:
+    return _extract_uuid_after_word(question, "notice") or _extract_uuid_after_word(question, "공지")
+
+
+# The fallback parser is deliberately kept deterministic so local development
+# still understands a scheduled Todo when the provider router is unavailable.
+_WEEKDAY_OFFSETS = {
+    "월": 0,
+    "화": 1,
+    "수": 2,
+    "목": 3,
+    "금": 4,
+    "토": 5,
+    "일": 6,
+}
+
+
+def _extract_title(question: str) -> str | None:
+    """Extract a Todo title after removing action, date, and time context."""
+
+    text = question.strip()
+    if not re.search(r"(?:todo|할\s*일)", text, flags=re.IGNORECASE) and not re.search(
+        r"(?:추가|생성|등록|만들어|넣어)\s*(?:해줘|해주세요|줘|주세요)?\s*$", text
+    ):
+        return None
+    candidate = re.sub(
+        r"\s*(?:추가|생성|등록|만들어|넣어|작성)\s*(?:해줘|해주세요|줘|주세요)?\s*$",
+        "",
+        text,
+        flags=re.IGNORECASE,
+    )
+    candidate = re.sub(r"(?:todo|할\s*일)", "", candidate, flags=re.IGNORECASE)
+    candidate = re.sub(
+        r"(?:오늘|내일|모레)(?:에)?|(?:(?:이번|다음|지난|저번)\s*주)?\s*(?:월|화|수|목|금|토|일)요일(?:에)?",
+        "",
+        candidate,
+    )
+    candidate = re.sub(
+        r"(?:오전|오후|am|pm)?\s*\d{1,2}(?:시|:\s*\d{1,2})\s*(?:\d{1,2}\s*분)?(?:에)?",
+        "",
+        candidate,
+        flags=re.IGNORECASE,
+    )
+    candidate = re.sub(r"\s*(?:일정|시간표|캘린더)(?:에|으로|로)?\s*$", "", candidate)
+    candidate = re.sub(r"\s+", " ", candidate).strip(" .,!?-")
+    candidate = re.sub(r"(?:을|를)$", "", candidate).strip()
+    return candidate or None
+
+
+def _schedule_requested(text: str) -> bool:
+    return any(
+        phrase in text
+        for phrase in (
+            "일정에",
+            "일정으로",
+            "시간표에",
+            "시간표로",
+            "캘린더에",
+            "배치해",
+            "스케줄에",
+        )
+    )
+
+
+def _extract_schedule_slots(question: str, planner_range) -> dict[str, Any]:
+    """Extract a date and start time without inventing omitted values."""
+
+    text = question.strip().lower()
+    target_date: date | None = None
+    explicit_date = re.search(r"(?P<month>\d{1,2})월\s*(?P<day>\d{1,2})일", text)
+    iso_date = re.search(r"(?P<iso>20\d{2}-\d{1,2}-\d{1,2})", text)
+    weekday = re.search(
+        r"(?:(?P<week>이번\s*주|다음\s*주|지난\s*주|저번\s*주)\s*)?(?P<day_name>[월화수목금토일])요일",
+        text,
+    )
+    if iso_date:
+        target_date = date.fromisoformat(iso_date.group("iso"))
+    elif explicit_date:
+        target_date = date(
+            planner_range.start.year,
+            int(explicit_date.group("month")),
+            int(explicit_date.group("day")),
+        )
+    elif weekday:
+        # resolve_planner_range already selects the requested relative week.
+        monday = planner_range.start.date() - timedelta(days=planner_range.start.weekday())
+        target_date = monday + timedelta(days=_WEEKDAY_OFFSETS[weekday.group("day_name")])
+    elif "오늘" in text:
+        target_date = planner_range.start.date()
+    elif "내일" in text:
+        target_date = planner_range.start.date()
+
+    result: dict[str, Any] = {}
+    if target_date:
+        result["date"] = target_date.isoformat()
+
+    clock = re.search(
+        r"(?P<ampm>오전|오후|am|pm)?\s*(?P<hour>\d{1,2})(?:시|:\s*(?P<colon_minute>\d{1,2}))\s*(?:(?P<minute>\d{1,2})\s*분)?",
+        text,
+        flags=re.IGNORECASE,
+    )
+    if not clock or not target_date:
+        return result
+    hour = int(clock.group("hour"))
+    minute = int(clock.group("minute") or clock.group("colon_minute") or 0)
+    ampm = (clock.group("ampm") or "").lower()
+    if ampm in {"오후", "pm"} and hour < 12:
+        hour += 12
+    if ampm in {"오전", "am"} and hour == 12:
+        hour = 0
+    if not 0 <= hour <= 23 or not 0 <= minute <= 59:
+        return result
+    result["start"] = datetime.combine(target_date, time(hour, minute), tzinfo=SEOUL).isoformat()
+    result["duration"] = 60
+    return result
+
+
+def _safe_error_message(exc: Exception) -> str:
+    """Expose provider diagnosis while keeping credentials out of logs."""
+
+    message = str(exc).replace("\r", " ").replace("\n", " ")
+    message = re.sub(r"(?i)(sk-[a-z0-9_-]+)", "[REDACTED]", message)
+    message = re.sub(
+        r"(?i)(authorization|api[-_]?key|token|secret|password)(\s*[:=]\s*)[^\s,;]+",
+        r"\1\2[REDACTED]",
+        message,
+    )
+    return message if len(message) <= 240 else message[:237] + "..."

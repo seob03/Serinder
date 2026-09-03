@@ -1,1 +1,1 @@
-"""Serinder's first read-only LangGraph Agent."""
+"""Serinder's authenticated multi-tool LangGraph Agent."""
