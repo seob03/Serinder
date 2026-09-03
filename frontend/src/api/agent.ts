@@ -14,6 +14,31 @@ export type AgentIntent =
 
 export type AgentStatus = 'completed' | 'needs_input' | 'awaiting_approval' | 'cancelled' | 'error';
 
+export type AgentFieldType = 'text' | 'date' | 'time' | 'number' | 'textarea';
+
+export interface AgentFieldSpec {
+  name: string;
+  label: string;
+  type: AgentFieldType;
+  placeholder?: string;
+  defaultValue?: string | number;
+  required?: boolean;
+  min?: number;
+  max?: number;
+  step?: number;
+}
+
+export interface AgentInputPreset {
+  label: string;
+  values: Record<string, string | number>;
+}
+
+export interface AgentInputSchema {
+  type: 'fields';
+  fields: AgentFieldSpec[];
+  presets?: AgentInputPreset[];
+}
+
 export interface AgentNotice {
   id: string;
   courseId: string;

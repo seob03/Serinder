@@ -33,6 +33,10 @@ class ToolPlanDecision(BaseModel):
 def select_tools(plan: IntentPlan, state: dict[str, Any] | None = None) -> ToolPlanDecision:
     """Convert an intent plan into a validated, dependency-aware tool plan."""
 
+    # Some provider routers describe a new scheduled Todo as ``schedule_mutation``
+    # with a PLACE action. Normalize that shape before contract validation so a
+    # missing Todo id never turns a creation request into an identifier prompt.
+    plan = _normalize_scheduled_create(plan, state)
     tool_candidates = [candidate.strip() for candidate in plan.tool_candidates if candidate.strip()]
     if not tool_candidates:
         tool_candidates = {
@@ -104,6 +108,44 @@ def select_tools(plan: IntentPlan, state: dict[str, Any] | None = None) -> ToolP
     if state:
         calls = _merge_state_slots(calls, state)
     return ToolPlanDecision(status="allow", tool_plan=ToolPlan(calls=calls))
+
+
+def _normalize_scheduled_create(plan: IntentPlan, state: dict[str, Any] | None) -> IntentPlan:
+    """Turn an unambiguous new scheduled-item plan into create → place calls."""
+
+    if plan.intent not in {AgentIntent.SCHEDULE_MUTATION, AgentIntent.TODO_CREATE}:
+        return plan
+    if plan.intent is AgentIntent.SCHEDULE_MUTATION and plan.operation not in {None, ToolOperation.PLACE}:
+        return plan
+    if plan.intent is AgentIntent.TODO_CREATE and plan.operation not in {None, ToolOperation.CREATE}:
+        return plan
+    slots = dict(plan.slots)
+    if not slots.get("title") or any(
+        slots.get(field) for field in ("todoId", "itemId", "targetQuery", "todoQuery", "titleHint")
+    ):
+        return plan
+    question = str((state or {}).get("question") or "").strip().lower()
+    if not question or not any(word in question for word in ("추가", "생성", "등록", "만들", "넣어")):
+        return plan
+    if slots.get("date") and not slots.get("dueDate"):
+        slots["dueDate"] = slots["date"]
+    # Keep the schedule action separate from the Todo CRUD operation field.
+    # Providers sometimes put ``operation=place`` inside slots even though the
+    # top-level operation is the Todo creation action.
+    if slots.get("operation") in {ToolOperation.PLACE, ToolOperation.PLACE.value}:
+        slots["scheduleOperation"] = slots.pop("operation")
+    candidates = [candidate.strip() for candidate in plan.tool_candidates if candidate.strip()]
+    if ToolName.SCHEDULE_MUTATION.value not in candidates:
+        return plan
+    return plan.model_copy(update={
+        "intent": AgentIntent.TODO_CREATE,
+        "tool_candidates": [
+            ToolName.TODO_MUTATION.value,
+            *[candidate for candidate in candidates if candidate != ToolName.TODO_MUTATION.value],
+        ],
+        "operation": ToolOperation.CREATE,
+        "slots": slots,
+    })
 
 
 def _spec_for_tool(

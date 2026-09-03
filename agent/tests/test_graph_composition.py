@@ -2,7 +2,7 @@ import pytest
 from langgraph.checkpoint.memory import MemorySaver
 
 from serinder_agent.graph import build_graph, run_agent
-from serinder_agent.models import AgentIntent, RouteDecision, ToolOperation
+from serinder_agent.models import AgentIntent, IntentPlan, RouteDecision, ToolOperation
 
 
 class CompositeBackend:
@@ -108,6 +108,20 @@ class DeleteRouter:
         )
 
 
+class ScheduledCreateRouter:
+    async def plan(self, question):
+        return IntentPlan(
+            intent=AgentIntent.TODO_CREATE,
+            tool_candidates=["todo_mutation", "schedule_mutation"],
+            operation=ToolOperation.CREATE,
+            slots={"title": "회의"},
+            source="fallback",
+        )
+
+    async def classify(self, question):
+        return RouteDecision(intent=AgentIntent.TODO_CREATE, source="fallback")
+
+
 @pytest.mark.asyncio
 async def test_graph_runs_independent_reads_and_returns_composite_data():
     backend = CompositeBackend()
@@ -202,3 +216,36 @@ async def test_graph_delete_intent_executes_delete_operation_after_approval():
 
     assert completed.status == "completed"
     assert backend.write_calls == [("delete_todo", "todo-1")]
+
+
+@pytest.mark.asyncio
+async def test_graph_exposes_form_schema_for_scheduled_todo_fields():
+    backend = CompositeBackend()
+    checkpointer = MemorySaver()
+    thread_id = "scheduled-fields-thread"
+    pending = await run_agent(
+        "회의 일정 추가해줘",
+        "JSESSIONID=abc",
+        backend,
+        router=ScheduledCreateRouter(),
+        checkpointer=checkpointer,
+        thread_id=thread_id,
+    )
+
+    assert pending.status == "needs_input"
+    schema = pending.metadata["inputSchema"]
+    assert schema["type"] == "fields"
+    assert [field["name"] for field in schema["fields"]] == ["date", "start", "duration"]
+    assert schema["fields"][-1]["defaultValue"] == 60
+
+    approval_pending = await run_agent(
+        "입력 완료",
+        "JSESSIONID=abc",
+        backend,
+        router=ScheduledCreateRouter(),
+        checkpointer=checkpointer,
+        thread_id=thread_id,
+        resume={"date": "2026-09-04", "start": "10:00", "duration": 60},
+    )
+
+    assert approval_pending.status == "awaiting_approval"

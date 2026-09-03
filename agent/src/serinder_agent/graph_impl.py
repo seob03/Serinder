@@ -11,6 +11,7 @@ import asyncio
 import logging
 import re
 import uuid
+from datetime import date, datetime, time, timedelta
 from typing import Any, Protocol
 
 from langchain_core.messages import HumanMessage
@@ -22,6 +23,7 @@ from .backend_client import BackendError
 from .config import Settings
 from .contracts import TOOL_CONTRACTS
 from .crag import ToolPlanDecision, select_tools
+from .date_range import SEOUL, resolve_planner_range
 from .formatters import format_agent_response, format_state_response
 from .models import (
     AgentIntent,
@@ -294,16 +296,18 @@ def build_graph(
 
         pending = state.get("pending_action")
         fields = list(state.get("missing_fields", []))
+        input_schema = _input_schema(fields)
         logger.info("agent-hitl stage=fields status=waiting fields=%s", fields)
         value = interrupt({
             "type": "fields",
             "question": pending.question if pending else _clarification_question(fields, []),
             "fields": fields,
             "ambiguousFields": state.get("ambiguous_fields", []),
+            "inputSchema": input_schema,
         })
         plan = state.get("intent_plan") or IntentPlan(intent=AgentIntent.UNSUPPORTED)
         slots = dict(plan.slots)
-        slots.update(_resume_slots(value, fields))
+        slots.update(_resume_slots(value, fields, slots))
         updated_plan = plan.model_copy(update={"slots": slots})
         logger.info("agent-hitl stage=fields status=received values=%s", _safe_log_value(slots))
         return {
@@ -861,18 +865,149 @@ def _write_preview(call: ToolCallSpec) -> dict[str, Any]:
     return {"tool": call.tool.value, "operation": call.operation.value, "args": args}
 
 
+_FIELD_HINTS: dict[str, dict[str, Any]] = {
+    "operation": {
+        "label": "작업 유형",
+        "type": "text",
+        "placeholder": "예: 생성, 수정, 삭제",
+    },
+    "title": {
+        "label": "Todo 제목",
+        "type": "text",
+        "placeholder": "예: 회의 준비",
+    },
+    "itemId": {
+        "label": "Todo 제목이나 과목 단서",
+        "type": "text",
+        "placeholder": "예: 운영체제 과제",
+    },
+    "todoId": {
+        "label": "Todo 제목이나 과목 단서",
+        "type": "text",
+        "placeholder": "예: 운영체제 과제",
+    },
+    "todoQuery": {
+        "label": "Todo 제목이나 과목 단서",
+        "type": "text",
+        "placeholder": "예: 운영체제 과제",
+    },
+    "targetQuery": {
+        "label": "Todo 제목이나 과목 단서",
+        "type": "text",
+        "placeholder": "예: 운영체제 과제",
+    },
+    "date": {
+        "label": "날짜",
+        "type": "date",
+        "placeholder": "달력에서 선택 (예: 9월 4일)",
+    },
+    "start": {
+        "label": "시작 시각",
+        "type": "time",
+        "placeholder": "시간 선택 (예: 오전 10시)",
+    },
+    "duration": {
+        "label": "소요 시간(분)",
+        "type": "number",
+        "placeholder": "예: 60",
+        "defaultValue": 60,
+        "min": 30,
+        "step": 30,
+    },
+    "from": {
+        "label": "조회 시작일",
+        "type": "date",
+        "placeholder": "예: 9월 1일",
+    },
+    "to": {
+        "label": "조회 종료일",
+        "type": "date",
+        "placeholder": "예: 9월 7일",
+    },
+    "query": {
+        "label": "검색어",
+        "type": "text",
+        "placeholder": "예: 폭력예방교육",
+    },
+    "noticeId or externalId": {
+        "label": "공지 식별자",
+        "type": "text",
+        "placeholder": "예: 공지 제목 또는 과목명",
+    },
+    "changes": {
+        "label": "수정할 내용",
+        "type": "text",
+        "placeholder": "예: 제목을 복습 제출로 바꿔줘",
+    },
+    "courseId": {
+        "label": "과목명이나 과목 식별자",
+        "type": "text",
+        "placeholder": "예: 운영체제",
+    },
+}
+
+
+def _input_schema(fields: list[str]) -> dict[str, Any]:
+    """Describe missing fields in a UI-friendly, type-aware form schema."""
+
+    specs: list[dict[str, Any]] = []
+    for field in fields:
+        hint = dict(_FIELD_HINTS.get(field, {
+            "label": _field_label(field),
+            "type": "text",
+            "placeholder": "입력해 주세요",
+        }))
+        hint["name"] = field
+        hint.setdefault("required", True)
+        specs.append(hint)
+    schema: dict[str, Any] = {"type": "fields", "fields": specs}
+    if "from" in fields and "to" in fields:
+        schema["presets"] = [
+            {"label": "오늘", "values": _planner_form_range_slots("오늘")},
+            {"label": "이번 주", "values": _planner_form_range_slots("이번 주")},
+            {"label": "다음 주", "values": _planner_form_range_slots("다음 주")},
+        ]
+    return schema
+
+
+def _planner_range_slots(question: str) -> dict[str, str]:
+    planner_range = resolve_planner_range(question)
+    return {
+        "from": planner_range.start.isoformat(),
+        "to": planner_range.end.isoformat(),
+    }
+
+
+def _planner_form_range_slots(question: str) -> dict[str, str]:
+    """Return date-only values accepted by HTML date inputs."""
+
+    planner_range = resolve_planner_range(question)
+    return {
+        "from": planner_range.start.date().isoformat(),
+        "to": planner_range.end.date().isoformat(),
+    }
+
+
 def _clarification_question(missing: list[str], ambiguous: list[str]) -> str:
-    labels = [_field_label(field) for field in [*missing, *ambiguous]]
-    if not labels:
+    fields = [*missing, *ambiguous]
+    if not fields:
         return "필요한 정보를 알려주세요."
-    return f"{', '.join(labels)} 정보를 알려주세요."
+    if "from" in fields and "to" in fields:
+        return "조회 기간을 선택하거나 조회 시작일(예: 9월 1일)과 조회 종료일(예: 9월 7일)을 입력해 주세요."
+    parts = []
+    for field in fields:
+        hint = _FIELD_HINTS.get(field, {})
+        label = hint.get("label", _field_label(field))
+        placeholder = hint.get("placeholder")
+        parts.append(f"{label}({placeholder})" if placeholder else label)
+    return f"{', '.join(parts)} 정보를 입력해 주세요."
 
 
 def _field_label(field: str) -> str:
     return {
         "title": "Todo 제목",
-        "itemId": "Todo 검색 단서",
-        "todoId": "Todo 검색 단서",
+        "itemId": "Todo 제목이나 과목 단서",
+        "todoId": "Todo 제목이나 과목 단서",
         "todoQuery": "Todo 제목이나 과목 단서",
         "targetQuery": "Todo 제목이나 과목 단서",
         "date": "날짜",
@@ -887,12 +1022,24 @@ def _field_label(field: str) -> str:
     }.get(field, field)
 
 
-def _resume_slots(value: Any, fields: list[str]) -> dict[str, Any]:
+def _resume_slots(
+    value: Any,
+    fields: list[str],
+    existing_slots: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Parse structured form values and common Korean replies into contract slots."""
+
+    existing = existing_slots or {}
     if isinstance(value, dict):
-        values = {str(key): item for key, item in value.items() if item is not None}
+        values = {str(key): item for key, item in value.items() if item is not None and key != "message"}
         if fields == ["changes"] and isinstance(values.get("changes"), str):
             return _parse_change_slots(values["changes"]) or values
-        return values
+        text = _resume_text(value.get("message") or value.get("answer") or "")
+        if text:
+            values.update({key: item for key, item in _parse_natural_slots(text, fields, {**existing, **values}).items()
+                           if item is not None})
+        return _normalize_resume_values(values, fields, {**existing, **values})
+
     text = _resume_text(value)
     if len(fields) == 1:
         field = fields[0]
@@ -901,13 +1048,213 @@ def _resume_slots(value: Any, fields: list[str]) -> dict[str, Any]:
         if field == "changes":
             parsed_changes = _parse_change_slots(text)
             return parsed_changes or {"changes": text}
-        return {field: text}
-    parsed: dict[str, Any] = {}
+        parsed = _parse_natural_slots(text, fields, existing)
+        return _normalize_resume_values(parsed or {field: text}, fields, existing)
+    parsed = _parse_natural_slots(text, fields, existing)
+    if parsed:
+        return _normalize_resume_values(parsed, fields, existing)
+    # Keep compatibility with the old key=value reply format.
+    key_values: dict[str, Any] = {}
     for part in text.replace("\n", ",").split(","):
         if "=" in part:
             key, item = part.split("=", 1)
-            parsed[key.strip()] = item.strip()
+            key_values[key.strip()] = item.strip()
+    return _normalize_resume_values(key_values, fields, existing)
+
+
+def _parse_natural_slots(text: str, fields: list[str], existing: dict[str, Any]) -> dict[str, Any]:
+    """Extract date, time, duration, and range values from a human reply."""
+
+    parsed: dict[str, Any] = {}
+    if "from" in fields and "to" in fields:
+        parsed.update(_parse_date_range_reply(text))
+    if "date" in fields:
+        date_value = _parse_date_value(text)
+        if date_value:
+            parsed["date"] = date_value
+    if "start" in fields:
+        start_value = _parse_start_value(text, parsed.get("date") or existing.get("date"))
+        if start_value:
+            parsed["start"] = start_value
+    if "duration" in fields:
+        duration = _parse_duration_value(text)
+        if duration is not None:
+            parsed["duration"] = duration
     return parsed
+
+
+def _normalize_resume_values(
+    values: dict[str, Any],
+    fields: list[str],
+    existing: dict[str, Any],
+) -> dict[str, Any]:
+    normalized = dict(values)
+    if "duration" in normalized:
+        duration = _parse_duration_value(normalized["duration"])
+        if duration is not None:
+            normalized["duration"] = duration
+    if "date" in normalized:
+        date_value = _parse_date_value(normalized["date"])
+        if date_value:
+            normalized["date"] = date_value
+    if "start" in normalized:
+        start_value = _parse_start_value(
+            normalized["start"],
+            normalized.get("date") or existing.get("date") or existing.get("dueDate"),
+        )
+        if start_value:
+            normalized["start"] = start_value
+    for field in fields:
+        if field in normalized and normalized[field] == "":
+            normalized.pop(field)
+    return normalized
+
+
+def _parse_date_range_reply(text: str) -> dict[str, str]:
+    normalized = (
+        text.replace("이번주", "이번 주")
+        .replace("다음주", "다음 주")
+        .replace("지난주", "지난 주")
+        .replace("저번주", "저번 주")
+    )
+    if any(keyword in normalized for keyword in ("오늘", "내일", "이번 주", "다음 주", "지난 주", "저번 주")):
+        return _planner_range_slots(normalized)
+    # Prefer complete ISO dates before the looser Korean/slash forms.
+    iso_dates = re.findall(r"20\d{2}-\d{1,2}-\d{1,2}", normalized)
+    if len(iso_dates) >= 2:
+        try:
+            return _range_slots(date.fromisoformat(iso_dates[0]), date.fromisoformat(iso_dates[1]))
+        except ValueError:
+            return {}
+    matches = re.findall(r"(?:(20\d{2})년\s*)?(\d{1,2})\s*월\s*(\d{1,2})\s*일?", normalized)
+    if len(matches) >= 2:
+        years = [int(match[0]) if match[0] else datetime.now(SEOUL).year for match in matches[:2]]
+        try:
+            return _range_slots(
+                date(years[0], int(matches[0][1]), int(matches[0][2])),
+                date(years[1], int(matches[1][1]), int(matches[1][2])),
+            )
+        except ValueError:
+            return {}
+    slash_matches = re.findall(r"(?:(20\d{2})[-/.])?(\d{1,2})[/.](\d{1,2})", normalized)
+    if len(slash_matches) < 2:
+        return {}
+    years = [int(match[0]) if match[0] else datetime.now(SEOUL).year for match in slash_matches[:2]]
+    try:
+        start = date(years[0], int(slash_matches[0][1]), int(slash_matches[0][2]))
+        end = date(years[1], int(slash_matches[1][1]), int(slash_matches[1][2]))
+    except ValueError:
+        return {}
+    return _range_slots(start, end)
+
+
+def _range_slots(start: date, end: date) -> dict[str, str]:
+    return {
+        "from": datetime.combine(start, time.min, tzinfo=SEOUL).isoformat(),
+        "to": datetime.combine(end, time.max, tzinfo=SEOUL).isoformat(),
+    }
+
+
+def _parse_date_value(value: Any) -> str | None:
+    text = str(value or "").strip().lower()
+    if not text:
+        return None
+    iso = re.search(r"20\d{2}-\d{1,2}-\d{1,2}", text)
+    if iso:
+        try:
+            return date.fromisoformat(iso.group()).isoformat()
+        except ValueError:
+            return None
+    if "내일" in text:
+        return (datetime.now(SEOUL).date() + timedelta(days=1)).isoformat()
+    if "오늘" in text:
+        return datetime.now(SEOUL).date().isoformat()
+    match = re.search(r"(?:(20\d{2})년\s*)?(\d{1,2})월\s*(\d{1,2})일", text)
+    if match:
+        try:
+            return date(int(match.group(1) or datetime.now(SEOUL).year), int(match.group(2)), int(match.group(3))).isoformat()
+        except ValueError:
+            return None
+    weekday = re.search(r"(?P<week>이번\s*주|다음\s*주|지난\s*주|저번\s*주)?\s*(?P<day>[월화수목금토일])요일", text)
+    if weekday:
+        offsets = {"월": 0, "화": 1, "수": 2, "목": 3, "금": 4, "토": 5, "일": 6}
+        current = datetime.now(SEOUL).date()
+        week = (weekday.group("week") or "").replace(" ", "")
+        shift = 7 if week == "다음주" else -7 if week in {"지난주", "저번주"} else 0
+        monday = current - timedelta(days=current.weekday()) + timedelta(days=shift)
+        return (monday + timedelta(days=offsets[weekday.group("day")])).isoformat()
+    return None
+
+
+def _parse_start_value(value: Any, date_value: Any = None) -> str | None:
+    text = str(value or "").strip().lower()
+    if not text:
+        return None
+    if "t" in text or re.search(r"\d{1,2}:\d{2}", text):
+        try:
+            parsed = datetime.fromisoformat(text.replace("z", "+00:00"))
+            if parsed.tzinfo is None or parsed.utcoffset() is None:
+                parsed = parsed.replace(tzinfo=SEOUL)
+            return parsed.isoformat()
+        except ValueError:
+            pass
+    clock = re.search(
+        r"(?P<ampm>오전|오후|am|pm)\s*(?P<hour>\d{1,2})"
+        r"(?:\s*시(?:\s*(?P<korean_minute>\d{1,2})\s*분)?|\s*:\s*(?P<colon_minute>\d{1,2}))?",
+        text,
+        flags=re.IGNORECASE,
+    )
+    if not clock:
+        clock = re.search(r"(?<![\d-])(?P<hour>\d{1,2})\s*:\s*(?P<colon_minute>\d{1,2})", text)
+    if not clock:
+        clock = re.search(r"(?<![\d-])(?P<hour>\d{1,2})\s*시(?:\s*(?P<korean_minute>\d{1,2})\s*분)?", text)
+    if not clock and re.fullmatch(r"\s*\d{1,2}\s*", text):
+        clock = re.fullmatch(r"\s*(?P<hour>\d{1,2})\s*", text)
+    if not clock:
+        return None
+    hour = int(clock.group("hour"))
+    minute = int(clock.groupdict().get("korean_minute") or clock.groupdict().get("colon_minute") or 0)
+    ampm = (clock.groupdict().get("ampm") or "").lower()
+    if ampm in {"오후", "pm"} and hour < 12:
+        hour += 12
+    if ampm in {"오전", "am"} and hour == 12:
+        hour = 0
+    if hour > 23:
+        return None
+    # A phrase such as "오전 10시 90분" usually contains a 90-minute
+    # duration, not an invalid clock minute. Leave the minute at zero so the
+    # duration parser can consume the 90분 value separately.
+    if minute > 59:
+        minute = 0
+    day = _parse_date_value(date_value) if date_value else datetime.now(SEOUL).date().isoformat()
+    try:
+        target = date.fromisoformat(day)
+    except ValueError:
+        return None
+    return datetime.combine(target, time(hour, minute), tzinfo=SEOUL).isoformat()
+
+
+def _parse_duration_value(value: Any) -> int | None:
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, (int, float)):
+        return int(value)
+    text = str(value or "").strip().lower()
+    if not text:
+        return None
+    hours = re.search(r"(\d+(?:\.\d+)?)\s*시간", text)
+    minutes = re.search(r"(\d+)\s*분", text)
+    if hours:
+        return int(float(hours.group(1)) * 60) + (int(minutes.group(1)) if minutes else 0)
+    labeled = re.search(r"(?:소요\s*시간|duration)[^\d]{0,12}(\d+)", text)
+    if labeled:
+        return int(labeled.group(1))
+    if minutes:
+        return int(minutes.group(1))
+    if not re.fullmatch(r"\s*\d+\s*", text):
+        return None
+    match = re.search(r"\d+", text)
+    return int(match.group()) if match else None
 
 
 def _parse_change_slots(text: str) -> dict[str, Any]:
@@ -1103,6 +1450,8 @@ async def run_agent(
                 "selectionType": "todo",
                 "candidateOptions": interrupt_value.get("candidates", []),
             })
+        if isinstance(interrupt_value, dict) and interrupt_value.get("inputSchema"):
+            metadata["inputSchema"] = interrupt_value["inputSchema"]
         return AgentResponse(
             intent=_coerce_intent(result.get("intent")),
             answer=pending_question or "추가 정보가 필요합니다.",

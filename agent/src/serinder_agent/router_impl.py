@@ -39,6 +39,9 @@ todo_resolve, todo_mutation, schedule_mutation이다.
 Todo 수정·삭제는 대상 제목이나 과목 단서를 targetQuery/titleHint에 담고
 todo_resolve와 todo_mutation을 함께 제안한다. 새 Todo 제목(title)과 기존 대상
 제목(targetQuery)을 혼동하지 않는다.
+"회의 일정 추가"처럼 새 제목과 날짜·시각을 함께 말한 요청은
+intent=todo_create, operation=create로 분류하고 todo_mutation → schedule_mutation
+두 도구를 순서대로 제안한다. 기존 Todo를 옮기는 요청에만 intent=schedule_mutation을 사용한다.
 """.strip()
 
 
@@ -443,6 +446,7 @@ def _extract_schedule_slots(question: str, planner_range) -> dict[str, Any]:
     elif "오늘" in text:
         target_date = planner_range.start.date()
     elif "내일" in text:
+        # ``planner_range`` already resolves relative words such as "내일".
         target_date = planner_range.start.date()
 
     result: dict[str, Any] = {}

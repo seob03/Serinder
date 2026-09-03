@@ -119,6 +119,8 @@ async def run_agent(
                 "selectionType": "todo",
                 "candidateOptions": interrupt_value.get("candidates", []),
             })
+        if isinstance(interrupt_value, dict) and interrupt_value.get("inputSchema"):
+            metadata["inputSchema"] = interrupt_value["inputSchema"]
         response = AgentResponse(
             intent=_impl._coerce_intent(result.get("intent")),
             answer=pending_question or "추가 정보가 필요합니다.",

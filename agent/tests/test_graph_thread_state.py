@@ -1,7 +1,9 @@
 import pytest
 from langgraph.checkpoint.memory import MemorySaver
 
+from serinder_agent.date_range import resolve_planner_range
 from serinder_agent.graph import run_agent
+from serinder_agent.graph_impl import _clarification_question, _resume_slots
 from serinder_agent.models import AgentIntent, IntentPlan, ToolOperation
 
 
@@ -70,3 +72,33 @@ async def test_new_question_on_same_thread_drops_previous_mutation_result():
     assert notice.data["notices"]
     assert "mutations" not in notice.data
     assert notice.metadata["evidenceVerification"]["academic_list"]["status"] == "correct"
+
+
+def test_resume_slots_parses_korean_week_preset():
+    values = _resume_slots("이번주 기준으로", ["from", "to"])
+    expected = resolve_planner_range("이번 주")
+
+    assert values == {"from": expected.start.isoformat(), "to": expected.end.isoformat()}
+
+
+def test_resume_slots_parses_explicit_month_day_range():
+    values = _resume_slots("9월 1일부터 9월 7일", ["from", "to"])
+
+    assert values["from"].startswith("2026-09-01T00:00:00")
+    assert values["to"].startswith("2026-09-07T23:59:59")
+
+
+def test_resume_slots_normalizes_natural_schedule_values():
+    values = _resume_slots("내일 오전 10시 90분", ["date", "start", "duration"])
+
+    assert values["date"] == resolve_planner_range("내일").start.date().isoformat()
+    assert values["start"].endswith("T10:00:00+09:00")
+    assert values["duration"] == 90
+
+
+def test_clarification_question_includes_actionable_examples():
+    question = _clarification_question(["date", "start", "duration"], [])
+
+    assert "예: 9월 4일" in question
+    assert "예: 오전 10시" in question
+    assert "예: 60" in question

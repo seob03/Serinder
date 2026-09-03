@@ -9,6 +9,8 @@ import {
   type AgentNoticeData,
   type AgentPlannerData,
   type AgentTodoCandidate,
+  type AgentFieldSpec,
+  type AgentInputSchema,
 } from '../api/agent';
 
 const QUICK_PROMPTS = [
@@ -42,13 +44,15 @@ export function LangGraphAgentChat() {
     conversation.scrollTop = conversation.scrollHeight;
   }, [exchanges, loading]);
 
-  async function sendQuestion(value: string) {
+  async function sendQuestion(value: string, resumeOverride?: unknown) {
     const submitted = value.trim();
     if (!submitted || loading) return;
     const generation = ++requestGeneration.current;
     const latestResponse = exchanges[exchanges.length - 1]?.response;
     const options: AgentRequestOptions = { threadId: threadIdRef.current };
-    const resume = buildResume(latestResponse, submitted);
+    const resume = resumeOverride !== undefined
+      ? resumeOverride
+      : buildResume(latestResponse, submitted);
     if (resume !== undefined) options.resume = resume;
 
     setLoading(true);
@@ -85,7 +89,7 @@ export function LangGraphAgentChat() {
     <div className="agent-conversation" ref={conversationRef} aria-live="polite">
       {exchanges.length === 0 && !loading && <EmptyState onPrompt={(prompt) => void sendQuestion(prompt)} />}
       {exchanges.map((exchange) => <AgentExchangeView key={exchange.id} exchange={exchange}
-        onFollowUp={(value) => void sendQuestion(value)} />)}
+        onFollowUp={(value, resume) => void sendQuestion(value, resume)} />)}
     </div>
 
     <form className="agent-composer" onSubmit={submit}>
@@ -149,10 +153,11 @@ function EmptyState({ onPrompt }: { onPrompt(prompt: string): void }) {
 
 function AgentExchangeView({ exchange, onFollowUp }: {
   exchange: AgentExchange;
-  onFollowUp(value: string): void;
+  onFollowUp(value: string, resume?: unknown): void;
 }) {
   const response = exchange.response;
   const isFollowUp = response?.status === 'needs_input' || response?.status === 'awaiting_approval';
+  const inputSchema = response ? getInputSchema(response) : null;
   return <article className="agent-exchange">
     <div className="agent-message agent-user-message">
       <p>{exchange.question}</p>
@@ -168,14 +173,96 @@ function AgentExchangeView({ exchange, onFollowUp }: {
           ? <p className="agent-inline-error">{exchange.error}</p>
           : <div className="agent-pending" role="status"><span className="agent-loading-dots" aria-hidden="true">•••</span> Agent가 자료를 확인하고 있어요</div>}
       {response && !isFollowUp && <AgentResult response={response} />}
+      {response && isFollowUp && response.status === 'needs_input' && inputSchema && (
+        <AgentFieldsForm formId={exchange.id} schema={inputSchema} onSubmit={onFollowUp} />
+      )}
       {response && isFollowUp && <TodoCandidatePicker response={response} onSelect={onFollowUp} />}
     </div>
   </article>;
 }
 
+function getInputSchema(response: AgentResponse): AgentInputSchema | null {
+  const raw = response.metadata.inputSchema;
+  if (!raw || typeof raw !== 'object') return null;
+  const candidate = raw as Partial<AgentInputSchema>;
+  if (candidate.type !== 'fields' || !Array.isArray(candidate.fields)) return null;
+  const fields = candidate.fields.filter((field): field is AgentFieldSpec => Boolean(
+    field && typeof field === 'object'
+      && typeof (field as AgentFieldSpec).name === 'string'
+      && typeof (field as AgentFieldSpec).label === 'string'
+      && ['text', 'date', 'time', 'number', 'textarea'].includes((field as AgentFieldSpec).type),
+  ));
+  if (fields.length === 0) return null;
+  const presets = Array.isArray(candidate.presets)
+    ? candidate.presets.filter((preset) => Boolean(
+      preset && typeof preset === 'object'
+        && typeof (preset as { label?: unknown }).label === 'string'
+        && (preset as { values?: unknown }).values
+        && typeof (preset as { values: unknown }).values === 'object',
+    ))
+    : undefined;
+  return { type: 'fields', fields, presets };
+}
+
+function AgentFieldsForm({ formId, schema, onSubmit }: {
+  formId: number;
+  schema: AgentInputSchema;
+  onSubmit(value: string, resume: Record<string, unknown>): void;
+}) {
+  const [values, setValues] = useState<Record<string, string>>(() => Object.fromEntries(
+    schema.fields.map((field) => [field.name, field.defaultValue === undefined ? '' : String(field.defaultValue)]),
+  ));
+
+  function applyPreset(preset: { values: Record<string, string | number> }) {
+    setValues((current) => ({
+      ...current,
+      ...Object.fromEntries(Object.entries(preset.values).map(([key, value]) => [key, String(value)])),
+    }));
+  }
+
+  function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const resume: Record<string, unknown> = {};
+    const display = schema.fields.map((field) => {
+      const value = values[field.name]?.trim() || '';
+      resume[field.name] = field.type === 'number' && value ? Number(value) : value;
+      return `${field.label}: ${value}`;
+    }).join(', ');
+    onSubmit(display, resume);
+  }
+
+  return <form className="agent-fields-form" aria-label="필수 정보 입력" onSubmit={submit}>
+    {schema.presets && schema.presets.length > 0 && <div className="agent-field-presets" aria-label="빠른 기간 선택">
+      <span>빠른 선택</span>
+      {schema.presets.map((preset) => <button key={preset.label} type="button"
+        onClick={() => applyPreset(preset)}>{preset.label}</button>)}
+    </div>}
+    <div className="agent-fields-grid">
+      {schema.fields.map((field) => <label key={field.name} className="agent-field" htmlFor={`agent-field-${formId}-${field.name}`}>
+        <span>{field.label}</span>
+        {field.placeholder && <small>{field.placeholder}</small>}
+        <input
+          id={`agent-field-${formId}-${field.name}`}
+          name={field.name}
+          aria-label={field.label}
+          type={field.type === 'textarea' ? 'text' : field.type}
+          value={values[field.name] || ''}
+          placeholder={field.placeholder}
+          required={field.required !== false}
+          min={field.min}
+          max={field.max}
+          step={field.step}
+          onChange={(event) => setValues((current) => ({ ...current, [field.name]: event.target.value }))}
+        />
+      </label>)}
+    </div>
+    <button className="agent-fields-submit" type="submit">입력 완료</button>
+  </form>;
+}
+
 function TodoCandidatePicker({ response, onSelect }: {
   response: AgentResponse;
-  onSelect(value: string): void;
+  onSelect(value: string, resume?: unknown): void;
 }) {
   const candidates = getTodoCandidates(response);
   if (response.metadata.selectionType !== 'todo' || candidates.length === 0) return null;
