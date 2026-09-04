@@ -4,7 +4,8 @@ from serinder_agent.crag import select_tools
 from serinder_agent.date_range import resolve_planner_range
 from serinder_agent.models import ToolName
 from serinder_agent.models import AgentIntent, ToolOperation
-from serinder_agent.router import fallback_intent_plan
+from serinder_agent.router import fallback_intent_plan, supplement_intent_plan
+from serinder_agent.models import IntentPlan
 
 
 def test_fallback_extracts_korean_weekday_time_and_clean_todo_title():
@@ -61,3 +62,29 @@ def test_fallback_extracts_new_title_from_todo_title_change_request():
     assert plan.intent is AgentIntent.TODO_UPDATE
     assert plan.slots["targetQuery"] == "운영체제 과제"
     assert plan.slots["title"] == "복습 제출"
+
+
+def test_fallback_planner_query_keeps_task_qualifier_for_result_filtering():
+    plan = fallback_intent_plan("과제 일정 todo 다 보여줘")
+
+    assert plan.intent is AgentIntent.PLANNER_LIST
+    assert plan.slots["todoQuery"] == "과제"
+
+
+def test_fallback_does_not_use_generic_schedule_word_as_todo_title():
+    plan = fallback_intent_plan("내일 10시에 일정 하나 추가해줘")
+
+    assert "title" not in plan.slots
+
+
+def test_supplement_replaces_provider_noise_in_planner_qualifier():
+    provider_plan = IntentPlan(
+        intent=AgentIntent.PLANNER_LIST,
+        tool_candidates=[ToolName.PLANNER_QUERY.value],
+        slots={"todoQuery": "시간표와"},
+        source="llm",
+    )
+
+    supplemented = supplement_intent_plan(provider_plan, "이번 주 시간표와 Todo 보여줘")
+
+    assert "todoQuery" not in supplemented.slots

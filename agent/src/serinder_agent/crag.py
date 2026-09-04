@@ -136,7 +136,12 @@ def _normalize_scheduled_create(plan: IntentPlan, state: dict[str, Any] | None) 
         slots["scheduleOperation"] = slots.pop("operation")
     candidates = [candidate.strip() for candidate in plan.tool_candidates if candidate.strip()]
     if ToolName.SCHEDULE_MUTATION.value not in candidates:
-        return plan
+        # A time explicitly stated in a new-item request means the user asked
+        # for a timetable placement even if the provider proposed only the
+        # Todo CRUD tool. Add the dependent schedule call deterministically.
+        if not slots.get("start"):
+            return plan
+        candidates.append(ToolName.SCHEDULE_MUTATION.value)
     return plan.model_copy(update={
         "intent": AgentIntent.TODO_CREATE,
         "tool_candidates": [

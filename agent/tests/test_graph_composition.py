@@ -122,6 +122,17 @@ class ScheduledCreateRouter:
         return RouteDecision(intent=AgentIntent.TODO_CREATE, source="fallback")
 
 
+class SparseScheduledCreateRouter:
+    async def plan(self, question):
+        return IntentPlan(
+            intent=AgentIntent.TODO_CREATE,
+            tool_candidates=["todo_mutation", "schedule_mutation"],
+            operation=ToolOperation.CREATE,
+            slots={"date": "2026-09-04"},
+            source="llm",
+        )
+
+
 @pytest.mark.asyncio
 async def test_graph_runs_independent_reads_and_returns_composite_data():
     backend = CompositeBackend()
@@ -249,3 +260,37 @@ async def test_graph_exposes_form_schema_for_scheduled_todo_fields():
     )
 
     assert approval_pending.status == "awaiting_approval"
+
+
+@pytest.mark.asyncio
+async def test_graph_supplements_missing_schedule_slots_from_original_question():
+    backend = CompositeBackend()
+    checkpointer = MemorySaver()
+    thread_id = "scheduled-slot-supplement-thread"
+
+    pending = await run_agent(
+        "내일 10시에 일정 하나 추가해줘",
+        "JSESSIONID=abc",
+        backend,
+        router=SparseScheduledCreateRouter(),
+        checkpointer=checkpointer,
+        thread_id=thread_id,
+    )
+
+    assert pending.status == "needs_input"
+    assert pending.metadata["missingFields"] == ["title"]
+
+    approval_pending = await run_agent(
+        "회의 준비",
+        "JSESSIONID=abc",
+        backend,
+        router=SparseScheduledCreateRouter(),
+        checkpointer=checkpointer,
+        thread_id=thread_id,
+        resume={"title": "회의 준비"},
+    )
+
+    assert approval_pending.status == "awaiting_approval"
+    schedule = next(call for call in approval_pending.tool_plan.calls if call.tool.value == "schedule_mutation")
+    assert schedule.args["start"].endswith("T10:00:00+09:00")
+    assert schedule.args["duration"] == 60

@@ -1,13 +1,14 @@
 """LangChain tools bound to the authenticated Serinder backend client."""
 
 from dataclasses import dataclass
+from datetime import date, datetime, time
 from typing import Any
 
 from langchain_core.tools import StructuredTool, tool
 
 from .backend_client import BackendClient, BackendError
-from .date_range import resolve_planner_range
-from .todo_resolver import rank_todo_candidates
+from .date_range import SEOUL, resolve_planner_range
+from .todo_resolver import rank_todo_candidates, tokenize
 
 
 @dataclass(frozen=True)
@@ -87,18 +88,20 @@ def create_agent_tools(client: BackendClient, cookie: str) -> AgentTools:
         toDate: str | None = None,
         includeCompleted: bool = True,
         courseIds: list[str] | None = None,
+        todoQuery: str | None = None,
     ) -> dict[str, Any]:
         planner_range = _planner_range(question, fromDate, toDate)
         kwargs: dict[str, Any] = {"include_completed": includeCompleted}
         if courseIds:
             kwargs["course_ids"] = courseIds
         try:
-            return await client.get_planner_items(cookie, planner_range, **kwargs)
+            result = await client.get_planner_items(cookie, planner_range, **kwargs)
         except TypeError as exc:
             # 구버전 테스트 double도 사용할 수 있도록 새 선택 필드만 제거해 재시도한다.
             if "course_ids" not in str(exc):
                 raise
-            return await client.get_planner_items(cookie, planner_range, include_completed=includeCompleted)
+            result = await client.get_planner_items(cookie, planner_range, include_completed=includeCompleted)
+        return _filter_planner_data(result, todoQuery)
 
     @tool("deadline_summary", description="조회된 일정의 마감 임박·지난 기한을 집계합니다.")
     async def deadline_summary(
@@ -261,8 +264,61 @@ def _planner_range(question: str, from_date: str | None, to_date: str | None):
     if from_date and to_date:
         from .models import PlannerRange
 
-        return PlannerRange(start=from_date, end=to_date)
+        return PlannerRange(
+            start=_planner_boundary(from_date, end=False),
+            end=_planner_boundary(to_date, end=True),
+        )
     return resolve_planner_range(question or "이번 주")
+
+
+def _planner_boundary(value: Any, *, end: bool) -> datetime:
+    """Accept both HTML date values and timezone-aware datetime strings."""
+
+    if isinstance(value, datetime):
+        parsed = value
+    else:
+        text = str(value).strip().replace("Z", "+00:00")
+        try:
+            if len(text) == 10:
+                parsed = datetime.combine(date.fromisoformat(text), time.max if end else time.min)
+            else:
+                parsed = datetime.fromisoformat(text)
+        except ValueError:
+            parsed = datetime.combine(date.fromisoformat(text), time.max if end else time.min)
+    if parsed.tzinfo is None or parsed.utcoffset() is None:
+        parsed = parsed.replace(tzinfo=SEOUL)
+    return parsed.astimezone(SEOUL)
+
+
+def _filter_planner_data(data: Any, todo_query: str | None) -> Any:
+    """Limit planner collections to an explicitly requested Todo/course clue."""
+
+    query_tokens = tokenize(todo_query)
+    if not query_tokens or not isinstance(data, dict):
+        return data
+
+    def matches(item: Any) -> bool:
+        if not isinstance(item, dict):
+            return False
+        searchable = " ".join(
+            str(item.get(key) or "")
+            for key in (
+                "title", "summary", "subject", "course", "courseName",
+                "folderName", "description",
+            )
+        )
+        item_tokens = tokenize(searchable)
+        return all(
+            any(query_token in item_token for item_token in item_tokens)
+            for query_token in set(query_tokens)
+        )
+
+    filtered = dict(data)
+    for key in ("scheduled", "library"):
+        collection = data.get(key)
+        if isinstance(collection, list):
+            filtered[key] = [item for item in collection if matches(item)]
+    return filtered
 
 
 def _summarize_deadlines(

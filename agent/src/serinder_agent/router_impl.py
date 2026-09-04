@@ -19,7 +19,7 @@ from .models import (
     ToolName,
     ToolOperation,
 )
-from .todo_resolver import clean_target_query
+from .todo_resolver import clean_target_query, tokenize
 
 
 logger = logging.getLogger(__name__)
@@ -39,6 +39,8 @@ todo_resolve, todo_mutation, schedule_mutation이다.
 Todo 수정·삭제는 대상 제목이나 과목 단서를 targetQuery/titleHint에 담고
 todo_resolve와 todo_mutation을 함께 제안한다. 새 Todo 제목(title)과 기존 대상
 제목(targetQuery)을 혼동하지 않는다.
+일정이나 Todo 조회에서 과제·과목·키워드 같은 한정어가 있으면 선택 사항인
+slots.todoQuery에 그대로 담고, 한정어가 없으면 이 필드를 만들지 않는다.
 "회의 일정 추가"처럼 새 제목과 날짜·시각을 함께 말한 요청은
 intent=todo_create, operation=create로 분류하고 todo_mutation → schedule_mutation
 두 도구를 순서대로 제안한다. 기존 Todo를 옮기는 요청에만 intent=schedule_mutation을 사용한다.
@@ -174,6 +176,9 @@ def fallback_intent_plan(question: str) -> IntentPlan:
             tool_candidates.append(ToolName.ACADEMIC_LIST.value)
     if has_planner:
         tool_candidates.append(ToolName.PLANNER_QUERY.value)
+        todo_query = _extract_planner_query(question)
+        if todo_query:
+            slots["todoQuery"] = todo_query
         if wants_deadline:
             tool_candidates.append(ToolName.DEADLINE_SUMMARY.value)
         if wants_analysis:
@@ -211,6 +216,149 @@ def route_question(question: str) -> AgentIntent:
     """Synchronous compatibility helper for tests and offline checks."""
 
     return fallback_route_question(question)
+
+
+_PLANNER_QUERY_NOISE = {
+    "내가", "해야", "해야할", "해야하는", "할", "일", "것", "것들",
+    "전체", "모든", "모두", "다", "전부", "관련", "있는", "중", "만",
+    "보여줘", "보여", "알려줘", "알려", "확인", "확인해", "불러줘", "불러",
+    "목록", "리스트", "기준", "순서", "마감", "기한", "이번", "다음", "지난",
+    "저번", "주", "오늘", "내일", "모레", "시간표", "캘린더", "와", "과", "및",
+}
+
+
+def _extract_planner_query(question: str) -> str | None:
+    """Extract an optional task/course qualifier from a planner question.
+
+    The qualifier is intentionally conservative: only text before a clear
+    planner noun (일정, Todo, 할 일) is considered, so generic range questions
+    do not accidentally filter out valid results.
+    """
+
+    match = re.search(r"(?P<qualifier>.+?)\s*(?:일정|todo|할\s*일)", question, flags=re.IGNORECASE)
+    if not match:
+        return None
+    candidate = match.group("qualifier")
+    candidate = re.sub(r"(?:이번|다음|지난|저번)\s*주|오늘|내일|모레", " ", candidate, flags=re.IGNORECASE)
+    candidate = re.sub(r"(?:시간표|캘린더|일정)\s*(?:와|과|및)", " ", candidate)
+    candidate = re.sub(r"[·,/|]+", " ", candidate)
+    tokens = [token for token in tokenize(candidate) if token not in _PLANNER_QUERY_NOISE]
+    if not tokens:
+        return None
+    return " ".join(tokens)
+
+
+def supplement_intent_plan(plan: IntentPlan, question: str) -> IntentPlan:
+    """Fill only explicit, deterministic slots omitted by an LLM plan.
+
+    The provider remains responsible for intent and tool selection. This small
+    pass only recovers dates, times, ranges, and human-readable qualifiers that
+    are plainly present in the user's original sentence.
+    """
+
+    inferred = fallback_intent_plan(question)
+    slots = dict(plan.slots)
+    candidates = set(plan.tool_candidates)
+    planner_read = plan.intent in {
+        AgentIntent.PLANNER_LIST,
+        AgentIntent.DEADLINE_SUMMARY,
+        AgentIntent.SCHEDULE_ANALYSIS,
+        AgentIntent.COMPOSITE_READ,
+    } or ToolName.PLANNER_QUERY.value in candidates
+    if planner_read:
+        for key in ("from", "to"):
+            # ``resolve_planner_range`` has a current-week fallback, but that
+            # default must not silently satisfy an LLM plan that intentionally
+            # omitted the period. Only merge a range when the user stated one.
+            if (
+                _has_explicit_planner_range(question)
+                and not slots.get(key)
+                and inferred.slots.get(key)
+            ):
+                slots[key] = inferred.slots[key]
+        inferred_query = inferred.slots.get("todoQuery")
+        if inferred_query:
+            # Prefer the deterministic qualifier extracted from the original
+            # sentence.  A provider may echo nearby routing words such as
+            # ``시간표와`` into todoQuery, which would otherwise hide valid
+            # planner items during the result filter.
+            slots["todoQuery"] = inferred_query
+        elif "todoQuery" in slots and not _has_meaningful_planner_query(slots["todoQuery"]):
+            slots.pop("todoQuery", None)
+
+    mutation = plan.intent in {
+        AgentIntent.TODO_CREATE,
+        AgentIntent.TODO_UPDATE,
+        AgentIntent.TODO_DELETE,
+        AgentIntent.SCHEDULE_MUTATION,
+    }
+    if mutation:
+        if plan.intent is AgentIntent.TODO_CREATE:
+            if slots.get("title") and _is_generic_todo_title(slots["title"]) and not inferred.slots.get("title"):
+                # Some providers echo "일정 하나" as a title even though the
+                # sentence contains no task name. Treat it as missing so HITL
+                # requests a useful title instead of saving a placeholder.
+                slots.pop("title", None)
+            for key in ("title", "date", "dueDate", "start", "duration"):
+                if not slots.get(key) and inferred.slots.get(key):
+                    slots[key] = inferred.slots[key]
+        elif plan.intent in {AgentIntent.TODO_UPDATE, AgentIntent.TODO_DELETE}:
+            if not slots.get("targetQuery") and inferred.slots.get("targetQuery"):
+                slots["targetQuery"] = inferred.slots["targetQuery"]
+        elif plan.intent is AgentIntent.SCHEDULE_MUTATION:
+            # Existing Todo moves may be routed directly to schedule_mutation;
+            # recover only date/time fields that the sentence states.
+            inferred_schedule = _extract_schedule_slots(question, resolve_planner_range(question))
+            for key in ("date", "start", "duration"):
+                if not slots.get(key) and inferred_schedule.get(key):
+                    slots[key] = inferred_schedule[key]
+
+    # A scheduled Todo uses the same date for its due date unless the model
+    # explicitly supplied a different one.
+    if plan.intent is AgentIntent.TODO_CREATE:
+        if slots.get("date") and not slots.get("dueDate"):
+            slots["dueDate"] = slots["date"]
+        if slots.get("dueDate") and not slots.get("date") and ToolName.SCHEDULE_MUTATION.value in candidates:
+            slots["date"] = slots["dueDate"]
+
+    if slots == plan.slots:
+        return plan
+    return plan.model_copy(update={"slots": slots})
+
+
+def _is_generic_todo_title(value: Any) -> bool:
+    compact = re.sub(r"[^\w가-힣]+", "", str(value or "")).casefold()
+    return compact in {"일정", "일정하나", "일정한개", "하나", "한개", "todo", "할일"}
+
+
+def _has_meaningful_planner_query(value: Any) -> bool:
+    """Return whether a provider-supplied planner qualifier has real clues."""
+
+    tokens = tokenize(value)
+    if not tokens:
+        return False
+    for token in tokens:
+        # Structured output sometimes joins a conjunction to the preceding
+        # routing noun (``시간표와``). Treat that as noise too.
+        normalized = re.sub(r"(?:와|과|및)$", "", token)
+        if normalized and normalized not in _PLANNER_QUERY_NOISE:
+            return True
+    return False
+
+
+def _has_explicit_planner_range(question: str) -> bool:
+    text = question.strip().lower()
+    return bool(
+        re.search(r"20\d{2}[-/.]\d{1,2}[-/.]\d{1,2}", text)
+        or re.search(r"(?:20\d{2}\s*년\s*)?\d{1,2}\s*월\s*\d{1,2}\s*일", text)
+        or any(
+            keyword in text
+            for keyword in (
+                "오늘", "내일", "이번 주", "이번주", "다음 주", "다음주",
+                "지난 주", "지난주", "저번 주", "저번주", "요일",
+            )
+        )
+    )
 
 
 class FallbackQuestionRouter:
@@ -402,6 +550,11 @@ def _extract_title(question: str) -> str | None:
     candidate = re.sub(r"\s*(?:일정|시간표|캘린더)(?:에|으로|로)?\s*$", "", candidate)
     candidate = re.sub(r"\s+", " ", candidate).strip(" .,!?-")
     candidate = re.sub(r"(?:을|를)$", "", candidate).strip()
+    # "일정 하나 추가해줘" describes a slot, not a useful Todo title.
+    # Leave title collection to HITL instead of persisting a generic label.
+    compact = re.sub(r"[^\w가-힣]+", "", candidate).casefold()
+    if compact in {"일정", "일정하나", "일정한개", "하나", "한개", "todo", "할일"}:
+        return None
     return candidate or None
 
 

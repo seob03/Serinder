@@ -218,6 +218,29 @@ def test_crag_adds_todo_create_when_create_plan_only_proposes_schedule_tool():
     assert decision.tool_plan.calls[0].operation is ToolOperation.CREATE
 
 
+def test_crag_adds_schedule_call_when_create_plan_contains_start_time():
+    plan = IntentPlan(
+        intent=AgentIntent.TODO_CREATE,
+        tool_candidates=["todo_mutation"],
+        operation=ToolOperation.CREATE,
+        slots={
+            "title": "회의",
+            "date": "2026-09-04",
+            "start": "2026-09-04T10:00:00+09:00",
+            "duration": 60,
+        },
+    )
+
+    decision = select_tools(plan, {"question": "내일 10시에 회의 일정 추가해줘"})
+
+    assert decision.status == "allow"
+    assert [call.tool for call in decision.tool_plan.calls] == [
+        ToolName.TODO_MUTATION,
+        ToolName.SCHEDULE_MUTATION,
+    ]
+    assert decision.tool_plan.calls[1].depends_on == [ToolName.TODO_MUTATION.value]
+
+
 def test_llm_route_decision_exposes_tool_candidates_and_operation():
     decision = LLMRouteDecision.model_validate(
         {

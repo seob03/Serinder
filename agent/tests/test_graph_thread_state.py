@@ -3,7 +3,7 @@ from langgraph.checkpoint.memory import MemorySaver
 
 from serinder_agent.date_range import resolve_planner_range
 from serinder_agent.graph import run_agent
-from serinder_agent.graph_impl import _clarification_question, _resume_slots
+from serinder_agent.graph_impl import _clarification_question, _parse_change_slots, _resume_slots
 from serinder_agent.models import AgentIntent, IntentPlan, ToolOperation
 
 
@@ -102,3 +102,14 @@ def test_clarification_question_includes_actionable_examples():
     assert "예: 9월 4일" in question
     assert "예: 오전 10시" in question
     assert "예: 60" in question
+
+
+def test_change_slots_parse_explicit_date_and_relative_day_shift():
+    assert _parse_change_slots(
+        "일정을 9월 4일로 바꿔줘",
+        base_date="2026-09-03",
+    ) == {"dueDate": "2026-09-04"}
+    assert _parse_change_slots(
+        "일정을 하루 미뤄줘",
+        base_date="2026-09-03",
+    ) == {"dueDate": "2026-09-04"}

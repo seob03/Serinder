@@ -33,6 +33,24 @@ class FakeBackendClient:
         }
 
 
+class PlannerFilterBackend(FakeBackendClient):
+    async def get_planner_items(self, cookie, planner_range, include_completed=True, **kwargs):
+        self.received_cookie = cookie
+        self.received_range = planner_range
+        return {
+            "scheduled": [
+                {"id": "scheduled-assignment", "title": "운영체제 과제 복습", "courseName": "운영체제"},
+                {"id": "scheduled-class", "title": "운영체제 수업", "courseName": "운영체제"},
+            ],
+            "library": [
+                {"id": "library-assignment", "title": "과제 제출"},
+                {"id": "library-reading", "title": "독서"},
+            ],
+            "from": "",
+            "to": "",
+        }
+
+
 @pytest.mark.asyncio
 async def test_notice_tool_uses_bound_authenticated_backend_client():
     backend = FakeBackendClient()
@@ -64,3 +82,32 @@ async def test_todo_resolve_tool_returns_ranked_candidates_from_authenticated_ba
 
     assert result["candidates"][0]["title"] == "운영체제 과제1"
     assert backend.received_cookie == "JSESSIONID=abc"
+
+
+@pytest.mark.asyncio
+async def test_planner_query_filters_scheduled_and_library_todos_by_task_query():
+    backend = PlannerFilterBackend()
+    tools = create_agent_tools(backend, "JSESSIONID=abc")
+
+    result = await tools.planner_query.ainvoke({
+        "fromDate": "2026-09-01T00:00:00+09:00",
+        "toDate": "2026-09-07T23:59:59+09:00",
+        "todoQuery": "과제",
+    })
+
+    assert [item["id"] for item in result["scheduled"]] == ["scheduled-assignment"]
+    assert [item["id"] for item in result["library"]] == ["library-assignment"]
+
+
+@pytest.mark.asyncio
+async def test_planner_query_accepts_date_only_values_from_hitl_form():
+    backend = FakeBackendClient()
+    tools = create_agent_tools(backend, "JSESSIONID=abc")
+
+    await tools.planner_query.ainvoke({
+        "fromDate": "2026-09-01",
+        "toDate": "2026-09-07",
+    })
+
+    assert backend.received_range.start.isoformat() == "2026-09-01T00:00:00+09:00"
+    assert backend.received_range.end.isoformat() == "2026-09-07T23:59:59.999999+09:00"

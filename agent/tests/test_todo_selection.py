@@ -165,6 +165,90 @@ async def test_update_selects_target_before_asking_for_change_fields():
 
 
 @pytest.mark.asyncio
+async def test_update_accepts_natural_date_change_after_todo_selection():
+    backend = TodoBackend()
+    checkpointer = MemorySaver()
+    thread_id = "todo-update-date-thread"
+
+    pending = await run_agent(
+        "과제 복습 일정 수정해줘",
+        "JSESSIONID=abc",
+        backend,
+        router=UpdateByTitleRouter(),
+        checkpointer=checkpointer,
+        thread_id=thread_id,
+    )
+    assert pending.status == "needs_input"
+
+    selected = await run_agent(
+        "1번",
+        "JSESSIONID=abc",
+        backend,
+        router=UpdateByTitleRouter(),
+        checkpointer=checkpointer,
+        thread_id=thread_id,
+        resume={"selection": "1"},
+    )
+    assert selected.status == "needs_input"
+
+    approval_pending = await run_agent(
+        "일정을 9월 4일로 바꿔줘",
+        "JSESSIONID=abc",
+        backend,
+        router=UpdateByTitleRouter(),
+        checkpointer=checkpointer,
+        thread_id=thread_id,
+        resume={"changes": "일정을 9월 4일로 바꿔줘"},
+    )
+
+    assert approval_pending.status == "awaiting_approval"
+    mutation = next(call for call in approval_pending.tool_plan.calls if call.tool.value == "todo_mutation")
+    assert mutation.args["dueDate"] == "2026-09-04"
+
+
+@pytest.mark.asyncio
+async def test_update_accepts_relative_date_change_after_todo_selection():
+    backend = TodoBackend()
+    checkpointer = MemorySaver()
+    thread_id = "todo-update-relative-date-thread"
+
+    pending = await run_agent(
+        "과제 복습 일정 수정해줘",
+        "JSESSIONID=abc",
+        backend,
+        router=UpdateByTitleRouter(),
+        checkpointer=checkpointer,
+        thread_id=thread_id,
+    )
+    assert pending.status == "needs_input"
+
+    selected = await run_agent(
+        "1번",
+        "JSESSIONID=abc",
+        backend,
+        router=UpdateByTitleRouter(),
+        checkpointer=checkpointer,
+        thread_id=thread_id,
+        resume={"selection": "1"},
+    )
+    assert selected.status == "needs_input"
+
+    approval_pending = await run_agent(
+        "일정을 하루 미뤄줘",
+        "JSESSIONID=abc",
+        backend,
+        router=UpdateByTitleRouter(),
+        checkpointer=checkpointer,
+        thread_id=thread_id,
+        resume={"changes": "일정을 하루 미뤄줘"},
+    )
+
+    assert approval_pending.status == "awaiting_approval"
+    mutation = next(call for call in approval_pending.tool_plan.calls if call.tool.value == "todo_mutation")
+    assert mutation.args["dueDate"] == "2026-09-11"
+
+
+@pytest.mark.asyncio
 async def test_delete_without_target_clue_still_shows_first_candidate_page():
     backend = TodoBackend()
     pending = await run_agent(

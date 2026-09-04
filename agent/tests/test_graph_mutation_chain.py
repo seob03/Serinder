@@ -33,6 +33,12 @@ class Router:
         )
 
 
+class MissingIdBackend(Backend):
+    async def create_todo(self, cookie, payload):
+        self.calls.append(("create", payload))
+        return {"title": payload.get("title")}
+
+
 @pytest.mark.asyncio
 async def test_create_then_schedule_uses_generated_todo_id_after_one_approval():
     backend = Backend()
@@ -65,3 +71,33 @@ async def test_create_then_schedule_uses_generated_todo_id_after_one_approval():
     assert completed.status == "completed"
     assert [call[0] for call in backend.calls] == ["create", "schedule"]
     assert backend.calls[1][1] == "todo-created"
+
+
+@pytest.mark.asyncio
+async def test_schedule_is_skipped_when_create_response_has_no_todo_id():
+    backend = MissingIdBackend()
+    checkpointer = MemorySaver()
+
+    pending = await run_agent(
+        "복습을 화요일 오전 10시에 일정으로 추가해줘",
+        "JSESSIONID=abc",
+        backend,
+        router=Router(),
+        checkpointer=checkpointer,
+        thread_id="mutation-chain-missing-id",
+    )
+    assert pending.status == "awaiting_approval"
+
+    completed = await run_agent(
+        "승인",
+        "JSESSIONID=abc",
+        backend,
+        router=Router(),
+        checkpointer=checkpointer,
+        thread_id="mutation-chain-missing-id",
+        resume={"approved": True},
+    )
+
+    assert completed.status == "error"
+    assert [call[0] for call in backend.calls] == ["create"]
+    assert "DEPENDENCY_FAILED" in completed.metadata["mutationErrors"]

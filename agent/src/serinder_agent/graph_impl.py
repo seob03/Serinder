@@ -37,7 +37,12 @@ from .models import (
     ToolOperation,
     ToolPlan,
 )
-from .router import FallbackQuestionRouter, create_question_router, fallback_intent_plan
+from .router import (
+    FallbackQuestionRouter,
+    create_question_router,
+    fallback_intent_plan,
+    supplement_intent_plan,
+)
 from .tools import AgentTools, create_agent_tools
 
 
@@ -122,6 +127,10 @@ def build_graph(
             # A provider/schema outage must degrade to the conservative local router.
             logger.warning("Agent plan failed; using fallback: %s", type(exc).__name__)
             plan = fallback_intent_plan(state["question"])
+        # LLM structured output can omit values that are explicit in the
+        # original sentence. Deterministically fill only those safe, inferable
+        # slots before Tool-CRAG validates the plan.
+        plan = supplement_intent_plan(plan, state["question"])
         logger.info(
             "agent-plan stage=extract result=success intent=%s source=%s toolCandidates=%s operation=%s slots=%s question=%s",
             plan.intent.value,
@@ -218,6 +227,22 @@ def build_graph(
                 slots = dict(plan.slots)
                 slots["itemId"] = selected_id
                 slots["_selectedTodoId"] = selected_id
+                # Keep the selected Todo context while the user describes a
+                # change in natural language (for example, "하루 미뤄줘").
+                # The context is internal and never exposed as a required id.
+                selected_date = selected.get("scheduledDate") or selected.get("date")
+                if not selected_date:
+                    for key in ("startsAt", "plannedStartAt", "endsAt", "plannedEndAt"):
+                        value = selected.get(key)
+                        if value:
+                            selected_date = str(value)[:10]
+                            break
+                if selected_date:
+                    slots["_selectedTodoDate"] = str(selected_date)[:10]
+                if selected.get("startsAt") or selected.get("plannedStartAt"):
+                    slots["_selectedTodoStartsAt"] = selected.get("startsAt") or selected.get("plannedStartAt")
+                if selected.get("endsAt") or selected.get("plannedEndAt"):
+                    slots["_selectedTodoEndsAt"] = selected.get("endsAt") or selected.get("plannedEndAt")
                 updated_plan = plan.model_copy(update={"slots": slots})
             logger.info(
                 "agent-hitl stage=todo-selection status=selected choice=%s title=%s",
@@ -416,6 +441,27 @@ def build_graph(
         results: list[dict[str, Any]] = []
         created_id: str | None = None
         for call in calls:
+            if (
+                call.tool is ToolName.SCHEDULE_MUTATION
+                and ToolName.TODO_MUTATION.value in call.depends_on
+                and not created_id
+            ):
+                # Never send a schedule request with an empty id after a
+                # failed create. Keep the dependency failure explicit in both
+                # the response metadata and the terminal trace.
+                results.append({
+                    "tool": call.tool.value,
+                    "operation": call.operation.value,
+                    "ok": False,
+                    "errorCode": "DEPENDENCY_FAILED",
+                })
+                _log_tool_end(
+                    call,
+                    kind="write",
+                    result="skipped",
+                    error_code="DEPENDENCY_FAILED",
+                )
+                continue
             args = _tool_args(call, state.get("tool_results", {}), created_id=created_id)
             tool = getattr(active_tools, _tool_attribute(call.tool))
             _log_tool_start(call, args, kind="write")
@@ -681,7 +727,11 @@ def _tool_args(
             if key in source
         }
     if call.tool is ToolName.PLANNER_QUERY:
-        args = {key: source[key] for key in ("question", "includeCompleted", "courseIds") if key in source}
+        args = {
+            key: source[key]
+            for key in ("question", "includeCompleted", "courseIds", "todoQuery")
+            if key in source
+        }
         if "from" in source:
             args["fromDate"] = source["from"]
         if "to" in source:
@@ -836,6 +886,13 @@ def _result_identifier(value: Any) -> str | None:
         for key in ("id", "todoId", "itemId"):
             if value.get(key):
                 return str(value[key])
+        # Keep the create → schedule chain compatible with API clients that
+        # wrap a resource in ``data`` or ``result``.
+        for key in ("data", "result", "item"):
+            nested = value.get(key)
+            identifier = _result_identifier(nested)
+            if identifier:
+                return identifier
     return None
 
 
@@ -937,7 +994,7 @@ _FIELD_HINTS: dict[str, dict[str, Any]] = {
     "changes": {
         "label": "수정할 내용",
         "type": "text",
-        "placeholder": "예: 제목을 복습 제출로 바꿔줘",
+        "placeholder": "예: 제목을 복습 제출로 바꿔줘 또는 하루 미뤄줘",
     },
     "courseId": {
         "label": "과목명이나 과목 식별자",
@@ -1033,7 +1090,13 @@ def _resume_slots(
     if isinstance(value, dict):
         values = {str(key): item for key, item in value.items() if item is not None and key != "message"}
         if fields == ["changes"] and isinstance(values.get("changes"), str):
-            return _parse_change_slots(values["changes"]) or values
+            parsed_changes = _parse_change_slots(
+                values["changes"],
+                base_date=existing.get("_selectedTodoDate")
+                or existing.get("dueDate")
+                or existing.get("scheduledDate"),
+            )
+            return {**values, **parsed_changes} if parsed_changes else values
         text = _resume_text(value.get("message") or value.get("answer") or "")
         if text:
             values.update({key: item for key, item in _parse_natural_slots(text, fields, {**existing, **values}).items()
@@ -1046,7 +1109,12 @@ def _resume_slots(
         if field == "noticeId or externalId":
             return {"noticeId": text}
         if field == "changes":
-            parsed_changes = _parse_change_slots(text)
+            parsed_changes = _parse_change_slots(
+                text,
+                base_date=existing.get("_selectedTodoDate")
+                or existing.get("dueDate")
+                or existing.get("scheduledDate"),
+            )
             return parsed_changes or {"changes": text}
         parsed = _parse_natural_slots(text, fields, existing)
         return _normalize_resume_values(parsed or {field: text}, fields, existing)
@@ -1257,7 +1325,7 @@ def _parse_duration_value(value: Any) -> int | None:
     return int(match.group()) if match else None
 
 
-def _parse_change_slots(text: str) -> dict[str, Any]:
+def _parse_change_slots(text: str, *, base_date: Any = None) -> dict[str, Any]:
     """Extract the common natural-language fields used by a Todo update HITL."""
 
     changes: dict[str, Any] = {}
@@ -1283,7 +1351,38 @@ def _parse_change_slots(text: str) -> dict[str, Any]:
         changes["important"] = True
     elif re.search(r"중요하지 않|중요 해제", text, flags=re.IGNORECASE):
         changes["important"] = False
+    # Date changes are expressed separately from title/subject changes in the
+    # Todo API. Parse both an explicit date and relative shifts from the
+    # selected Todo's existing due date.
+    explicit_date = _parse_date_value(text)
+    if explicit_date:
+        changes["dueDate"] = explicit_date
+    else:
+        origin = _parse_date_value(base_date)
+        if origin:
+            shift = _relative_day_shift(text)
+            if shift:
+                changes["dueDate"] = (date.fromisoformat(origin) + timedelta(days=shift)).isoformat()
     return {key: value for key, value in changes.items() if value not in (None, "")}
+
+
+def _relative_day_shift(text: str) -> int:
+    """Return a signed day offset for natural relative-date changes."""
+
+    match = re.search(
+        r"(?P<amount>하루|한\s*날|\d+)\s*(?P<unit>일|날|주)?\s*"
+        r"(?P<direction>미뤄|늦춰|뒤로|당겨|앞당겨|앞으로)",
+        text,
+        flags=re.IGNORECASE,
+    )
+    if not match:
+        return 0
+    amount_text = match.group("amount").replace(" ", "")
+    amount = 1 if amount_text in {"하루", "한날"} else int(amount_text)
+    if match.group("unit") == "주":
+        amount *= 7
+    direction = match.group("direction")
+    return amount if direction in {"미뤄", "늦춰", "뒤로"} else -amount
 
 
 def _resume_text(value: Any) -> str:
