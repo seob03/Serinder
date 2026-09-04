@@ -5,7 +5,7 @@ from .router_impl import *  # noqa: F401,F403 - preserve the existing public rou
 
 from .config import Settings
 from .date_range import resolve_planner_range
-from .models import AgentIntent, IntentPlan, LLMRouteDecision, ToolName
+from .models import AgentIntent, HITLReinterpretation, IntentPlan, LLMRouteDecision, ToolName
 
 
 # Keep the implementation function before patching the compatibility module.
@@ -58,7 +58,11 @@ def create_question_router(settings: Settings):
         LLMRouteDecision,
         method="function_calling",
     )
-    return LLMQuestionRouter(model)
+    reinterpret_model = ChatOpenAI(**model_kwargs).with_structured_output(
+        HITLReinterpretation,
+        method="function_calling",
+    )
+    return LLMQuestionRouter(model, reinterpret_model=reinterpret_model)
 
 
 # Existing router classes resolve this global on each call, so they gain the fix too.

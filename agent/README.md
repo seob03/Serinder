@@ -27,7 +27,8 @@ flowchart TD
     U[질문] --> P[LLM 의도·필드 추출]
     P --> C[Tool-CRAG 계약·필드 검증]
     C -->|누락| H[HITL 질문]
-    H --> C
+    H --> L[LLM HITL 재해석]
+    L --> C
     C -->|조회| R[독립 도구 병렬·의존 도구 순차 실행]
     R --> V[근거·결과 검증]
     V --> A[응답]
@@ -57,13 +58,21 @@ export PYTHONPATH=src
 uvicorn serinder_agent.main:app --reload --host 127.0.0.1 --port 8200
 ```
 
-Agent 라우터 기본 모델은 `gpt-5.6-luna`이며, 라우팅 요청은 `function_calling` 구조화 출력과 `reasoning_effort=none`으로 실행한다. 공지·일정 조회와 Todo 변경 계획을 빠르게 분류하기 위한 설정이다. `OPENAI_AGENT_MODEL`로 다른 모델을 지정하면 해당 모델에는 기존 결정적 `temperature=0` 설정을 사용한다.
+Agent 라우터 기본 모델은 `gpt-5.6-luna`이며, 라우팅 요청과 HITL 재해석 요청 모두
+`function_calling` 구조화 출력과 `reasoning_effort=none`으로 실행한다. 두 요청은 서로 다른
+Pydantic schema(`LLMRouteDecision`, `HITLReinterpretation`)를 사용하므로 runnable도 분리한다.
+공지·일정 조회와 Todo 변경 계획을 빠르게 분류하기 위한 설정이다. `OPENAI_AGENT_MODEL`로
+다른 모델을 지정하면 해당 모델에는 기존 결정적 `temperature=0` 설정을 사용한다.
 
 키를 설정하지 않으면 제한적인 fallback 라우터로 동작한다. Java 백엔드가 먼저 실행 중이어야 하며, 질문 요청에는 로그인 세션 Cookie가 필요하다.
 
 실행 로그는 `agent-request`, `agent-plan`, `agent-crag`, `agent-execution`, `agent-tool`,
 `agent-backend`, `agent-backend-http`, `agent-hitl`, `agent-verify`, `agent-response` 순서로
 질문·선별 도구·제외 도구·의존성·백엔드 경로·결과를 확인할 수 있다. 세션 Cookie와 CSRF 값은 기록하지 않는다.
+HITL 답변이 들어오면 `agent-hitl stage=reinterpret` 로그에서 LLM 재해석 시작·성공 또는
+fallback, 대상 필드와 남은 필드를 확인할 수 있다. LLM이 일시적으로 실패하거나 오프라인
+라우터를 사용하면 기존 결정적 파서가 자동으로 이어받고, 이후에도 Tool-CRAG가 최종 계약을
+검증한다.
 
 ```bash
 curl http://127.0.0.1:8200/health
@@ -82,3 +91,6 @@ cd /Users/seob/Desktop/Serinder/agent
 ```
 
 상세한 파일별 설명, 각 노드의 입력·출력, 도구 operation별 필수 필드, HITL 재개 JSON, 백엔드 API 매핑은 로컬 전용 [Agent 구현 가이드](../docs/agent/2026-09-03-agent-implementation-guide.md)에 정리했다. Todo 수정·삭제는 `todo_resolve`가 실제 목록을 검색한 뒤 후보를 항상 보여주고, 선택한 항목만 승인 단계로 넘긴다.
+
+이번 HITL 재해석 작업의 파일별 변경 요약은 구현 가이드의 `파일별 변경 요약` 절에서
+확인할 수 있다.

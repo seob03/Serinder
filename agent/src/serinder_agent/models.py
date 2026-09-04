@@ -207,6 +207,29 @@ class LLMRouteDecision(BaseModel):
         )
 
 
+class HITLReinterpretRequest(BaseModel):
+    """Context sent to the LLM when a user answers a HITL prompt."""
+
+    original_question: str = Field(alias="originalQuestion")
+    pending_fields: list[str] = Field(default_factory=list, alias="pendingFields")
+    existing_slots: dict[str, Any] = Field(default_factory=dict, alias="existingSlots")
+    user_reply: str = Field(alias="userReply")
+    selected_todo: dict[str, Any] | None = Field(default=None, alias="selectedTodo")
+    now: datetime | None = None
+
+    model_config = ConfigDict(populate_by_name=True)
+
+
+class HITLReinterpretation(BaseModel):
+    """Structured values extracted from one natural-language HITL answer."""
+
+    slots: dict[str, Any] = Field(default_factory=dict)
+    unresolved_fields: list[str] = Field(default_factory=list, alias="unresolvedFields")
+    confidence: float | None = Field(default=None, ge=0, le=1)
+
+    model_config = ConfigDict(populate_by_name=True)
+
+
 class RouteDecision(BaseModel):
     """Backward-compatible router result plus provenance."""
 

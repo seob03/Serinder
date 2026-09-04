@@ -2,7 +2,13 @@ import pytest
 from langgraph.checkpoint.memory import MemorySaver
 
 from serinder_agent.graph import run_agent
-from serinder_agent.models import AgentIntent, IntentPlan, ToolOperation
+from serinder_agent.models import (
+    AgentIntent,
+    HITLReinterpretRequest,
+    HITLReinterpretation,
+    IntentPlan,
+    ToolOperation,
+)
 
 
 class TodoBackend:
@@ -65,6 +71,27 @@ class DeleteWithoutClueRouter:
             slots={},
             source="llm",
         )
+
+
+class DeleteWithSelectionReinterpretationRouter(DeleteWithoutClueRouter):
+    def __init__(self):
+        self.reinterpret_calls = []
+
+    async def reinterpret(self, request: HITLReinterpretRequest):
+        self.reinterpret_calls.append(request)
+        return HITLReinterpretation(slots={"targetQuery": "운영체제 과제2"})
+
+
+class UpdateWithChangeReinterpretationRouter(UpdateByTitleRouter):
+    def __init__(self):
+        self.reinterpret_calls = []
+
+    async def reinterpret(self, request: HITLReinterpretRequest):
+        self.reinterpret_calls.append(request)
+        assert request.selected_todo["title"] == "운영체제 과제1"
+        assert request.selected_todo["subject"] == "운영체제"
+        assert request.selected_todo["dueDate"] == "2026-09-10"
+        return HITLReinterpretation(slots={"changes": {"dueDate": "2026-09-11"}})
 
 
 @pytest.mark.asyncio
@@ -265,3 +292,80 @@ async def test_delete_without_target_clue_still_shows_first_candidate_page():
     assert [item["title"] for item in pending.metadata["candidateOptions"]] == [
         "운영체제 과제1", "운영체제 과제2"
     ]
+
+
+@pytest.mark.asyncio
+async def test_selection_clue_is_reinterpreted_before_retrying_todo_search():
+    backend = TodoBackend()
+    router = DeleteWithSelectionReinterpretationRouter()
+    checkpointer = MemorySaver()
+    thread_id = "todo-selection-reinterpret-thread"
+
+    pending = await run_agent(
+        "Todo 삭제해줘",
+        "JSESSIONID=abc",
+        backend,
+        router=router,
+        checkpointer=checkpointer,
+        thread_id=thread_id,
+    )
+    assert pending.status == "needs_input"
+
+    retry = await run_agent(
+        "운영체제 과제2번",
+        "JSESSIONID=abc",
+        backend,
+        router=router,
+        checkpointer=checkpointer,
+        thread_id=thread_id,
+        resume={"message": "운영체제 과제2번"},
+    )
+
+    assert retry.status == "needs_input"
+    assert len(router.reinterpret_calls) == 1
+    assert router.reinterpret_calls[0].pending_fields == ["targetQuery"]
+    assert retry.metadata["candidateOptions"][0]["title"] == "운영체제 과제2"
+
+
+@pytest.mark.asyncio
+async def test_selected_todo_context_is_sent_when_reinterpreting_change_fields():
+    backend = TodoBackend()
+    router = UpdateWithChangeReinterpretationRouter()
+    checkpointer = MemorySaver()
+    thread_id = "todo-change-reinterpret-thread"
+
+    pending = await run_agent(
+        "운영체제 과제 수정해줘",
+        "JSESSIONID=abc",
+        backend,
+        router=router,
+        checkpointer=checkpointer,
+        thread_id=thread_id,
+    )
+    assert pending.status == "needs_input"
+
+    change_prompt = await run_agent(
+        "1번",
+        "JSESSIONID=abc",
+        backend,
+        router=router,
+        checkpointer=checkpointer,
+        thread_id=thread_id,
+        resume={"selection": "1"},
+    )
+    assert change_prompt.status == "needs_input"
+
+    approval = await run_agent(
+        "날짜를 하루 미뤄줘",
+        "JSESSIONID=abc",
+        backend,
+        router=router,
+        checkpointer=checkpointer,
+        thread_id=thread_id,
+        resume={"changes": "날짜를 하루 미뤄줘"},
+    )
+
+    assert approval.status == "awaiting_approval"
+    assert len(router.reinterpret_calls) == 1
+    mutation = next(call for call in approval.tool_plan.calls if call.tool.value == "todo_mutation")
+    assert mutation.args["dueDate"] == "2026-09-11"

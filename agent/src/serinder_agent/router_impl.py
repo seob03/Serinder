@@ -13,6 +13,8 @@ from .config import Settings
 from .date_range import SEOUL, resolve_planner_range
 from .models import (
     AgentIntent,
+    HITLReinterpretation,
+    HITLReinterpretRequest,
     IntentPlan,
     LLMRouteDecision,
     RouteDecision,
@@ -44,6 +46,23 @@ slots.todoQuery에 그대로 담고, 한정어가 없으면 이 필드를 만들
 "회의 일정 추가"처럼 새 제목과 날짜·시각을 함께 말한 요청은
 intent=todo_create, operation=create로 분류하고 todo_mutation → schedule_mutation
 두 도구를 순서대로 제안한다. 기존 Todo를 옮기는 요청에만 intent=schedule_mutation을 사용한다.
+""".strip()
+
+HITL_REINTERPRET_SYSTEM_PROMPT = """
+너는 Serinder 학업 도우미의 HITL 답변 재해석기다.
+원래 질문, Agent가 부족하다고 판단한 필드, 기존 계획, 선택된 Todo, 사용자의 추가 답변을 함께 읽고
+사용자 답변이 의미하는 값만 slots에 구조화한다.
+
+규칙:
+- pendingFields에 해당하는 값만 추출하고, 기존 계획의 내부 값은 임의로 지우지 않는다.
+- "이번 주", "다음 주", "오늘", "내일" 같은 상대 기간은 now와 Asia/Seoul 기준으로 ISO 날짜/시간으로 변환한다.
+- 선택된 Todo가 제공되면 그 제목·과목·날짜·시간을 문맥으로 사용한다.
+- "하루 미뤄줘"처럼 상대 변경은 선택된 Todo의 기준 날짜에서 계산한다.
+- Todo 내부 ID, 인증 정보, 임의의 도구 이름을 만들지 않는다.
+- 답변만으로 아직 확정할 수 없는 필드는 unresolvedFields에 남긴다.
+- Todo 수정 내용은 dueDate, endsAt, title, subject, allDay, color, important, folderId, completed처럼
+  허용된 필드만 slots에 넣는다.
+- 설명이나 문장은 만들지 말고 구조화된 slots만 반환한다.
 """.strip()
 
 
@@ -377,9 +396,17 @@ class LLMQuestionRouter:
 
     source = "llm"
 
-    def __init__(self, model: StructuredRouterModel, fallback: FallbackQuestionRouter | None = None):
+    def __init__(
+        self,
+        model: StructuredRouterModel,
+        fallback: FallbackQuestionRouter | None = None,
+        reinterpret_model: StructuredRouterModel | None = None,
+    ):
         self._model = model
         self._fallback = fallback or FallbackQuestionRouter()
+        # The two calls have different structured-output schemas. Keep a
+        # separate runnable so HITL replies cannot be parsed as route plans.
+        self._reinterpret_model = reinterpret_model or model
 
     async def plan(self, question: str) -> IntentPlan:
         try:
@@ -399,6 +426,34 @@ class LLMQuestionRouter:
             )
             return await self._fallback.plan(question)
 
+    async def reinterpret(self, request: HITLReinterpretRequest) -> HITLReinterpretation:
+        """Re-read a HITL answer together with the suspended plan context."""
+
+        raw = await self._reinterpret_model.ainvoke(
+            [
+                SystemMessage(content=HITL_REINTERPRET_SYSTEM_PROMPT),
+                HumanMessage(
+                    content=request.model_dump_json(
+                        by_alias=True,
+                        exclude_none=True,
+                    )
+                ),
+            ]
+        )
+        parsed = raw if isinstance(raw, HITLReinterpretation) else HITLReinterpretation.model_validate(raw)
+        visible_slots = {
+            key: value
+            for key, value in parsed.slots.items()
+            if key not in {"itemId", "todoId", "_selectedTodoId"}
+        }
+        logger.info(
+            "agent-hitl stage=reinterpret result=success fields=%s unresolved=%s slots=%s",
+            request.pending_fields,
+            parsed.unresolved_fields,
+            visible_slots,
+        )
+        return parsed
+
     async def classify(self, question: str) -> RouteDecision:
         plan = await self.plan(question)
         return RouteDecision(intent=plan.intent, source=plan.source)
@@ -412,11 +467,16 @@ def create_question_router(settings: Settings):
 
     from langchain_openai import ChatOpenAI
 
-    model = ChatOpenAI(**_agent_model_kwargs(settings)).with_structured_output(
+    model_kwargs = _agent_model_kwargs(settings)
+    model = ChatOpenAI(**model_kwargs).with_structured_output(
         LLMRouteDecision,
         method="function_calling",
     )
-    return LLMQuestionRouter(model)
+    reinterpret_model = ChatOpenAI(**model_kwargs).with_structured_output(
+        HITLReinterpretation,
+        method="function_calling",
+    )
+    return LLMQuestionRouter(model, reinterpret_model=reinterpret_model)
 
 
 def _agent_model_kwargs(settings: Settings) -> dict[str, Any]:

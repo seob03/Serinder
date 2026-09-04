@@ -79,6 +79,8 @@ def format_state_response(state: dict[str, Any]) -> AgentResponse:
         "routerSource": source,
         "toolCalls": list(results.keys()) + list(errors.keys()),
     }
+    if state.get("hitl_reinterpret_source"):
+        metadata["hitlReinterpretSource"] = state["hitl_reinterpret_source"]
     if errors:
         metadata["toolErrors"] = errors
     if verification:

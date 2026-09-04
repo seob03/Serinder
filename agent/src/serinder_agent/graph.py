@@ -61,6 +61,7 @@ async def run_agent(
             "messages": [HumanMessage(content=request.question)],
             "intent": AgentIntent.UNSUPPORTED,
             "router_source": "fallback",
+            "hitl_reinterpret_source": None,
             "intent_plan": IntentPlan(intent=AgentIntent.UNSUPPORTED),
             "tool_plan": ToolPlan(),
             "crag_status": None,
@@ -110,10 +111,13 @@ async def run_agent(
         )
         metadata = {
             "routerSource": result.get("router_source", "fallback"),
+            "hitlReinterpretSource": result.get("hitl_reinterpret_source"),
             "missingFields": result.get("missing_fields", []),
             "ambiguousFields": result.get("ambiguous_fields", []),
             "cragReason": result.get("crag_reason"),
         }
+        if metadata["hitlReinterpretSource"] is None:
+            metadata.pop("hitlReinterpretSource")
         if isinstance(interrupt_value, dict) and interrupt_type == "todo_selection":
             metadata.update({
                 "selectionType": "todo",

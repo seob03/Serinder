@@ -29,6 +29,8 @@ from .models import (
     AgentIntent,
     AgentQueryRequest,
     AgentResponse,
+    HITLReinterpretRequest,
+    HITLReinterpretation,
     IntentPlan,
     PendingAction,
     RouteDecision,
@@ -54,6 +56,9 @@ class QuestionRouter(Protocol):
     async def plan(self, question: str) -> IntentPlan:
         """Return a structured multi-tool plan."""
 
+    async def reinterpret(self, request: HITLReinterpretRequest) -> HITLReinterpretation:
+        """Reinterpret one HITL reply with the suspended plan context."""
+
     async def classify(self, question: str) -> RouteDecision:
         """Return the legacy single-intent result."""
 
@@ -64,6 +69,7 @@ class AgentState(MessagesState, total=False):
     question: str
     intent: AgentIntent
     router_source: str
+    hitl_reinterpret_source: str | None
     intent_plan: IntentPlan
     tool_plan: ToolPlan
     crag_status: str
@@ -185,7 +191,7 @@ def build_graph(
         )
         return update
 
-    def select_todo_target(state: AgentState) -> dict[str, Any]:
+    async def select_todo_target(state: AgentState) -> dict[str, Any]:
         """Pause with ranked Todo candidates before an update/delete write."""
 
         resolver_result = state.get("tool_results", {}).get(ToolName.TODO_RESOLVE.value, {})
@@ -243,6 +249,11 @@ def build_graph(
                     slots["_selectedTodoStartsAt"] = selected.get("startsAt") or selected.get("plannedStartAt")
                 if selected.get("endsAt") or selected.get("plannedEndAt"):
                     slots["_selectedTodoEndsAt"] = selected.get("endsAt") or selected.get("plannedEndAt")
+                if selected.get("title"):
+                    slots["_selectedTodoTitle"] = selected.get("title")
+                selected_subject = selected.get("subject") or selected.get("courseName")
+                if selected_subject:
+                    slots["_selectedTodoSubject"] = selected_subject
                 updated_plan = plan.model_copy(update={"slots": slots})
             logger.info(
                 "agent-hitl stage=todo-selection status=selected choice=%s title=%s",
@@ -282,7 +293,16 @@ def build_graph(
 
         # A non-matching reply is treated as a better search clue. The same
         # mutation operation is retained, while only the resolver call reruns.
-        clue = _selection_text(value)
+        plan = state.get("intent_plan")
+        existing_slots = dict(plan.slots) if plan is not None else {}
+        reinterpreted, reinterpret_source, _ = await _reinterpret_hitl(
+            active_router,
+            state,
+            ["targetQuery"],
+            value,
+            existing_slots,
+        )
+        clue = str(reinterpreted.get("targetQuery") or _selection_text(value)).strip()
         calls = []
         for call in state.get("tool_plan", ToolPlan()).calls:
             if call.tool is ToolName.TODO_RESOLVE:
@@ -292,15 +312,15 @@ def build_graph(
                 calls.append(call.model_copy(update={"args": args}))
             else:
                 calls.append(call)
-        plan = state.get("intent_plan")
         updated_plan = plan
-        slots = dict(plan.slots) if plan is not None else {}
+        slots = existing_slots
         if clue:
             slots["targetQuery"] = clue
         if plan is not None:
             updated_plan = plan.model_copy(update={"slots": slots})
         logger.info(
-            "agent-hitl stage=todo-selection status=retry-search clue=%s",
+            "agent-hitl stage=todo-selection status=retry-search source=%s clue=%s",
+            reinterpret_source,
             _safe_log_value(clue),
         )
         return {
@@ -312,11 +332,12 @@ def build_graph(
             "data": None,
             "evidence": [],
             "todo_selection_status": "retry_search",
+            "hitl_reinterpret_source": reinterpret_source,
             "pending_action": None,
             "messages": [HumanMessage(content=_resume_text(value))],
         }
 
-    def ask_fields(state: AgentState) -> dict[str, Any]:
+    async def ask_fields(state: AgentState) -> dict[str, Any]:
         """Pause with HITL, then merge the supplied values into the same plan."""
 
         pending = state.get("pending_action")
@@ -332,13 +353,34 @@ def build_graph(
         })
         plan = state.get("intent_plan") or IntentPlan(intent=AgentIntent.UNSUPPORTED)
         slots = dict(plan.slots)
-        slots.update(_resume_slots(value, fields, slots))
+        # Let the LLM reinterpret a natural-language answer with the suspended
+        # question and selected Todo context. The deterministic parser remains
+        # a narrow fallback for provider outages or offline routers.
+        llm_slots, reinterpret_source, unresolved = await _reinterpret_hitl(
+            active_router,
+            state,
+            fields,
+            value,
+            slots,
+        )
+        fallback_slots = _resume_slots(value, fields, slots)
+        slots.update(fallback_slots)
+        slots.update(llm_slots)
+        remaining_fields = _remaining_hitl_fields(fields, slots, unresolved)
         updated_plan = plan.model_copy(update={"slots": slots})
-        logger.info("agent-hitl stage=fields status=received values=%s", _safe_log_value(slots))
+        logger.info(
+            "agent-hitl stage=fields status=received source=%s values=%s unresolved=%s remaining=%s",
+            reinterpret_source,
+            _safe_log_value(slots),
+            unresolved,
+            remaining_fields,
+        )
         return {
             "intent_plan": updated_plan,
             "extracted_slots": slots,
+            "missing_fields": remaining_fields,
             "pending_action": None,
+            "hitl_reinterpret_source": reinterpret_source,
             "messages": [HumanMessage(content=_resume_text(value))],
         }
 
@@ -1079,6 +1121,223 @@ def _field_label(field: str) -> str:
     }.get(field, field)
 
 
+_HITL_SLOT_ALIASES = {
+    "fromDate": "from",
+    "toDate": "to",
+    "from_date": "from",
+    "to_date": "to",
+    "startAt": "start",
+    "startsAt": "start",
+    "startTime": "start",
+    "durationMinutes": "duration",
+    "duration_minutes": "duration",
+    "scheduledDate": "dueDate",
+    "due_date": "dueDate",
+    "courseName": "subject",
+    "subjectName": "subject",
+    "target": "targetQuery",
+    "target_query": "targetQuery",
+}
+_HITL_ALLOWED_SLOT_KEYS = {
+    "title", "subject", "dueDate", "endsAt", "allDay", "color", "important",
+    "folderId", "completed", "date", "start", "duration", "from", "to",
+    "query", "targetQuery", "titleHint", "subjectHint", "dateHint", "folderHint",
+    "courseId", "courseName", "includeCompleted", "workingHours", "minSlotMinutes",
+    "noticeId", "externalId",
+}
+
+
+async def _reinterpret_hitl(
+    active_router: QuestionRouter,
+    state: AgentState,
+    fields: list[str],
+    value: Any,
+    existing_slots: dict[str, Any],
+) -> tuple[dict[str, Any], str, list[str]]:
+    """Ask the configured LLM to reinterpret one HITL answer in context.
+
+    A fallback router has no provider call, and provider/schema failures must
+    retain the deterministic parser path so a temporary LLM outage does not
+    strand a suspended conversation.
+    """
+
+    reinterpreter = getattr(active_router, "reinterpret", None)
+    if not callable(reinterpreter):
+        logger.info(
+            "agent-hitl stage=reinterpret result=fallback reason=router_not_available fields=%s",
+            fields,
+        )
+        return {}, "fallback", []
+
+    request = HITLReinterpretRequest(
+        originalQuestion=str(state.get("question") or ""),
+        pendingFields=list(fields),
+        existingSlots=_public_hitl_slots(existing_slots),
+        userReply=_hitl_reply_text(value),
+        selectedTodo=_selected_todo_context(existing_slots),
+        now=datetime.now(SEOUL),
+    )
+    logger.info(
+        "agent-hitl stage=reinterpret result=start fields=%s reply=%s selectedTodo=%s",
+        fields,
+        _safe_log_value(request.user_reply),
+        _safe_log_value(request.selected_todo or {}),
+    )
+    try:
+        raw = await reinterpreter(request)
+        parsed = (
+            raw
+            if isinstance(raw, HITLReinterpretation)
+            else HITLReinterpretation.model_validate(raw)
+        )
+        slots = _normalize_reinterpreted_slots(parsed.slots, existing_slots)
+        unresolved = [field for field in parsed.unresolved_fields if field in fields]
+        logger.info(
+            "agent-hitl stage=reinterpret result=success source=llm fields=%s slots=%s unresolved=%s",
+            fields,
+            _safe_log_value(slots),
+            unresolved,
+        )
+        return slots, "llm", unresolved
+    except Exception as exc:
+        logger.warning(
+            "agent-hitl stage=reinterpret result=fallback errorType=%s error=%s",
+            type(exc).__name__,
+            _safe_error_message(exc),
+        )
+        return {}, "fallback", []
+
+
+def _public_hitl_slots(slots: dict[str, Any]) -> dict[str, Any]:
+    """Keep user-visible plan context while omitting internal identifiers."""
+
+    return {
+        key: value
+        for key, value in slots.items()
+        if not key.startswith("_") and key not in {"itemId", "todoId"}
+    }
+
+
+def _selected_todo_context(slots: dict[str, Any]) -> dict[str, Any] | None:
+    """Build a safe, id-free context object for update/delete HITL replies."""
+
+    context = {
+        "title": slots.get("_selectedTodoTitle"),
+        "subject": slots.get("_selectedTodoSubject"),
+        "dueDate": slots.get("_selectedTodoDate"),
+        "startsAt": slots.get("_selectedTodoStartsAt"),
+        "endsAt": slots.get("_selectedTodoEndsAt"),
+    }
+    context = {key: value for key, value in context.items() if value is not None}
+    return context or None
+
+
+def _hitl_reply_text(value: Any) -> str:
+    """Serialize both natural replies and form-shaped resume payloads."""
+
+    if isinstance(value, dict):
+        for key in ("message", "answer", "reply", "text"):
+            if value.get(key) is not None:
+                return str(value[key]).strip()
+        values = {key: item for key, item in value.items() if item is not None}
+        if len(values) == 1:
+            return str(next(iter(values.values()))).strip()
+        return "; ".join(f"{key}: {item}" for key, item in values.items())
+    return str(value or "").strip()
+
+
+def _normalize_reinterpreted_slots(raw_slots: Any, existing: dict[str, Any]) -> dict[str, Any]:
+    """Normalize LLM slot aliases without letting it inject tool internals."""
+
+    if not isinstance(raw_slots, dict):
+        return {}
+    pairs: list[tuple[str, Any]] = []
+    change_text: str | None = None
+    for raw_key, raw_value in raw_slots.items():
+        key = str(raw_key)
+        if key == "changes":
+            if isinstance(raw_value, dict):
+                pairs.extend((str(nested_key), nested_value) for nested_key, nested_value in raw_value.items())
+            elif raw_value is not None:
+                change_text = str(raw_value)
+            continue
+        pairs.append((key, raw_value))
+    if change_text:
+        pairs.extend(
+            _parse_change_slots(
+                change_text,
+                base_date=existing.get("_selectedTodoDate")
+                or existing.get("dueDate")
+                or existing.get("scheduledDate"),
+            ).items()
+        )
+
+    normalized: dict[str, Any] = {}
+    for raw_key, raw_value in pairs:
+        key = _HITL_SLOT_ALIASES.get(raw_key, raw_key)
+        if key not in _HITL_ALLOWED_SLOT_KEYS or raw_value is None:
+            continue
+        value = _normalize_reinterpreted_value(key, raw_value, normalized, existing)
+        if value is not None and value != "":
+            normalized[key] = value
+    return normalized
+
+
+def _normalize_reinterpreted_value(
+    key: str,
+    value: Any,
+    current: dict[str, Any],
+    existing: dict[str, Any],
+) -> Any:
+    """Coerce common date/time form values returned by the LLM."""
+
+    if key in {"from", "to"}:
+        period = _parse_date_range_reply(str(value))
+        if key in period:
+            return period[key]
+        parsed_date = _parse_date_value(value)
+        if parsed_date:
+            target = date.fromisoformat(parsed_date)
+            boundary = time.min if key == "from" else time.max
+            return datetime.combine(target, boundary, tzinfo=SEOUL).isoformat()
+        return value
+    if key in {"date", "dueDate"}:
+        return _parse_date_value(value) or value
+    if key == "start":
+        return _parse_start_value(value, current.get("date") or existing.get("date")) or value
+    if key == "duration":
+        return _parse_duration_value(value) or value
+    if key in {"allDay", "important", "completed", "includeCompleted"} and isinstance(value, str):
+        lowered = value.strip().casefold()
+        if lowered in {"true", "yes", "예", "네", "완료", "중요"}:
+            return True
+        if lowered in {"false", "no", "아니요", "아니", "미완료"}:
+            return False
+    return value
+
+
+def _remaining_hitl_fields(
+    fields: list[str],
+    slots: dict[str, Any],
+    unresolved: list[str],
+) -> list[str]:
+    """Compute fields that still block CRAG after LLM and fallback parsing."""
+
+    missing: list[str] = []
+    for field in fields:
+        if field == "changes":
+            resolved = _has_todo_changes(slots)
+        elif field == "noticeId or externalId":
+            resolved = bool(slots.get("noticeId") or slots.get("externalId"))
+        else:
+            resolved = slots.get(field) not in (None, "")
+        if not resolved:
+            missing.append(field)
+    # ``unresolved`` is logged separately, but an explicitly returned value
+    # remains usable; CRAG still performs the final contract validation.
+    return missing
+
+
 def _resume_slots(
     value: Any,
     fields: list[str],
@@ -1437,6 +1696,19 @@ def _safe_log_value(value: Any, *, key: str | None = None) -> Any:
     return value
 
 
+def _safe_error_message(exc: Exception) -> str:
+    """Expose provider diagnostics while keeping credentials out of logs."""
+
+    message = str(exc).replace("\r", " ").replace("\n", " ")
+    message = re.sub(r"(?i)(sk-[a-z0-9_-]+)", "[REDACTED]", message)
+    message = re.sub(
+        r"(?i)(authorization|api[-_]?key|token|secret|password)(\s*[:=]\s*)[^\s,;]+",
+        r"\1\2[REDACTED]",
+        message,
+    )
+    return message if len(message) <= 240 else message[:237] + "..."
+
+
 def _log_tool_start(call: ToolCallSpec, args: dict[str, Any], *, kind: str) -> None:
     logger.info(
         "agent-tool stage=start kind=%s tool=%s operation=%s dependsOn=%s args=%s",
@@ -1540,10 +1812,13 @@ async def run_agent(
         )
         metadata = {
             "routerSource": result.get("router_source", "fallback"),
+            "hitlReinterpretSource": result.get("hitl_reinterpret_source"),
             "missingFields": result.get("missing_fields", []),
             "ambiguousFields": result.get("ambiguous_fields", []),
             "cragReason": result.get("crag_reason"),
         }
+        if metadata["hitlReinterpretSource"] is None:
+            metadata.pop("hitlReinterpretSource")
         if isinstance(interrupt_value, dict) and interrupt_type == "todo_selection":
             metadata.update({
                 "selectionType": "todo",
