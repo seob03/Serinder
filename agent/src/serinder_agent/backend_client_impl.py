@@ -1,7 +1,8 @@
-"""Authenticated HTTP boundary for the Agent tools.
+"""Agent와 기존 Java API 사이의 인증된 HTTP 경계.
 
-The Agent never receives a user id. The browser session Cookie is bound to this
-client instance and is forwarded only to the existing Java API endpoints.
+Agent는 사용자 id나 임의 URL을 받지 않는다. 생성 시 전달된 브라우저 session
+Cookie를 기존 Java API endpoint에만 전달하고, 응답 오류는 ``BackendError``라는
+안전한 코드로 바꿔 그래프가 사용자용 메시지를 선택할 수 있게 한다.
 """
 
 from __future__ import annotations
@@ -24,9 +25,11 @@ logger = logging.getLogger(__name__)
 
 
 class BackendError(RuntimeError):
-    """Safe error abstraction that never stores or exposes a session Cookie."""
+    """Cookie를 보관하지 않고 그래프가 처리할 오류 코드만 담는 예외."""
 
     def __init__(self, code: str, message: str, status_code: int | None = None):
+        """사용자 메시지와 안전한 상태 코드만 예외 객체에 보관한다."""
+
         super().__init__(message)
         self.code = code
         self.message = message
@@ -34,7 +37,7 @@ class BackendError(RuntimeError):
 
 
 class BackendClient:
-    """Call only authenticated Java endpoints owned by the current user."""
+    """현재 로그인 사용자의 Java endpoint만 호출하는 비동기 client."""
 
     def __init__(
         self,
@@ -42,6 +45,8 @@ class BackendClient:
         timeout_seconds: float = 10.0,
         transport: httpx.AsyncBaseTransport | None = None,
     ):
+        """공통 base URL·timeout을 가진 비동기 HTTP client를 준비한다."""
+
         self._client = httpx.AsyncClient(
             base_url=base_url.rstrip("/"),
             timeout=timeout_seconds,
@@ -49,10 +54,14 @@ class BackendClient:
         )
 
     async def aclose(self) -> None:
+        """공유 httpx client를 닫아 연결과 이벤트 루프 자원을 정리한다."""
+
         await self._client.aclose()
 
     @staticmethod
     def _require_cookie(cookie: str) -> str:
+        """모든 API 호출 전에 브라우저 인증 Cookie가 있는지 확인한다."""
+
         normalized = cookie.strip()
         if not normalized:
             raise BackendError("AUTH_REQUIRED", "로그인이 필요합니다.")
@@ -67,9 +76,12 @@ class BackendClient:
         params: dict[str, str] | None = None,
         payload: dict[str, Any] | None = None,
     ) -> Any:
+        """Cookie·CSRF를 붙여 요청하고 HTTP/JSON 오류를 공통 예외로 바꾼다."""
+
         session_cookie = self._require_cookie(cookie)
         headers = {"Cookie": session_cookie}
         if method.upper() in MUTATING_METHODS:
+            # Spring CSRF 토큰은 Cookie에서 읽어 헤더로도 보내야 쓰기가 허용된다.
             csrf_token = _cookie_value(session_cookie, "XSRF-TOKEN")
             if csrf_token:
                 # Spring's CookieCsrfTokenRepository stores the token URL-encoded.
@@ -93,6 +105,8 @@ class BackendClient:
             path,
             response.status_code,
         )
+        # 상태 코드를 구체적인 내부 코드로 바꿔 상위 그래프가 일관된 응답을
+        # 만들도록 한다. 원본 응답 본문은 인증 정보가 섞일 수 있어 그대로 노출하지 않는다.
         if response.status_code in (401, 403):
             raise BackendError("AUTH_REQUIRED", "로그인이 만료되었거나 권한이 없습니다.", response.status_code)
         if response.status_code == 404:
@@ -114,6 +128,8 @@ class BackendClient:
         cookie: str,
         params: dict[str, str] | None = None,
     ) -> Any:
+        """읽기 요청을 공통 JSON 경계로 전달한다."""
+
         return await self._request_json("GET", path, cookie, params=params)
 
     async def _mutate_json(
@@ -123,10 +139,12 @@ class BackendClient:
         cookie: str,
         payload: dict[str, Any] | None = None,
     ) -> Any:
+        """쓰기 요청을 공통 JSON 경계로 전달한다."""
+
         return await self._request_json(method, path, cookie, payload=payload)
 
     async def get_notice_list(self, cookie: str) -> dict[str, Any]:
-        """Read the current user's persisted eCampus notice list."""
+        """현재 사용자에게 저장된 eCampus 공지 목록을 읽는다."""
 
         result = await self._get_json("/api/ecampus/notices", cookie)
         if not isinstance(result, dict) or not isinstance(result.get("notices"), list):
@@ -143,7 +161,7 @@ class BackendClient:
         date_to: str | None = None,
         top_k: int = 6,
     ) -> dict[str, Any]:
-        """Filter persisted notices while preserving evidence fields from Java."""
+        """Java가 준 근거 필드를 보존하며 저장 공지를 필터링한다."""
 
         if not query or not query.strip():
             raise BackendError("INVALID_QUERY", "공지 검색어를 입력해 주세요.")
@@ -175,7 +193,7 @@ class BackendClient:
         notice_id: str | None = None,
         external_id: str | None = None,
     ) -> dict[str, Any]:
-        """Resolve one notice from the authenticated list; no arbitrary URL fetch."""
+        """인증된 목록에서 공지 하나를 찾고 임의 URL fetch는 허용하지 않는다."""
 
         target = (notice_id or external_id or "").strip()
         if not target:
@@ -193,7 +211,7 @@ class BackendClient:
         course_id: str | None = None,
         course_name: str | None = None,
     ) -> dict[str, Any]:
-        """Resolve one enrolled course and attach its persisted notices."""
+        """수강 과목 하나를 찾고 저장된 해당 과목 공지를 붙인다."""
 
         courses = await self._get_json("/api/courses", cookie)
         if not isinstance(courses, list):
@@ -217,7 +235,7 @@ class BackendClient:
         return {"course": course, "notices": course_notices}
 
     async def get_sync_status(self, cookie: str) -> dict[str, Any]:
-        """Return freshness metadata without exposing session credentials."""
+        """session credential 없이 공지 최신 시각과 개수를 반환한다."""
 
         source = await self.get_notice_list(cookie)
         return {"lastSyncedAt": source.get("lastSyncedAt"), "noticeCount": len(source["notices"])}
@@ -229,7 +247,7 @@ class BackendClient:
         include_completed: bool = True,
         course_ids: list[str] | None = None,
     ) -> dict[str, Any]:
-        """Read scheduled calendar items and unscheduled library/Todo items."""
+        """기간 내 시간표와 미배치 library Todo를 함께 읽는다."""
 
         query = {
             "from": planner_range.start.astimezone(UTC).isoformat().replace("+00:00", "Z"),
@@ -238,6 +256,8 @@ class BackendClient:
         }
         if course_ids:
             query["courseIds"] = ",".join(course_ids)
+        # 두 collection은 프론트가 각각 다른 영역으로 보여주므로 한 envelope로
+        # 묶어 반환한다.
         scheduled = await self._get_json("/api/calendar-items", cookie, query)
         library = await self._get_json("/api/calendar-items/library", cookie)
         if not isinstance(scheduled, list) or not isinstance(library, list):
@@ -250,7 +270,7 @@ class BackendClient:
         }
 
     async def get_todo_candidates(self, cookie: str) -> dict[str, Any]:
-        """Read every personal Todo for the update/delete candidate resolver."""
+        """수정·삭제 후보 resolver가 사용할 개인 Todo 전체를 읽는다."""
 
         result = await self._get_json("/api/todos/all", cookie)
         if not isinstance(result, list):
@@ -258,7 +278,7 @@ class BackendClient:
         return {"items": result}
 
     async def create_todo(self, cookie: str, payload: dict[str, Any]) -> dict[str, Any]:
-        """Create a scheduled Todo or an unscheduled library Todo."""
+        """마감일이 있으면 일정 Todo, 없으면 보관함 Todo를 생성한다."""
 
         title = str(payload.get("title") or "").strip()
         if not title:
@@ -272,6 +292,8 @@ class BackendClient:
         return result
 
     async def update_todo(self, cookie: str, todo_id: str, payload: dict[str, Any]) -> dict[str, Any]:
+        """제목을 포함한 Todo PATCH 요청을 실행한다."""
+
         target = str(todo_id or "").strip()
         if not target:
             raise BackendError("FIELD_REQUIRED", "Todo 식별자가 필요합니다.")
@@ -282,6 +304,8 @@ class BackendClient:
         return result
 
     async def delete_todo(self, cookie: str, todo_id: str) -> dict[str, Any]:
+        """Todo를 삭제하고 그래프가 검증할 최소 결과를 반환한다."""
+
         target = str(todo_id or "").strip()
         if not target:
             raise BackendError("FIELD_REQUIRED", "Todo 식별자가 필요합니다.")
@@ -289,6 +313,8 @@ class BackendClient:
         return {"id": target, "deleted": True}
 
     async def mutate_schedule(self, cookie: str, todo_id: str, payload: dict[str, Any]) -> dict[str, Any]:
+        """Todo를 날짜 배치·시간표 일정으로 저장하거나 배치를 해제한다."""
+
         target = str(todo_id or "").strip()
         if not target:
             raise BackendError("FIELD_REQUIRED", "Todo 식별자가 필요합니다.")
@@ -327,7 +353,7 @@ class BackendClient:
 
 
 def _cookie_value(cookie: str, name: str) -> str | None:
-    """Read one cookie pair without exposing the value to logs."""
+    """로그에 값을 남기지 않고 Cookie pair 하나를 읽는다."""
 
     for part in cookie.split(";"):
         key, separator, value = part.strip().partition("=")
@@ -337,6 +363,8 @@ def _cookie_value(cookie: str, name: str) -> str | None:
 
 
 def _todo_payload(payload: dict[str, Any], *, title: str | None = None, include_title: bool = True) -> dict[str, Any]:
+    """Agent slot을 Java Todo API가 기대하는 payload 키로 투영한다."""
+
     body: dict[str, Any] = {}
     if include_title and title is not None:
         body["title"] = title
@@ -353,6 +381,8 @@ def _todo_payload(payload: dict[str, Any], *, title: str | None = None, include_
 
 
 def _parse_datetime(value: str | datetime) -> datetime:
+    """백엔드 날짜 문자열을 서울 기준 aware datetime으로 읽는다."""
+
     if isinstance(value, datetime):
         parsed = value
     else:
@@ -363,10 +393,14 @@ def _parse_datetime(value: str | datetime) -> datetime:
 
 
 def _iso_utc(value: datetime) -> str:
+    """쓰기 payload용 datetime을 UTC ISO 문자열로 직렬화한다."""
+
     return value.astimezone(UTC).isoformat().replace("+00:00", "Z")
 
 
 def _in_date_range(value: Any, date_from: str | None, date_to: str | None) -> bool:
+    """공지 publishedAt이 선택된 양끝 범위 안에 있는지 확인한다."""
+
     if not date_from and not date_to:
         return True
     if not value:

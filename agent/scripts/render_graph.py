@@ -1,4 +1,9 @@
-"""Compile the Agent graph and export its Mermaid representation for review."""
+"""Agent 그래프를 네트워크 없이 compile하고 Mermaid로 내보내는 점검 스크립트.
+
+``GraphOnlyBackend``를 주입하므로 실제 Java API나 로그인 Cookie에 접근하지
+않는다. 노드 목록이 기대값과 다르면 즉시 실패해, 코드와 문서의 그래프 모형이
+어긋났는지 빠르게 확인할 수 있다.
+"""
 
 from __future__ import annotations
 
@@ -16,10 +21,12 @@ from serinder_agent.router import FallbackQuestionRouter
 
 
 class GraphOnlyBackend:
-    """No-op client: graph compilation must not perform a network request."""
+    """네트워크 호출 없이 그래프 compile만 허용하는 빈 백엔드 double."""
 
 
 def main() -> int:
+    """그래프를 compile하고 지정한 경로에 Mermaid 텍스트를 저장한다."""
+
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
         "--output",
@@ -29,6 +36,8 @@ def main() -> int:
     )
     args = parser.parse_args()
 
+    # compile 단계에서 실제 도구가 실행되지 않도록 fallback router와 no-op
+    # backend를 사용한다.
     graph = build_graph(
         GraphOnlyBackend(),
         "JSESSIONID=graph-compile-only",
@@ -51,6 +60,7 @@ def main() -> int:
     if missing:
         raise RuntimeError(f"graph is missing expected nodes: {sorted(missing)}")
 
+    # LangGraph가 그린 결과를 문서·리뷰에서 그대로 붙여 넣을 수 있는 mmd로 보존한다.
     mermaid = graph.get_graph().draw_mermaid()
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text(mermaid, encoding="utf-8")

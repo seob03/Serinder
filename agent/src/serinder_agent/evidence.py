@@ -1,4 +1,9 @@
-"""Deterministic evidence checks for notice and planner tool outputs."""
+"""조회 결과의 근거를 싸게 검증하는 Evidence-CRAG 보조 모듈.
+
+여기서는 답변을 생성하지 않는다. 공지에 식별자·제목이 있는지, planner 결과에
+예상 collection이 있는지처럼 결과 형태와 최소 근거만 확인해 그래프가 신뢰도
+메타데이터를 붙일 수 있게 한다.
+"""
 
 from __future__ import annotations
 
@@ -8,7 +13,7 @@ from pydantic import BaseModel, Field
 
 
 class EvidenceItem(BaseModel):
-    """A safe reference to persisted source data, never an auth credential."""
+    """인증 정보 없이 저장된 원문을 가리키는 안전한 근거 항목."""
 
     id: str
     title: str
@@ -18,7 +23,7 @@ class EvidenceItem(BaseModel):
 
 
 class EvidenceDecision(BaseModel):
-    """Evidence-CRAG result used to gate answer confidence."""
+    """답변 신뢰도를 제한하는 Evidence-CRAG 판정."""
 
     status: Literal["correct", "ambiguous", "incorrect"]
     evidence: list[EvidenceItem] = Field(default_factory=list)
@@ -26,7 +31,7 @@ class EvidenceDecision(BaseModel):
 
 
 def verify_notice_result(data: Any, query: str | None = None) -> EvidenceDecision:
-    """Accept only notice candidates with stable identity and a useful title."""
+    """안정적인 식별자와 제목이 있는 공지 후보만 근거로 인정한다."""
 
     notices = _notice_candidates(data)
     if not notices:
@@ -59,7 +64,7 @@ def verify_notice_result(data: Any, query: str | None = None) -> EvidenceDecisio
 
 
 def verify_read_results(results: dict[str, Any]) -> dict[str, EvidenceDecision]:
-    """Run a cheap deterministic verifier for each successful read tool."""
+    """성공한 read 도구별로 결정론적 근거 검증을 실행한다."""
 
     decisions: dict[str, EvidenceDecision] = {}
     for tool, data in results.items():
@@ -71,6 +76,8 @@ def verify_read_results(results: dict[str, Any]) -> dict[str, EvidenceDecision]:
 
 
 def _notice_candidates(data: Any) -> list[dict[str, Any]]:
+    """목록 응답과 단일 상세 응답을 공통 후보 목록으로 펼친다."""
+
     if isinstance(data, dict) and isinstance(data.get("notices"), list):
         return [item for item in data["notices"] if isinstance(item, dict)]
     if isinstance(data, dict) and data.get("id"):
@@ -79,6 +86,8 @@ def _notice_candidates(data: Any) -> list[dict[str, Any]]:
 
 
 def _verify_planner_result(data: Any) -> EvidenceDecision:
+    """planner 응답이 scheduled/library 두 collection을 갖는지 확인한다."""
+
     if not isinstance(data, dict):
         return EvidenceDecision(status="incorrect", reason="일정 결과가 객체가 아닙니다.")
     if not isinstance(data.get("scheduled"), list) or not isinstance(data.get("library"), list):
@@ -87,5 +96,7 @@ def _verify_planner_result(data: Any) -> EvidenceDecision:
 
 
 def _safe_url(value: Any) -> str | None:
+    """외부 링크는 HTTP(S)만 근거 URL로 보존한다."""
+
     text = str(value or "").strip()
     return text if text.startswith(("https://", "http://")) else None

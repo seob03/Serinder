@@ -1,4 +1,9 @@
-"""LangChain tools bound to the authenticated Serinder backend client."""
+"""인증된 Serinder 백엔드에 연결된 LangChain 도구 정의.
+
+각 closure는 사용자의 Cookie와 client를 캡처하지만 모델에게 Cookie나 임의 URL을
+노출하지 않는다. 그래프는 이 catalog의 도구 이름과 작업 계약만 사용하고,
+도구 내부에서 Java API payload로 변환한다.
+"""
 
 from dataclasses import dataclass
 from datetime import date, datetime, time
@@ -13,7 +18,7 @@ from .todo_resolver import rank_todo_candidates, tokenize
 
 @dataclass(frozen=True)
 class AgentTools:
-    """Bound tools. The browser Cookie is captured at construction time."""
+    """인증 client에 바인딩된 고정 도구 catalog."""
 
     academic_list: StructuredTool
     academic_search: StructuredTool
@@ -31,10 +36,15 @@ class AgentTools:
 
 
 def create_agent_tools(client: BackendClient, cookie: str) -> AgentTools:
-    """Create tools that cannot receive a user id or arbitrary backend path."""
+    """사용자 id·임의 경로를 인자로 받지 않는 도구 묶음을 생성한다."""
+
+    # 아래 함수들은 모델이 볼 수 있는 공개 schema다. 인증과 URL 조립은
+    # BackendClient로 위임해 도구가 권한 경계를 넘지 못하게 한다.
 
     @tool("academic_list", description="현재 로그인 사용자의 eCampus 공지 목록을 조회합니다.")
     async def academic_list() -> dict[str, Any]:
+        """저장된 공지 전체 목록을 읽는다."""
+
         # 인증 Cookie는 클로저에 고정하고 모델 입력에서는 제외한다.
         return await client.get_notice_list(cookie)
 
@@ -46,6 +56,8 @@ def create_agent_tools(client: BackendClient, cookie: str) -> AgentTools:
         dateTo: str | None = None,
         topK: int = 6,
     ) -> dict[str, Any]:
+        """저장 공지를 키워드·과목·기간으로 좁힌다."""
+
         # 현재 백엔드의 사용자 범위 목록을 근거로 검색 결과를 만든다.
         search = getattr(client, "search_notices", None)
         if search is not None:
@@ -58,6 +70,8 @@ def create_agent_tools(client: BackendClient, cookie: str) -> AgentTools:
         noticeId: str | None = None,
         externalId: str | None = None,
     ) -> dict[str, Any]:
+        """목록에서 승인된 식별자 하나의 원문을 찾는다."""
+
         # 임의 URL을 받지 않고 목록에 저장된 식별자만 상세 조회한다.
         detail = getattr(client, "get_notice_detail", None)
         if detail is None:
@@ -76,6 +90,8 @@ def create_agent_tools(client: BackendClient, cookie: str) -> AgentTools:
         courseId: str | None = None,
         courseName: str | None = None,
     ) -> dict[str, Any]:
+        """수강 과목 한 건과 연결된 공지를 읽는다."""
+
         resolver = getattr(client, "get_course_context", None)
         if resolver is None:
             raise BackendError("UNSUPPORTED_TOOL", "과목 조회 도구를 사용할 수 없습니다.")
@@ -90,6 +106,10 @@ def create_agent_tools(client: BackendClient, cookie: str) -> AgentTools:
         courseIds: list[str] | None = None,
         todoQuery: str | None = None,
     ) -> dict[str, Any]:
+        """선택 기간의 시간표·미배치 Todo snapshot을 조회한다."""
+
+        # 기간을 먼저 통일한 뒤 Java API를 한 번 호출하고, todoQuery가 명시된
+        # 경우에만 반환 결과를 좁힌다.
         planner_range = _planner_range(question, fromDate, toDate)
         kwargs: dict[str, Any] = {"include_completed": includeCompleted}
         if courseIds:
@@ -110,6 +130,9 @@ def create_agent_tools(client: BackendClient, cookie: str) -> AgentTools:
         toDate: str,
         includeCompleted: bool = True,
     ) -> dict[str, Any]:
+        """조회 snapshot에서 마감 항목만 정리한다."""
+
+        # planner_query 결과를 dependency로 받아 별도 네트워크 요청 없이 집계한다.
         return _summarize_deadlines(plannerData, fromDate, toDate, includeCompleted)
 
     @tool("schedule_analysis", description="조회된 일정에서 충돌과 빈 시간 슬롯을 계산합니다.")
@@ -120,10 +143,15 @@ def create_agent_tools(client: BackendClient, cookie: str) -> AgentTools:
         workingHours: dict[str, str] | None = None,
         minSlotMinutes: int = 30,
     ) -> dict[str, Any]:
+        """조회 snapshot에서 충돌과 빈 시간대를 계산한다."""
+
+        # 같은 planner snapshot을 사용해 조회 시점이 달라지는 race를 줄인다.
         return _analyze_schedule(plannerData, fromDate, toDate, workingHours, minSlotMinutes)
 
     @tool("sync_status", description="공지 동기화 시각과 저장 개수를 조회합니다.")
     async def sync_status() -> dict[str, Any]:
+        """공지 저장 개수와 마지막 동기화 시각을 반환한다."""
+
         status = getattr(client, "get_sync_status", None)
         if status is None:
             source = await client.get_notice_list(cookie)
@@ -141,6 +169,8 @@ def create_agent_tools(client: BackendClient, cookie: str) -> AgentTools:
         itemId: str | None = None,
         topK: int = 20,
     ) -> dict[str, Any]:
+        """현재 사용자의 Todo 후보를 찾아 update/delete 선택 단계로 넘긴다."""
+
         # 후보 검색은 인증된 사용자 범위에서만 수행하고, 결과 id는 그래프
         # 내부 선택 단계에서만 사용한다.
         resolver = getattr(client, "get_todo_candidates", None)
@@ -186,6 +216,10 @@ def create_agent_tools(client: BackendClient, cookie: str) -> AgentTools:
         folderId: str | None = None,
         completed: bool | None = None,
     ) -> dict[str, Any]:
+        """승인된 create/update/delete 작업을 해당 client 메서드로 위임한다."""
+
+        # operation은 CRAG가 계약으로 검증한 값이다. 승인 이후에만 호출되므로
+        # 여기서는 해당 CRUD 메서드로 분기한다.
         payload = {
             key: value
             for key, value in {
@@ -219,6 +253,9 @@ def create_agent_tools(client: BackendClient, cookie: str) -> AgentTools:
         folderId: str | None = None,
         displayOrder: int = 0,
     ) -> dict[str, Any]:
+        """승인된 Todo 배치·이동·시간표 해제 작업을 저장한다."""
+
+        # Todo 생성 뒤에는 그래프가 생성 응답의 id를 todoId에 주입한다.
         payload = {
             "operation": operation,
             "date": date,
@@ -231,11 +268,15 @@ def create_agent_tools(client: BackendClient, cookie: str) -> AgentTools:
 
     @tool("get_notice_list", description="현재 로그인 사용자의 eCampus 공지 목록을 조회합니다.")
     async def get_notice_list() -> dict[str, Any]:
+        """레거시 공지 도구 이름을 새 academic_list로 연결한다."""
+
         # 기존 도구 이름은 이전 프론트와 테스트를 위해 호환 유지한다.
         return await academic_list.ainvoke({})
 
     @tool("get_planner_items", description="질문에서 날짜 범위를 해석해 시간표와 미배치 Todo를 조회합니다.")
     async def get_planner_items(question: str) -> dict[str, Any]:
+        """레거시 planner 도구 이름으로 기간 조회를 제공한다."""
+
         # 기존 도구는 새 planner_query의 날짜 해석만 재사용한다.
         planner_range = resolve_planner_range(question)
         try:
@@ -261,6 +302,8 @@ def create_agent_tools(client: BackendClient, cookie: str) -> AgentTools:
 
 
 def _planner_range(question: str, from_date: str | None, to_date: str | None):
+    """도구 입력의 날짜·자연어 기간을 공통 PlannerRange로 변환한다."""
+
     if from_date and to_date:
         from .models import PlannerRange
 
@@ -272,7 +315,7 @@ def _planner_range(question: str, from_date: str | None, to_date: str | None):
 
 
 def _planner_boundary(value: Any, *, end: bool) -> datetime:
-    """Accept both HTML date values and timezone-aware datetime strings."""
+    """HTML date 값과 timezone-aware datetime 문자열을 모두 허용한다."""
 
     if isinstance(value, datetime):
         parsed = value
@@ -291,13 +334,15 @@ def _planner_boundary(value: Any, *, end: bool) -> datetime:
 
 
 def _filter_planner_data(data: Any, todo_query: str | None) -> Any:
-    """Limit planner collections to an explicitly requested Todo/course clue."""
+    """사용자가 명시한 Todo·과목 단서가 있을 때만 planner 결과를 필터링한다."""
 
     query_tokens = tokenize(todo_query)
     if not query_tokens or not isinstance(data, dict):
         return data
 
     def matches(item: Any) -> bool:
+        """Todo·과목 관련 토큰이 모두 하나의 결과에 존재하는지 확인한다."""
+
         if not isinstance(item, dict):
             return False
         searchable = " ".join(
@@ -324,6 +369,8 @@ def _filter_planner_data(data: Any, todo_query: str | None) -> Any:
 def _summarize_deadlines(
     planner_data: dict[str, Any], from_date: str, to_date: str, include_completed: bool
 ) -> dict[str, Any]:
+    """scheduled와 library를 합쳐 마감 시각 기준 deadline 목록을 만든다."""
+
     items = list(planner_data.get("scheduled", [])) + list(planner_data.get("library", []))
     deadlines = []
     for item in items:
@@ -343,6 +390,8 @@ def _analyze_schedule(
     working_hours: dict[str, str] | None,
     min_slot_minutes: int,
 ) -> dict[str, Any]:
+    """간단한 구버전 분석 fallback으로 일정 겹침을 계산한다."""
+
     scheduled = [item for item in planner_data.get("scheduled", []) if item.get("startsAt") and item.get("endsAt")]
     conflicts: list[dict[str, Any]] = []
     for index, left in enumerate(scheduled):

@@ -1,4 +1,9 @@
-"""Public tool factory with planner range and schedule-analysis helpers."""
+"""공개 도구 factory의 날짜·시간표 분석 보완 facade.
+
+실제 LangChain closure는 ``tools_impl.py``에서 만들고, 여기서는 날짜 입력을
+HTML date와 ISO datetime 모두로 받고 30분 격자 빈 시간·충돌을 계산하도록
+구현 모듈의 helper를 교체한다.
+"""
 
 from datetime import date, datetime, time, timedelta
 from zoneinfo import ZoneInfo
@@ -11,7 +16,7 @@ SEOUL = ZoneInfo("Asia/Seoul")
 
 
 def _parse_range_bound(value: str, timezone: ZoneInfo, *, end_of_day: bool) -> datetime:
-    """Accept both ISO datetimes and the date-only slots produced by the router."""
+    """라우터 ISO 값과 HTML date 값을 timezone-aware 경계로 변환한다."""
 
     parsed = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
     if parsed.tzinfo is None or parsed.utcoffset() is None:
@@ -22,7 +27,7 @@ def _parse_range_bound(value: str, timezone: ZoneInfo, *, end_of_day: bool) -> d
 
 
 def _planner_range(question: str, from_date: str | None, to_date: str | None):
-    """Normalize explicit date-only ranges before the original factory invokes Java."""
+    """명시 기간을 우선 사용하고 없으면 자연어 기간 resolver를 호출한다."""
 
     if from_date and to_date:
         from .models import PlannerRange
@@ -41,10 +46,12 @@ def _analyze_schedule(
     working_hours: dict[str, str] | None,
     min_slot_minutes: int,
 ) -> dict:
-    """Calculate overlap conflicts and usable slots on a 30-minute grid."""
+    """일정 겹침과 업무 시간 내 30분 단위 빈 슬롯을 계산한다."""
 
     hours = working_hours or {"start": "08:00", "end": "24:00"}
     minimum = max(1, int(min_slot_minutes or 30))
+    # 먼저 유효한 시작·종료 구간만 모아야 잘못된 일정 하나가 전체 분석을
+    # 중단시키지 않는다.
     intervals: list[tuple[datetime, datetime, str | None]] = []
     for item in planner_data.get("scheduled", []) if isinstance(planner_data, dict) else []:
         start_value = item.get("startsAt")
@@ -59,6 +66,7 @@ def _analyze_schedule(
         if end > start:
             intervals.append((start, end, str(item.get("id")) if item.get("id") else None))
 
+    # 두 구간이 서로의 끝보다 앞서 시작하면 겹치는 것으로 본다.
     conflicts: list[dict] = []
     for index, (left_start, left_end, left_id) in enumerate(intervals):
         for right_start, right_end, right_id in intervals[index + 1:]:
@@ -67,6 +75,7 @@ def _analyze_schedule(
 
     start_day = _aware_datetime(from_date).date()
     end_day = _aware_datetime(to_date).date()
+    # 날짜별로 busy 구간을 합쳐 cursor가 지나간 뒤 남은 시간을 격자로 나눈다.
     free_slots: list[dict] = []
     day = start_day
     while day <= end_day:
@@ -98,6 +107,8 @@ def _analyze_schedule(
 
 
 def _aware_datetime(value: str | datetime) -> datetime:
+    """분석에 사용하는 모든 시각을 서울 시간대 aware 값으로 통일한다."""
+
     if isinstance(value, datetime):
         parsed = value
     else:
@@ -112,6 +123,8 @@ def _aware_datetime(value: str | datetime) -> datetime:
 
 
 def _working_boundary(day: date, value: str, *, end_of_day: bool) -> datetime:
+    """업무 시작·종료 문자열을 해당 날짜의 datetime 경계로 만든다."""
+
     text = str(value or ("24:00" if end_of_day else "08:00"))
     hour, minute = (int(part) for part in text.split(":", 1))
     if hour >= 24:
@@ -120,6 +133,8 @@ def _working_boundary(day: date, value: str, *, end_of_day: bool) -> datetime:
 
 
 def _append_slots(target: list[dict], start: datetime, end: datetime, minimum: int) -> None:
+    """구간을 최소 단위만큼 반복해서 UI가 사용할 빈 슬롯으로 쪼갠다."""
+
     total = int((end - start).total_seconds() // 60)
     if total < minimum:
         return

@@ -1,4 +1,9 @@
-"""Public router API with conservative planner-intent fallback completion."""
+"""외부 호출자가 사용하는 공개 라우터 facade.
+
+구현은 ``router_impl.py``에 두고, 이 모듈은 import 호환성과 단독 마감·충돌
+질문에 대한 보수적인 fallback 보완만 담당한다. 실제 LLM 사용 여부는 Settings의
+API 키와 모델 설정으로 결정된다.
+"""
 
 from . import router_impl as _impl
 from .router_impl import *  # noqa: F401,F403 - preserve the existing public router surface
@@ -13,7 +18,7 @@ _base_fallback_intent_plan = _impl.fallback_intent_plan
 
 
 def fallback_intent_plan(question: str) -> IntentPlan:
-    """Also route standalone deadline/conflict questions to planner reads."""
+    """마감·충돌만 묻는 질문도 planner 조회 계획으로 보완한다."""
 
     plan = _base_fallback_intent_plan(question)
     if plan.intent is not AgentIntent.UNSUPPORTED:
@@ -43,6 +48,7 @@ def create_question_router(settings: Settings):
     which cannot satisfy OpenAI's strict JSON-schema ``additionalProperties`` rule.
     """
 
+    # 키가 없을 때는 네트워크를 시도하지 않고 deterministic router를 반환한다.
     if not settings.openai_api_key:
         return FallbackQuestionRouter()
 
@@ -54,6 +60,7 @@ def create_question_router(settings: Settings):
         settings.openai_agent_model,
         model_kwargs.get("reasoning_effort", "default"),
     )
+    # route plan과 HITL 재해석은 서로 다른 schema이므로 runnable도 분리한다.
     model = ChatOpenAI(**model_kwargs).with_structured_output(
         LLMRouteDecision,
         method="function_calling",
@@ -65,7 +72,7 @@ def create_question_router(settings: Settings):
     return LLMQuestionRouter(model, reinterpret_model=reinterpret_model)
 
 
-# Existing router classes resolve this global on each call, so they gain the fix too.
+# 구현 모듈의 기존 함수가 이 facade의 보완 fallback을 바라보도록 연결한다.
 _impl.fallback_intent_plan = fallback_intent_plan
 fallback_route_question = _impl.fallback_route_question
 route_question = _impl.route_question

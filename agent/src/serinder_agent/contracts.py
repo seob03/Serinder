@@ -1,4 +1,9 @@
-"""Deterministic operation contracts used by Tool-CRAG and HITL validation."""
+"""도구별 입력 계약과 안전성 검증.
+
+LLM은 ``IntentPlan``을 제안할 뿐 실행 권한을 갖지 않는다. 이 모듈의 계약표가
+도구·작업별 필수 필드를 확인하므로, 누락된 값은 HITL로 보내고 허용되지 않은
+작업은 백엔드 호출 전에 차단한다.
+"""
 
 from dataclasses import dataclass
 from typing import Any
@@ -16,6 +21,8 @@ class ToolContract:
 
 
 TOOL_CONTRACTS: dict[ToolName, ToolContract] = {
+    # 이 표가 Agent가 이해하는 고정 도구 카탈로그다. 필드를 추가할 때는
+    # 도구 함수의 인자와 함께 여기의 작업별 요구사항도 갱신해야 한다.
     ToolName.ACADEMIC_LIST: ToolContract(
         required_fields_by_operation={ToolOperation.LIST: ()}, read_only=True, risk="low"
     ),
@@ -70,7 +77,7 @@ TOOL_CONTRACTS: dict[ToolName, ToolContract] = {
 
 
 def validate_tool_call(spec: ToolCallSpec) -> ValidationResult:
-    """Validate a planned call without invoking a model or backend."""
+    """모델·백엔드를 호출하지 않고 계획 한 건의 필수 필드와 작업을 검증한다."""
 
     contract = TOOL_CONTRACTS.get(spec.tool)
     if contract is None:
@@ -110,8 +117,12 @@ def validate_tool_call(spec: ToolCallSpec) -> ValidationResult:
 
 
 def _present(value: Any) -> bool:
+    """빈 문자열과 ``None``을 제외한 실제 입력인지 판별한다."""
+
     return value is not None and (not isinstance(value, str) or bool(value.strip()))
 
 
 def _missing(value: Any) -> bool:
+    """계약 검증 관점에서 값이 누락됐는지 확인하는 반대 조건 helper."""
+
     return not _present(value)

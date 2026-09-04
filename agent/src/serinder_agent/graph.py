@@ -1,8 +1,11 @@
-"""Public LangGraph API with thread-safe query initialization.
+"""외부 호출자가 사용하는 공개 LangGraph API facade.
 
-The graph implementation lives in :mod:`graph_impl`; this small facade keeps
-the public import stable and clears one-shot fields when a thread receives a
-new question after a completed or cancelled run.
+실제 그래프 구현은 :mod:`graph_impl`에 두고, 이 얇은 facade는 공개 import
+경로를 고정한다. 완료·취소된 실행 뒤 새 질문이 들어오면 일회성 필드를
+초기화하고, 같은 thread의 resume은 기존 체크포인트에 이어 붙인다.
+
+체크포인터의 ``thread_id``가 대화 기억을 분리하고, 이 모듈은 새 질문과
+``Command(resume=...)``를 올바른 입력 형태로 만들어 내부 그래프에 전달한다.
 """
 
 from __future__ import annotations
@@ -27,7 +30,7 @@ DEFAULT_CHECKPOINTER = _impl.DEFAULT_CHECKPOINTER
 
 
 def build_graph(client, cookie: str, router=None, checkpointer=None):
-    """Compile the underlying graph while preserving the original API."""
+    """내부 그래프를 인증 client·router·checkpointer와 함께 컴파일한다."""
 
     return _impl.build_graph(client, cookie, router=router, checkpointer=checkpointer)
 
@@ -42,7 +45,7 @@ async def run_agent(
     thread_id: str | None = None,
     resume: Any | None = None,
 ) -> AgentResponse:
-    """Run or resume one conversation thread with clean per-query state."""
+    """thread를 새 질문으로 시작하거나 HITL resume 명령으로 이어간다."""
 
     request = AgentQueryRequest(question=question, thread_id=thread_id, resume=resume)
     active_thread_id = request.thread_id or uuid.uuid4().hex
@@ -54,6 +57,8 @@ async def run_agent(
     )
     graph = build_graph(client, cookie, router=router, checkpointer=checkpointer)
     config = {"configurable": {"thread_id": active_thread_id}}
+    # resume이 없으면 새 질문을 그래프 메시지로 시작하고, 있으면 같은 thread의
+    # interrupt 지점으로만 값을 전달한다.
     if request.resume is None:
         # Messages are retained for context; all execution outputs are per-query.
         graph_input: Any = {
@@ -101,6 +106,8 @@ async def run_agent(
         _log_response(response)
         return response
 
+    # interrupt는 fields/selection/approval 세 종류로 프론트에 필요한 schema를
+    # metadata로 돌려준다. 실제 대화 상태는 checkpointer에 남아 있다.
     interrupt_data = result.get("__interrupt__")
     if interrupt_data:
         interrupt_value = interrupt_data[0].value
@@ -165,7 +172,7 @@ async def run_agent(
 
 
 def _log_response(response: AgentResponse) -> None:
-    """Emit a compact terminal trace for each request without dumping user data."""
+    """민감정보 없이 최종 응답을 한 줄 trace로 남긴다."""
 
     _impl.logger.info(
         "agent-response stage=end threadId=%s status=%s intent=%s tool=%s metadataKeys=%s evidenceCount=%s",
@@ -179,7 +186,7 @@ def _log_response(response: AgentResponse) -> None:
 
 
 def _attach_evidence_verification(response: AgentResponse) -> AgentResponse:
-    """Expose deterministic read-result verification in response metadata."""
+    """응답의 읽기 결과를 다시 검증해 metadata에 상태를 붙인다."""
 
     if response.status != "completed" or response.intent in {
         AgentIntent.TODO_CREATE,
@@ -200,6 +207,8 @@ def _attach_evidence_verification(response: AgentResponse) -> AgentResponse:
 
 
 def _evidence_inputs(response: AgentResponse) -> dict[str, Any]:
+    """레거시 응답에서 Evidence verifier가 읽을 최소 입력을 만든다."""
+
     data = response.data
     if not isinstance(data, dict):
         return {}

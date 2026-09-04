@@ -1,8 +1,12 @@
-"""LangGraph orchestration for Serinder's multi-tool academic Agent.
+"""Serinder 다중 도구 학업 Agent의 LangGraph orchestration.
 
-The graph separates routing, deterministic Tool-CRAG selection, read execution,
-human approval, mutation, verification, and response formatting.  The Java
-backend remains the source of truth; this layer only coordinates calls.
+그래프는 ``라우팅 → Tool-CRAG 선택 → read 실행 → HITL 승인 → mutation →
+검증 → 응답`` 단계를 분리한다. Java 백엔드가 원본 데이터의 source of truth이고,
+이 모듈은 호출 순서·체크포인트·분기만 조정한다.
+
+읽기 도구는 의존성이 없는 같은 wave에서 병렬 실행하고, 생성 후 배치처럼
+앞선 결과가 필요한 쓰기는 순차 실행한다. ``interrupt``로 멈춘 상태도
+MemorySaver가 thread별로 보존해 다음 요청에서 이어갈 수 있다.
 """
 
 from __future__ import annotations
@@ -53,19 +57,22 @@ DEFAULT_CHECKPOINTER = MemorySaver()
 
 
 class QuestionRouter(Protocol):
+    """그래프가 요구하는 LLM/fallback 라우터 최소 인터페이스."""
+
     async def plan(self, question: str) -> IntentPlan:
-        """Return a structured multi-tool plan."""
+        """구조화된 다중 도구 계획을 반환한다."""
 
     async def reinterpret(self, request: HITLReinterpretRequest) -> HITLReinterpretation:
-        """Reinterpret one HITL reply with the suspended plan context."""
+        """중단된 계획 문맥과 HITL 답변 하나를 재해석한다."""
 
     async def classify(self, question: str) -> RouteDecision:
-        """Return the legacy single-intent result."""
+        """레거시 호출자가 사용할 단일 intent 결과를 반환한다."""
 
 
 class AgentState(MessagesState, total=False):
-    """MessagesState plus the serializable fields used by each graph node."""
+    """대화 메시지와 각 그래프 노드가 공유하는 직렬화 가능한 상태."""
 
+    # 입력·라우팅 계획: extract_plan과 select_plan이 채운다.
     question: str
     intent: AgentIntent
     router_source: str
@@ -78,18 +85,21 @@ class AgentState(MessagesState, total=False):
     missing_fields: list[str]
     ambiguous_fields: list[str]
     todo_selection_status: str
+    # 실행·검증 결과: read wave와 write 승인 이후 노드가 누적한다.
     tool_results: dict[str, Any]
     tool_errors: dict[str, str]
     mutation_results: list[dict[str, Any]]
     verification: dict[str, Any]
     evidence: list[dict[str, Any]]
     approval_state: str | None
+    # interrupt가 발생했을 때 프론트가 표시할 대기 정보다.
     pending_action: PendingAction | None
     data: Any
     error_code: str | None
     response: AgentResponse
 
 
+# read는 조회만 수행하므로 같은 wave에서 안전하게 병렬화할 수 있다.
 READ_TOOL_NAMES = {
     ToolName.ACADEMIC_LIST,
     ToolName.ACADEMIC_SEARCH,
@@ -101,6 +111,7 @@ READ_TOOL_NAMES = {
     ToolName.SYNC_STATUS,
     ToolName.TODO_RESOLVE,
 }
+# write는 사용자 승인 뒤에만 실행하고, 생성→배치처럼 순서를 보존한다.
 WRITE_TOOL_NAMES = {ToolName.TODO_MUTATION, ToolName.SCHEDULE_MUTATION}
 
 
@@ -110,7 +121,7 @@ def build_graph(
     router: QuestionRouter | None = None,
     checkpointer=None,
 ):
-    """Compile the Agent graph for one authenticated backend session."""
+    """한 인증 세션에 사용할 StateGraph를 조립하고 compile한다."""
 
     # The FastAPI app injects the configured LLM router. Direct library callers
     # and tests stay deterministic unless they explicitly provide a router.
@@ -118,8 +129,9 @@ def build_graph(
     active_tools: AgentTools = create_agent_tools(client, cookie)
     saver = checkpointer if checkpointer is not None else DEFAULT_CHECKPOINTER
 
+    # 1) 모델 또는 fallback router가 자연어를 IntentPlan으로 바꾼다.
     async def extract_plan(state: AgentState) -> dict[str, Any]:
-        """Use the LLM router when available, while retaining the old classifier API."""
+        """가능하면 LLM router를 사용하고 기존 classifier API도 호환한다."""
 
         try:
             planner = getattr(active_router, "plan", None)
@@ -153,8 +165,9 @@ def build_graph(
             "extracted_slots": dict(plan.slots),
         }
 
+    # 2) LLM 제안을 고정 계약으로 재검증해 실제 호출 목록을 만든다.
     def select_plan(state: AgentState) -> dict[str, Any]:
-        """CRAG validates fields and builds only calls from the fixed tool catalog."""
+        """CRAG가 필드를 검증하고 고정 도구 catalog에서만 호출을 만든다."""
 
         plan = state.get("intent_plan") or IntentPlan(intent=AgentIntent.UNSUPPORTED)
         decision = select_tools(plan, state)
@@ -191,8 +204,9 @@ def build_graph(
         )
         return update
 
+    # 3) 수정·삭제 대상은 후보를 보여주고 사용자의 선택을 받아야 한다.
     async def select_todo_target(state: AgentState) -> dict[str, Any]:
-        """Pause with ranked Todo candidates before an update/delete write."""
+        """수정·삭제 쓰기 전에 순위가 매겨진 Todo 후보에서 선택을 받는다."""
 
         resolver_result = state.get("tool_results", {}).get(ToolName.TODO_RESOLVE.value, {})
         raw_candidates = resolver_result.get("candidates", []) if isinstance(resolver_result, dict) else []
@@ -337,8 +351,9 @@ def build_graph(
             "messages": [HumanMessage(content=_resume_text(value))],
         }
 
+    # 4) 누락 필드는 interrupt로 묻고, 답변은 LLM 재해석 후 CRAG로 되돌린다.
     async def ask_fields(state: AgentState) -> dict[str, Any]:
-        """Pause with HITL, then merge the supplied values into the same plan."""
+        """HITL에서 멈춘 뒤 입력 값을 같은 계획에 합친다."""
 
         pending = state.get("pending_action")
         fields = list(state.get("missing_fields", []))
@@ -384,8 +399,9 @@ def build_graph(
             "messages": [HumanMessage(content=_resume_text(value))],
         }
 
+    # 5) 독립 read를 wave 단위로 병렬 실행하고 dependency가 있는 read는 다음 wave로 미룬다.
     async def execute_reads(state: AgentState) -> dict[str, Any]:
-        """Run independent reads concurrently and dependency chains in order."""
+        """독립 read는 병렬, dependency chain은 순서대로 실행한다."""
 
         calls = [
             call for call in state.get("tool_plan", ToolPlan()).calls
@@ -445,8 +461,9 @@ def build_graph(
             "evidence": _collect_evidence(results),
         }
 
+    # 6) 쓰기 전에 실제 변경 내용을 미리보기로 만들고 명시 승인을 받는다.
     def draft_mutation(state: AgentState) -> dict[str, Any]:
-        """Show a complete write preview and wait for explicit approval."""
+        """전체 write 미리보기를 보여주고 명시 승인을 기다린다."""
 
         calls = [
             call for call in state.get("tool_plan", ToolPlan()).calls
@@ -473,8 +490,9 @@ def build_graph(
             "messages": [HumanMessage(content=_resume_text(answer))],
         }
 
+    # 7) 승인된 write만 순차 적용한다. 이전 호출 결과가 다음 호출의 id가 될 수 있다.
     async def apply_mutations(state: AgentState) -> dict[str, Any]:
-        """Execute approved writes sequentially and pass a created Todo id downstream."""
+        """승인된 write를 순차 실행하고 생성 Todo id를 다음 호출에 전달한다."""
 
         calls = [
             call for call in state.get("tool_plan", ToolPlan()).calls
@@ -551,8 +569,9 @@ def build_graph(
         )
         return {"mutation_results": results}
 
+    # 8) 저장 결과를 확인한 뒤에만 성공 응답을 허용한다.
     def verify_results(state: AgentState) -> dict[str, Any]:
-        """Perform deterministic post-write checks before claiming success."""
+        """성공이라고 말하기 전에 결정론적 post-write 검증을 수행한다."""
 
         mutations = state.get("mutation_results", [])
         checks = [
@@ -571,13 +590,16 @@ def build_graph(
         )
         return {"verification": {"status": "passed" if passed else "failed", "checks": checks}}
 
+    # 9) 프론트엔드가 이해하는 AgentResponse로 마지막 변환을 한다.
     def format_result(state: AgentState) -> dict[str, Any]:
-        """Turn tool outputs and verification metadata into the stable API envelope."""
+        """도구 결과와 검증 metadata를 안정적인 API envelope로 변환한다."""
 
         response = format_state_response(state)
         return {"response": response}
 
     def route_after_selection(state: AgentState) -> str:
+        """CRAG 상태와 호출 종류에 따라 다음 그래프 노드를 선택한다."""
+
         if state.get("crag_status") == "clarify":
             return "ask_fields"
         if state.get("crag_status") != "allow":
@@ -590,10 +612,14 @@ def build_graph(
         return "format_result"
 
     def route_after_fields(state: AgentState) -> str:
+        """HITL로 보충된 필드를 다시 동일한 CRAG 검증으로 보낸다."""
+
         # Re-run CRAG with the merged HITL slots instead of bypassing validation.
         return "select_tools"
 
     def route_after_reads(state: AgentState) -> str:
+        """read 결과 뒤 Todo 선택·쓰기 승인·최종 응답 중 하나로 보낸다."""
+
         if state.get("tool_errors", {}).get(ToolName.TODO_RESOLVE.value):
             return "format_result"
         if _requires_todo_selection(state):
@@ -603,6 +629,8 @@ def build_graph(
         return "format_result"
 
     def route_after_todo_selection(state: AgentState) -> str:
+        """후보 선택 결과가 재검색인지 선택 완료인지 분기한다."""
+
         if state.get("crag_status") == "clarify":
             return "ask_fields"
         if state.get("crag_status") == "deny":
@@ -615,8 +643,12 @@ def build_graph(
         return "select_todo_target"
 
     def route_after_approval(state: AgentState) -> str:
+        """승인일 때만 apply_mutations로 진입시키고, 나머지는 종료한다."""
+
         return "apply_mutations" if state.get("approval_state") == "approved" else "format_result"
 
+    # 노드 등록과 edge 선언은 위의 함수들을 실제 실행 그래프로 연결하는
+    # 유일한 조립 구간이다. 이 아래에는 업무 로직을 넣지 않는다.
     builder = StateGraph(AgentState)
     builder.add_node("extract_plan", extract_plan)
     builder.add_node("select_tools", select_plan)
@@ -676,6 +708,8 @@ async def _invoke_read(
     results: dict[str, Any],
     errors: dict[str, str],
 ) -> tuple[bool, Any]:
+    """도구 호출 인자를 만들고 read 결과·실패 코드를 공통 형태로 반환한다."""
+
     tool = getattr(active_tools, _tool_attribute(call.tool))
     args = _tool_args(call, results)
     _log_tool_start(call, args, kind="read")
@@ -698,6 +732,8 @@ async def _invoke_read(
 
 
 def _intent_plan_from_decision(decision: RouteDecision, question: str) -> IntentPlan:
+    """레거시 단일 intent 결과를 새 다중 도구 계획으로 승격한다."""
+
     defaults = {
         AgentIntent.NOTICE_LIST: [ToolName.ACADEMIC_LIST.value],
         AgentIntent.NOTICE_SEARCH: [ToolName.ACADEMIC_SEARCH.value],
@@ -726,6 +762,8 @@ def _intent_plan_from_decision(decision: RouteDecision, question: str) -> Intent
 
 
 def _tool_attribute(tool: ToolName) -> str:
+    """enum 도구 이름을 AgentTools dataclass의 속성명으로 매핑한다."""
+
     return {
         ToolName.ACADEMIC_LIST: "academic_list",
         ToolName.ACADEMIC_SEARCH: "academic_search",
@@ -747,7 +785,7 @@ def _tool_args(
     *,
     created_id: str | None = None,
 ) -> dict[str, Any]:
-    """Translate contract field names into each Python tool's camelCase schema."""
+    """계약 필드를 각 Python 도구의 camelCase schema로 변환한다."""
 
     source = dict(call.args)
     source.pop("_tool_candidates", None)
@@ -813,7 +851,7 @@ def _tool_args(
 
 
 def _requires_todo_selection(state: AgentState | dict[str, Any]) -> bool:
-    """Return true only for update/delete plans that resolved candidates."""
+    """후보 선택이 필요한 update/delete 계획인지 확인한다."""
 
     if state.get("todo_selection_status") == "selected":
         return False
@@ -828,7 +866,7 @@ def _requires_todo_selection(state: AgentState | dict[str, Any]) -> bool:
 
 
 def _has_todo_changes(args: dict[str, Any]) -> bool:
-    """Return whether an update call contains at least one editable field."""
+    """update 호출에 하나 이상의 수정 가능 필드가 있는지 확인한다."""
 
     return any(
         args.get(key) is not None
@@ -840,7 +878,7 @@ def _has_todo_changes(args: dict[str, Any]) -> bool:
 
 
 def _public_todo_candidate(candidate: dict[str, Any]) -> dict[str, Any]:
-    """Strip internal ids and scoring details before exposing an option."""
+    """옵션을 노출하기 전에 내부 id와 점수 세부사항을 제거한다."""
 
     return {
         key: candidate.get(key)
@@ -853,7 +891,7 @@ def _public_todo_candidate(candidate: dict[str, Any]) -> dict[str, Any]:
 
 
 def _select_todo_candidate(value: Any, candidates: list[dict[str, Any]]) -> dict[str, Any] | None:
-    """Resolve an ordinal, explicit candidate title, or exact internal choice."""
+    """번호·후보 제목·내부 choice 중 하나로 후보를 선택한다."""
 
     if not candidates:
         return None
@@ -877,16 +915,22 @@ def _select_todo_candidate(value: Any, candidates: list[dict[str, Any]]) -> dict
 
 
 def _selection_text(value: Any) -> str:
+    """Todo 선택 interrupt payload에서 사용자가 입력한 자연어만 추출한다."""
+
     if isinstance(value, dict):
         return str(value.get("message") or value.get("answer") or value.get("selection") or "").strip()
     return str(value or "").strip()
 
 
 def _compact_text(value: Any) -> str:
+    """후보 제목 비교용으로 공백·문장부호를 모두 제거한다."""
+
     return re.sub(r"[^\w가-힣]+", "", str(value or "").casefold())
 
 
 def _aggregate_data(results: dict[str, Any]) -> Any:
+    """단일 결과는 그대로, 여러 결과는 프론트용 의미 있는 key로 묶는다."""
+
     if len(results) == 1:
         return next(iter(results.values()))
     if not results:
@@ -906,6 +950,8 @@ def _aggregate_data(results: dict[str, Any]) -> Any:
 
 
 def _collect_evidence(results: dict[str, Any]) -> list[dict[str, Any]]:
+    """공지 결과에서 답변 근거로 노출할 최소 식별자와 링크를 수집한다."""
+
     evidence: list[dict[str, Any]] = []
     for key, value in results.items():
         notices = value.get("notices", []) if isinstance(value, dict) else []
@@ -924,6 +970,8 @@ def _collect_evidence(results: dict[str, Any]) -> list[dict[str, Any]]:
 
 
 def _result_identifier(value: Any) -> str | None:
+    """생성 응답의 래퍼 깊이와 상관없이 Todo id를 찾아낸다."""
+
     if isinstance(value, dict):
         for key in ("id", "todoId", "itemId"):
             if value.get(key):
@@ -939,6 +987,8 @@ def _result_identifier(value: Any) -> str | None:
 
 
 def _write_preview(call: ToolCallSpec) -> dict[str, Any]:
+    """승인 interrupt에 표시할 안전한 변경 미리보기를 만든다."""
+
     raw_args = call.args
     if call.tool is ToolName.TODO_MUTATION:
         args = {
@@ -1047,7 +1097,7 @@ _FIELD_HINTS: dict[str, dict[str, Any]] = {
 
 
 def _input_schema(fields: list[str]) -> dict[str, Any]:
-    """Describe missing fields in a UI-friendly, type-aware form schema."""
+    """누락 필드를 UI가 바로 그릴 수 있는 타입 포함 form schema로 설명한다."""
 
     specs: list[dict[str, Any]] = []
     for field in fields:
@@ -1070,6 +1120,8 @@ def _input_schema(fields: list[str]) -> dict[str, Any]:
 
 
 def _planner_range_slots(question: str) -> dict[str, str]:
+    """자연어 기간을 graph 내부에서 사용할 ISO 경계 slot으로 변환한다."""
+
     planner_range = resolve_planner_range(question)
     return {
         "from": planner_range.start.isoformat(),
@@ -1078,7 +1130,7 @@ def _planner_range_slots(question: str) -> dict[str, str]:
 
 
 def _planner_form_range_slots(question: str) -> dict[str, str]:
-    """Return date-only values accepted by HTML date inputs."""
+    """HTML date input이 받을 수 있는 날짜 전용 값을 반환한다."""
 
     planner_range = resolve_planner_range(question)
     return {
@@ -1088,6 +1140,8 @@ def _planner_form_range_slots(question: str) -> dict[str, str]:
 
 
 def _clarification_question(missing: list[str], ambiguous: list[str]) -> str:
+    """누락·모호 필드에 맞는 한국어 HITL 질문을 조합한다."""
+
     fields = [*missing, *ambiguous]
     if not fields:
         return "필요한 정보를 알려주세요."
@@ -1103,6 +1157,8 @@ def _clarification_question(missing: list[str], ambiguous: list[str]) -> str:
 
 
 def _field_label(field: str) -> str:
+    """내부 필드명을 사용자에게 보여줄 짧은 한국어 라벨로 바꾼다."""
+
     return {
         "title": "Todo 제목",
         "itemId": "Todo 제목이나 과목 단서",
@@ -1121,6 +1177,8 @@ def _field_label(field: str) -> str:
     }.get(field, field)
 
 
+# LLM과 HTML form이 서로 다른 이름을 보내도 graph 내부 slot은 한 형태만
+# 사용한다. 허용 목록 밖의 key는 아래 정규화 단계에서 버린다.
 _HITL_SLOT_ALIASES = {
     "fromDate": "from",
     "toDate": "to",
@@ -1154,13 +1212,14 @@ async def _reinterpret_hitl(
     value: Any,
     existing_slots: dict[str, Any],
 ) -> tuple[dict[str, Any], str, list[str]]:
-    """Ask the configured LLM to reinterpret one HITL answer in context.
+    """설정된 LLM에 HITL 답변 하나의 문맥 재해석을 요청한다.
 
-    A fallback router has no provider call, and provider/schema failures must
-    retain the deterministic parser path so a temporary LLM outage does not
-    strand a suspended conversation.
+    fallback router는 provider를 호출하지 않으며, provider/schema 실패 시에도
+    결정론적 parser를 유지해 일시적 LLM 장애로 대화가 멈추지 않게 한다.
     """
 
+    # configured LLM router가 있으면 원래 질문·선택 Todo·추가 답변을 함께
+    # 보내고, fallback router에서는 네트워크 없이 기존 parser를 사용한다.
     reinterpreter = getattr(active_router, "reinterpret", None)
     if not callable(reinterpreter):
         logger.info(
@@ -1190,6 +1249,7 @@ async def _reinterpret_hitl(
             if isinstance(raw, HITLReinterpretation)
             else HITLReinterpretation.model_validate(raw)
         )
+        # 모델 응답도 바로 실행하지 않고 허용 key·날짜·시간을 한 번 더 정규화한다.
         slots = _normalize_reinterpreted_slots(parsed.slots, existing_slots)
         unresolved = [field for field in parsed.unresolved_fields if field in fields]
         logger.info(
@@ -1209,7 +1269,7 @@ async def _reinterpret_hitl(
 
 
 def _public_hitl_slots(slots: dict[str, Any]) -> dict[str, Any]:
-    """Keep user-visible plan context while omitting internal identifiers."""
+    """내부 식별자를 빼고 사용자 문맥에 필요한 계획 slot만 남긴다."""
 
     return {
         key: value
@@ -1219,7 +1279,7 @@ def _public_hitl_slots(slots: dict[str, Any]) -> dict[str, Any]:
 
 
 def _selected_todo_context(slots: dict[str, Any]) -> dict[str, Any] | None:
-    """Build a safe, id-free context object for update/delete HITL replies."""
+    """update/delete HITL 답변용 안전한 id-free Todo 문맥을 만든다."""
 
     context = {
         "title": slots.get("_selectedTodoTitle"),
@@ -1233,7 +1293,7 @@ def _selected_todo_context(slots: dict[str, Any]) -> dict[str, Any] | None:
 
 
 def _hitl_reply_text(value: Any) -> str:
-    """Serialize both natural replies and form-shaped resume payloads."""
+    """자연어 답변과 form 형태 resume payload를 하나의 문자열로 직렬화한다."""
 
     if isinstance(value, dict):
         for key in ("message", "answer", "reply", "text"):
@@ -1247,7 +1307,7 @@ def _hitl_reply_text(value: Any) -> str:
 
 
 def _normalize_reinterpreted_slots(raw_slots: Any, existing: dict[str, Any]) -> dict[str, Any]:
-    """Normalize LLM slot aliases without letting it inject tool internals."""
+    """LLM slot 별칭을 정리하되 도구 내부 key 주입은 허용하지 않는다."""
 
     if not isinstance(raw_slots, dict):
         return {}
@@ -1289,7 +1349,7 @@ def _normalize_reinterpreted_value(
     current: dict[str, Any],
     existing: dict[str, Any],
 ) -> Any:
-    """Coerce common date/time form values returned by the LLM."""
+    """LLM이 반환한 일반적인 날짜·시간 form 값을 canonical 형태로 바꾼다."""
 
     if key in {"from", "to"}:
         period = _parse_date_range_reply(str(value))
@@ -1321,7 +1381,7 @@ def _remaining_hitl_fields(
     slots: dict[str, Any],
     unresolved: list[str],
 ) -> list[str]:
-    """Compute fields that still block CRAG after LLM and fallback parsing."""
+    """LLM·fallback 파싱 뒤에도 CRAG를 막는 필드를 다시 계산한다."""
 
     missing: list[str] = []
     for field in fields:
@@ -1343,7 +1403,7 @@ def _resume_slots(
     fields: list[str],
     existing_slots: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """Parse structured form values and common Korean replies into contract slots."""
+    """구조화 form 값과 흔한 한국어 답변을 계약 slot으로 파싱한다."""
 
     existing = existing_slots or {}
     if isinstance(value, dict):
@@ -1390,7 +1450,7 @@ def _resume_slots(
 
 
 def _parse_natural_slots(text: str, fields: list[str], existing: dict[str, Any]) -> dict[str, Any]:
-    """Extract date, time, duration, and range values from a human reply."""
+    """사용자 답변에서 날짜·시간·duration·기간 값을 추출한다."""
 
     parsed: dict[str, Any] = {}
     if "from" in fields and "to" in fields:
@@ -1415,6 +1475,8 @@ def _normalize_resume_values(
     fields: list[str],
     existing: dict[str, Any],
 ) -> dict[str, Any]:
+    """폼으로 들어온 문자열 날짜·시간·duration을 다시 canonical 값으로 만든다."""
+
     normalized = dict(values)
     if "duration" in normalized:
         duration = _parse_duration_value(normalized["duration"])
@@ -1438,6 +1500,8 @@ def _normalize_resume_values(
 
 
 def _parse_date_range_reply(text: str) -> dict[str, str]:
+    """상대 표현·ISO·한국어·슬래시 기간 답변을 from/to slot으로 파싱한다."""
+
     normalized = (
         text.replace("이번주", "이번 주")
         .replace("다음주", "다음 주")
@@ -1476,6 +1540,8 @@ def _parse_date_range_reply(text: str) -> dict[str, str]:
 
 
 def _range_slots(start: date, end: date) -> dict[str, str]:
+    """날짜 두 개를 서울 시간대 하루 시작·끝 ISO 경계로 만든다."""
+
     return {
         "from": datetime.combine(start, time.min, tzinfo=SEOUL).isoformat(),
         "to": datetime.combine(end, time.max, tzinfo=SEOUL).isoformat(),
@@ -1483,6 +1549,8 @@ def _range_slots(start: date, end: date) -> dict[str, str]:
 
 
 def _parse_date_value(value: Any) -> str | None:
+    """자연어 날짜 하나를 ``YYYY-MM-DD``로 정규화한다."""
+
     text = str(value or "").strip().lower()
     if not text:
         return None
@@ -1514,6 +1582,8 @@ def _parse_date_value(value: Any) -> str | None:
 
 
 def _parse_start_value(value: Any, date_value: Any = None) -> str | None:
+    """오전/오후·시:분 표현을 선택 날짜의 ISO 시작 시각으로 변환한다."""
+
     text = str(value or "").strip().lower()
     if not text:
         return None
@@ -1562,6 +1632,8 @@ def _parse_start_value(value: Any, date_value: Any = None) -> str | None:
 
 
 def _parse_duration_value(value: Any) -> int | None:
+    """시간·분·숫자 입력을 분 단위 정수로 변환한다."""
+
     if isinstance(value, bool):
         return None
     if isinstance(value, (int, float)):
@@ -1645,6 +1717,8 @@ def _relative_day_shift(text: str) -> int:
 
 
 def _resume_text(value: Any) -> str:
+    """interrupt resume payload에서 사용자 답변 문자열을 꺼낸다."""
+
     if isinstance(value, str):
         return value
     if isinstance(value, dict):
@@ -1653,6 +1727,8 @@ def _resume_text(value: Any) -> str:
 
 
 def _approval_value(value: Any) -> bool | None:
+    """승인·취소 자연어 또는 boolean payload를 세 가지 상태로 해석한다."""
+
     if isinstance(value, dict):
         if "approved" in value:
             return bool(value["approved"])
@@ -1669,6 +1745,8 @@ def _approval_value(value: Any) -> bool | None:
 
 
 def _error_code(exc: Exception) -> str:
+    """백엔드 예외는 code를 유지하고 나머지는 공통 Agent 오류로 묶는다."""
+
     return exc.code if isinstance(exc, BackendError) else "AGENT_TOOL_ERROR"
 
 
@@ -1681,7 +1759,7 @@ _SENSITIVE_LOG_PATTERN = re.compile(
 
 
 def _safe_log_value(value: Any, *, key: str | None = None) -> Any:
-    """Keep trace logs useful while excluding credentials and huge user payloads."""
+    """credential과 큰 사용자 payload를 제외하면서 유용한 trace만 남긴다."""
 
     if key and key.casefold() in _SENSITIVE_LOG_KEYS:
         return "[REDACTED]"
@@ -1697,7 +1775,7 @@ def _safe_log_value(value: Any, *, key: str | None = None) -> Any:
 
 
 def _safe_error_message(exc: Exception) -> str:
-    """Expose provider diagnostics while keeping credentials out of logs."""
+    """credential을 가린 provider 진단 메시지만 로그에 노출한다."""
 
     message = str(exc).replace("\r", " ").replace("\n", " ")
     message = re.sub(r"(?i)(sk-[a-z0-9_-]+)", "[REDACTED]", message)
@@ -1710,6 +1788,8 @@ def _safe_error_message(exc: Exception) -> str:
 
 
 def _log_tool_start(call: ToolCallSpec, args: dict[str, Any], *, kind: str) -> None:
+    """도구 실행 직전에 이름·작업·안전한 인자를 단계 로그로 남긴다."""
+
     logger.info(
         "agent-tool stage=start kind=%s tool=%s operation=%s dependsOn=%s args=%s",
         kind,
@@ -1728,6 +1808,8 @@ def _log_tool_end(
     error_code: str | None = None,
     summary: dict[str, Any] | None = None,
 ) -> None:
+    """도구 종료 시 성공·실패 코드와 크기만 요약해 로그로 남긴다."""
+
     logger.info(
         "agent-tool stage=end kind=%s tool=%s operation=%s result=%s errorCode=%s summary=%s",
         kind,
@@ -1740,7 +1822,7 @@ def _log_tool_end(
 
 
 def _summarize_tool_output(value: Any) -> dict[str, Any]:
-    """Log useful counts and identifiers without dumping full academic data."""
+    """학업 원문 전체 대신 로그에 필요한 개수·식별자만 요약한다."""
 
     if isinstance(value, list):
         return {"items": len(value)}
@@ -1774,7 +1856,7 @@ async def run_agent(
     thread_id: str | None = None,
     resume: Any | None = None,
 ) -> AgentResponse:
-    """Run or resume a graph thread backed by MemorySaver."""
+    """MemorySaver thread를 새 질문으로 실행하거나 interrupt에서 재개한다."""
 
     request = AgentQueryRequest(question=question, thread_id=thread_id, resume=resume)
     active_thread_id = request.thread_id or uuid.uuid4().hex
@@ -1851,6 +1933,8 @@ async def run_agent(
 
 
 def _coerce_intent(value: Any) -> AgentIntent:
+    """체크포인트·외부 입력의 값을 유효한 AgentIntent로 안전하게 복원한다."""
+
     try:
         return value if isinstance(value, AgentIntent) else AgentIntent(value)
     except (ValueError, TypeError):

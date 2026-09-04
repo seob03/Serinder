@@ -1,4 +1,9 @@
-"""LLM-first intent and slot routing with a deterministic offline fallback."""
+"""자연어를 다중 도구 실행 계획으로 바꾸는 라우터 구현.
+
+가능하면 ``with_structured_output`` LLM이 intent·toolCandidates·operation·slots를
+채우고, API 키·네트워크·스키마 문제가 있으면 같은 입력을 deterministic
+fallback parser가 처리한다. 두 경로 모두 최종 실행 권한은 Tool-CRAG에 있다.
+"""
 
 from __future__ import annotations
 
@@ -26,6 +31,7 @@ from .todo_resolver import clean_target_query, tokenize
 
 logger = logging.getLogger(__name__)
 
+# 최초 질문의 의도와 도구 후보를 뽑는 prompt. 실제 쓰기나 백엔드 접근은 하지 않는다.
 ROUTER_SYSTEM_PROMPT = """
 너는 Serinder 학업 도우미의 실행 계획 라우터다.
 질문에서 intent, toolCandidates, operation, slots, constraints를 구조화한다.
@@ -48,6 +54,7 @@ intent=todo_create, operation=create로 분류하고 todo_mutation → schedule_
 두 도구를 순서대로 제안한다. 기존 Todo를 옮기는 요청에만 intent=schedule_mutation을 사용한다.
 """.strip()
 
+# interrupt 뒤의 짧은 답변을 원래 질문 문맥과 함께 slot으로 복원하는 prompt다.
 HITL_REINTERPRET_SYSTEM_PROMPT = """
 너는 Serinder 학업 도우미의 HITL 답변 재해석기다.
 원래 질문, Agent가 부족하다고 판단한 필드, 기존 계획, 선택된 Todo, 사용자의 추가 답변을 함께 읽고
@@ -67,12 +74,14 @@ HITL_REINTERPRET_SYSTEM_PROMPT = """
 
 
 class StructuredRouterModel(Protocol):
+    """LangChain structured runnable이 제공해야 하는 최소 비동기 인터페이스."""
+
     async def ainvoke(self, messages: list[Any]) -> Any:
-        """Return an object that can be validated as LLMRouteDecision."""
+        """LLMRouteDecision으로 검증할 수 있는 구조화 결과를 반환한다."""
 
 
 def fallback_intent_plan(question: str) -> IntentPlan:
-    """Build a conservative plan for local development and provider outages."""
+    """LLM 없이도 로컬 개발과 provider 장애를 버티는 보수적 계획을 만든다."""
 
     text = question.strip().lower()
     has_notice = any(word in text for word in ("공지", "공지사항", "안내", "게시글"))
@@ -89,6 +98,8 @@ def fallback_intent_plan(question: str) -> IntentPlan:
     wants_sync = any(word in text for word in ("동기화", "갱신", "최신"))
     slots: dict[str, Any] = {}
 
+    # planner 관련 표현이 있으면 기본 기간을 만들되, LLM 경로와 달리 이 값은
+    # fallback의 안전한 주간 기본값이다.
     if has_planner or wants_deadline or wants_analysis or is_create or is_update or is_delete:
         planner_range = resolve_planner_range(question)
         slots.update(
@@ -106,6 +117,8 @@ def fallback_intent_plan(question: str) -> IntentPlan:
     if course_id:
         slots["courseId"] = course_id
 
+    # 변경 intent는 도구 이름뿐 아니라 CRUD operation까지 함께 반환해야 CRAG가
+    # 삭제를 create로 오해하지 않는다.
     if is_delete:
         target_query = _extract_target_query(question)
         if target_query:
@@ -182,6 +195,7 @@ def fallback_intent_plan(question: str) -> IntentPlan:
             source="fallback",
         )
 
+    # 읽기 질문은 공지·planner 도구 후보를 각각 추가한 뒤 composite intent로 묶는다.
     tool_candidates: list[str] = []
     if has_notice:
         if wants_detail and _extract_notice_identifier(question):
@@ -226,13 +240,13 @@ def fallback_intent_plan(question: str) -> IntentPlan:
 
 
 def fallback_route_question(question: str) -> AgentIntent:
-    """Return the primary intent for backward-compatible callers."""
+    """이전 호출자가 사용할 대표 intent만 반환한다."""
 
     return fallback_intent_plan(question).intent
 
 
 def route_question(question: str) -> AgentIntent:
-    """Synchronous compatibility helper for tests and offline checks."""
+    """테스트·오프라인 호출용 동기 호환 helper."""
 
     return fallback_route_question(question)
 
@@ -247,11 +261,10 @@ _PLANNER_QUERY_NOISE = {
 
 
 def _extract_planner_query(question: str) -> str | None:
-    """Extract an optional task/course qualifier from a planner question.
+    """planner 질문에서 선택적인 Todo·과목 한정어를 추출한다.
 
-    The qualifier is intentionally conservative: only text before a clear
-    planner noun (일정, Todo, 할 일) is considered, so generic range questions
-    do not accidentally filter out valid results.
+    일정·Todo·할 일처럼 planner 명사가 나오기 전의 텍스트만 사용해, 단순 기간
+    질문이 유효한 결과를 잘못 걸러내지 않도록 보수적으로 동작한다.
     """
 
     match = re.search(r"(?P<qualifier>.+?)\s*(?:일정|todo|할\s*일)", question, flags=re.IGNORECASE)
@@ -268,13 +281,14 @@ def _extract_planner_query(question: str) -> str | None:
 
 
 def supplement_intent_plan(plan: IntentPlan, question: str) -> IntentPlan:
-    """Fill only explicit, deterministic slots omitted by an LLM plan.
+    """LLM 계획에서 빠진, 원문에 명시된 결정론적 slot만 보충한다.
 
-    The provider remains responsible for intent and tool selection. This small
-    pass only recovers dates, times, ranges, and human-readable qualifiers that
-    are plainly present in the user's original sentence.
+    intent와 도구 선택 책임은 provider에 남겨 둔다. 이 단계는 원문에 분명히
+    있는 날짜·시간·기간·사람이 읽는 한정어만 복구한다.
     """
 
+    # 이 단계는 intent를 다시 결정하지 않는다. 원문에 분명히 있는 날짜·시간·
+    # 검색 단서만 기존 LLM 계획에 보충한다.
     inferred = fallback_intent_plan(question)
     slots = dict(plan.slots)
     candidates = set(plan.tool_candidates)
@@ -346,12 +360,14 @@ def supplement_intent_plan(plan: IntentPlan, question: str) -> IntentPlan:
 
 
 def _is_generic_todo_title(value: Any) -> bool:
+    """일정 하나처럼 정보가 부족한 Todo 제목인지 확인한다."""
+
     compact = re.sub(r"[^\w가-힣]+", "", str(value or "")).casefold()
     return compact in {"일정", "일정하나", "일정한개", "하나", "한개", "todo", "할일"}
 
 
 def _has_meaningful_planner_query(value: Any) -> bool:
-    """Return whether a provider-supplied planner qualifier has real clues."""
+    """provider가 준 planner 한정어에 실제 검색 단서가 있는지 확인한다."""
 
     tokens = tokenize(value)
     if not tokens:
@@ -366,6 +382,8 @@ def _has_meaningful_planner_query(value: Any) -> bool:
 
 
 def _has_explicit_planner_range(question: str) -> bool:
+    """질문에 날짜·요일·상대 기간이 실제로 언급됐는지 확인한다."""
+
     text = question.strip().lower()
     return bool(
         re.search(r"20\d{2}[-/.]\d{1,2}[-/.]\d{1,2}", text)
@@ -381,18 +399,24 @@ def _has_explicit_planner_range(question: str) -> bool:
 
 
 class FallbackQuestionRouter:
+    """외부 provider 없이 동일한 IntentPlan 계약을 반환하는 라우터."""
+
     source = "fallback"
 
     async def plan(self, question: str) -> IntentPlan:
+        """deterministic fallback 계획을 비동기 인터페이스로 반환한다."""
+
         return fallback_intent_plan(question)
 
     async def classify(self, question: str) -> RouteDecision:
+        """기존 호출자를 위해 fallback 계획의 intent만 반환한다."""
+
         plan = await self.plan(question)
         return RouteDecision(intent=plan.intent, source="fallback")
 
 
 class LLMQuestionRouter:
-    """Ask an LLM for a strict multi-tool plan and fall back on failures."""
+    """LLM에 strict 다중 도구 계획을 요청하고 실패 시 fallback으로 전환한다."""
 
     source = "llm"
 
@@ -402,6 +426,8 @@ class LLMQuestionRouter:
         fallback: FallbackQuestionRouter | None = None,
         reinterpret_model: StructuredRouterModel | None = None,
     ):
+        """route용 runnable과 HITL 재해석용 runnable을 분리해 보관한다."""
+
         self._model = model
         self._fallback = fallback or FallbackQuestionRouter()
         # The two calls have different structured-output schemas. Keep a
@@ -409,6 +435,8 @@ class LLMQuestionRouter:
         self._reinterpret_model = reinterpret_model or model
 
     async def plan(self, question: str) -> IntentPlan:
+        """최초 질문을 route schema로 구조화하고 출처를 기록한다."""
+
         try:
             raw = await self._model.ainvoke(
                 [
@@ -416,6 +444,8 @@ class LLMQuestionRouter:
                     HumanMessage(content=question),
                 ]
             )
+            # structured runnable이 이미 모델을 반환할 수도 있고 dict를 반환할
+            # 수도 있으므로 동일 Pydantic 계약으로 맞춘다.
             parsed = raw if isinstance(raw, LLMRouteDecision) else LLMRouteDecision.model_validate(raw)
             return parsed.to_intent_plan(source="llm")
         except Exception as exc:  # provider/network/schema errors must not break read-only flow
@@ -427,8 +457,10 @@ class LLMQuestionRouter:
             return await self._fallback.plan(question)
 
     async def reinterpret(self, request: HITLReinterpretRequest) -> HITLReinterpretation:
-        """Re-read a HITL answer together with the suspended plan context."""
+        """중단된 계획 문맥과 HITL 답변을 함께 읽어 구조화한다."""
 
+        # 원래 plan과 사용자의 짧은 보충 답변을 함께 보내야 "이번 주" 같은
+        # 표현이 어떤 필드에 들어갈지 모델이 판단할 수 있다.
         raw = await self._reinterpret_model.ainvoke(
             [
                 SystemMessage(content=HITL_REINTERPRET_SYSTEM_PROMPT),
@@ -455,12 +487,14 @@ class LLMQuestionRouter:
         return parsed
 
     async def classify(self, question: str) -> RouteDecision:
+        """새 다중 도구 계획에서 기존 단일 intent 결과만 추출한다."""
+
         plan = await self.plan(question)
         return RouteDecision(intent=plan.intent, source=plan.source)
 
 
 def create_question_router(settings: Settings):
-    """Create an LLM router when configured, otherwise the offline router."""
+    """API 키가 있을 때 LLM router를 만들고 없으면 offline router를 반환한다."""
 
     if not settings.openai_api_key:
         return FallbackQuestionRouter()
@@ -480,11 +514,11 @@ def create_question_router(settings: Settings):
 
 
 def _agent_model_kwargs(settings: Settings) -> dict[str, Any]:
-    """Build provider kwargs compatible with the configured Agent model.
+    """설정된 Agent 모델에 맞는 provider 인자를 만든다.
 
-    GPT-5.6 exposes an explicit reasoning budget. The router only extracts a
-    small intent/slot plan, so ``none`` keeps this high-volume call low-latency
-    and avoids sending sampling-only parameters on the reasoning path.
+    GPT-5.6은 명시적인 reasoning budget을 제공한다. 라우터는 작은 계획만
+    추출하므로 ``none``으로 latency를 낮추고 reasoning 경로에 sampling 전용
+    파라미터를 보내지 않는다.
     """
 
     kwargs: dict[str, Any] = {
@@ -500,6 +534,8 @@ def _agent_model_kwargs(settings: Settings) -> dict[str, Any]:
 
 
 def _extract_title_legacy(question: str) -> str | None:
+    """레거시 호출자를 위한 단순 Todo 제목 추출 parser."""
+
     text = question.strip()
     match = re.search(
         r"(?:todo|할\s*일)(?:을|를|로)?\s*(?P<title>.+?)(?:\s*(?:추가|생성|등록|만들어|넣어)(?:줘|주세요)?|$)",
@@ -519,6 +555,8 @@ def _extract_title_legacy(question: str) -> str | None:
 
 
 def _extract_notice_query(question: str) -> str | None:
+    """공지 검색 후보에서 검색어 부분만 추려낸다."""
+
     candidate = _extract_title(question)
     if candidate:
         return candidate
@@ -527,21 +565,27 @@ def _extract_notice_query(question: str) -> str | None:
 
 
 def _extract_identifier(question: str, prefix: str) -> str | None:
+    """문장 안의 UUID형 식별자를 찾아 내부 slot에 넣을 후보를 반환한다."""
+
     match = re.search(rf"{prefix}[-_ ]?([0-9a-f]{{8}}(?:-[0-9a-f]{{4}}){{3}}-[0-9a-f]{{12}})", question, flags=re.IGNORECASE)
     return match.group(1) if match else None
 
 
 def _extract_uuid_after_word(question: str, word: str) -> str | None:
+    """특정 단어 뒤에 적힌 UUID를 읽는다."""
+
     match = re.search(rf"{word}\s*(?:id|아이디)?\s*[:=]?\s*([0-9a-f]{{8}}(?:-[0-9a-f]{{4}}){{3}}-[0-9a-f]{{12}})", question, flags=re.IGNORECASE)
     return match.group(1) if match else None
 
 
 def _extract_notice_identifier(question: str) -> str | None:
+    """공지 또는 notice 키워드 뒤의 UUID를 찾는다."""
+
     return _extract_uuid_after_word(question, "notice") or _extract_uuid_after_word(question, "공지")
 
 
 def _extract_target_query(question: str) -> str | None:
-    """Extract the existing Todo clue separately from a new update title."""
+    """새 수정 제목과 기존 Todo 대상 단서를 분리해 추출한다."""
 
     text = question.strip()
     # In "운영체제 과제 제목을 복습으로 바꿔줘", the target is the prefix.
@@ -574,7 +618,7 @@ _WEEKDAY_OFFSETS = {
 
 
 def _extract_title(question: str) -> str | None:
-    """Extract a Todo title after removing action, date, and time context."""
+    """작업·날짜·시간 문맥을 제거하고 Todo 제목만 추출한다."""
 
     text = question.strip()
     title_change = re.search(
@@ -619,6 +663,8 @@ def _extract_title(question: str) -> str | None:
 
 
 def _schedule_requested(text: str) -> bool:
+    """질문이 Todo 생성과 함께 시간표 배치까지 요구하는지 확인한다."""
+
     return any(
         phrase in text
         for phrase in (
@@ -634,7 +680,7 @@ def _schedule_requested(text: str) -> bool:
 
 
 def _extract_schedule_slots(question: str, planner_range) -> dict[str, Any]:
-    """Extract a date and start time without inventing omitted values."""
+    """생략된 값을 임의 생성하지 않고 날짜·시작 시각만 추출한다."""
 
     text = question.strip().lower()
     target_date: date | None = None
@@ -688,7 +734,7 @@ def _extract_schedule_slots(question: str, planner_range) -> dict[str, Any]:
 
 
 def _safe_error_message(exc: Exception) -> str:
-    """Expose provider diagnosis while keeping credentials out of logs."""
+    """자격 증명을 가린 provider 진단 메시지만 로그용으로 노출한다."""
 
     message = str(exc).replace("\r", " ").replace("\n", " ")
     message = re.sub(r"(?i)(sk-[a-z0-9_-]+)", "[REDACTED]", message)

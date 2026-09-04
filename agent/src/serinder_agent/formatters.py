@@ -1,4 +1,10 @@
-"""Deterministic response formatting for single and multi-tool graph runs."""
+"""Agent 실행 결과를 프론트엔드 응답 envelope로 변환.
+
+도구는 원시 JSON을 반환하고 그래프는 여러 도구 결과를 모은다. 이 모듈은
+그 차이를 숨기고 intent별 안내 문구, 개수, 오류, 근거, 승인 상태를 일정한
+``AgentResponse`` 형태로 만든다. 답변 내용 자체를 LLM으로 다시 생성하지
+않아 같은 입력이면 같은 포맷이 나온다.
+"""
 
 from __future__ import annotations
 
@@ -15,8 +21,10 @@ def format_agent_response(
     router_source: str = "fallback",
     error_code: str | None = None,
 ) -> AgentResponse:
-    """Keep the original response contract for the existing frontend."""
+    """단일 도구의 결과를 기존 프론트엔드 계약에 맞춰 포맷한다."""
 
+    # metadata에는 화면 표시와 디버깅에 필요한 provenance를 넣고, 원문 인증
+    # 정보나 지나치게 큰 도구 payload는 넣지 않는다.
     metadata: dict[str, Any] = {"routerSource": router_source}
 
     if error_code:
@@ -67,7 +75,7 @@ def format_agent_response(
 
 
 def format_state_response(state: dict[str, Any]) -> AgentResponse:
-    """Format the complete graph state, including evidence and mutation checks."""
+    """전체 그래프 상태를 intent별 응답과 검증 메타데이터로 압축한다."""
 
     intent = _coerce_intent(state.get("intent"))
     source = state.get("router_source", "fallback")
@@ -86,6 +94,7 @@ def format_state_response(state: dict[str, Any]) -> AgentResponse:
     if verification:
         metadata["verification"] = verification
 
+    # 승인 대기 후 거절된 쓰기는 도구를 다시 호출하지 않고 취소 응답으로 끝낸다.
     if state.get("approval_state") == "rejected":
         return AgentResponse(
             intent=intent,
@@ -95,6 +104,7 @@ def format_state_response(state: dict[str, Any]) -> AgentResponse:
             evidence=evidence,
         )
 
+    # 쓰기 결과가 있으면 각 호출의 성공 여부와 저장 검증 결과를 함께 보여준다.
     mutations = state.get("mutation_results", []) or []
     if mutations:
         passed = verification.get("status") == "passed"
@@ -122,6 +132,7 @@ def format_state_response(state: dict[str, Any]) -> AgentResponse:
         )
         return response.model_copy(update={"metadata": {**response.metadata, **metadata}, "evidence": evidence})
 
+    # 읽기 응답은 단일 도구인지 composite인지에 따라 화면용 data 구조를 유지한다.
     data = state.get("data")
     if intent in {AgentIntent.NOTICE_LIST, AgentIntent.PLANNER_LIST} and len(results) == 1:
         only_tool = next(iter(results))
@@ -229,6 +240,8 @@ def format_state_response(state: dict[str, Any]) -> AgentResponse:
 
 
 def _backend_error_answer(error_code: str) -> str:
+    """백엔드 내부 오류 코드를 사용자에게 안전한 문장으로 매핑한다."""
+
     if error_code == "AUTH_REQUIRED":
         return "로그인이 필요합니다."
     if error_code == "BACKEND_TIMEOUT":
@@ -237,15 +250,21 @@ def _backend_error_answer(error_code: str) -> str:
 
 
 def _find_result(results: dict[str, Any], key: str) -> Any:
+    """여러 도구 결과 중 이름이 같은 결과를 안전하게 꺼낸다."""
+
     return results.get(key)
 
 
 def _legacy_tool_name(results: dict[str, Any], errors: dict[str, Any]) -> str | None:
+    """이전 프론트가 기대하는 도구 이름으로 단일 결과를 변환한다."""
+
     key = next(iter(results or errors), None)
     return {"academic_list": "get_notice_list", "planner_query": "get_planner_items"}.get(key, key)
 
 
 def _mutation_tool_name(mutations: list[dict[str, Any]]) -> str | None:
+    """여러 쓰기 결과가 어떤 도구였는지 응답용 이름으로 요약한다."""
+
     names = {str(item.get("tool")) for item in mutations if item.get("tool")}
     if len(names) == 1:
         return next(iter(names))
@@ -253,6 +272,8 @@ def _mutation_tool_name(mutations: list[dict[str, Any]]) -> str | None:
 
 
 def _coerce_intent(value: Any) -> AgentIntent:
+    """체크포인트에서 읽은 문자열을 안전한 AgentIntent로 복원한다."""
+
     try:
         return value if isinstance(value, AgentIntent) else AgentIntent(value)
     except (TypeError, ValueError):

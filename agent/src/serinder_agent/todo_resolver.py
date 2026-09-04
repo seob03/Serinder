@@ -1,8 +1,8 @@
-"""Deterministic Todo target resolution used before update/delete mutations.
+"""수정·삭제 전에 Todo 대상을 찾는 결정론적 resolver.
 
-The resolver deliberately runs against the authenticated user's Todo list rather
-than asking the model to invent an identifier.  It ranks lexical matches and
-keeps the internal id only until the graph applies the user's explicit choice.
+LLM에게 내부 ID를 만들게 하지 않고 인증된 사용자 Todo 목록에서 제목·과목·
+날짜의 lexical 유사도를 계산한다. 최종 선택은 그래프의 HITL 단계가 번호
+목록으로 사용자에게 확인받는다.
 """
 
 from __future__ import annotations
@@ -25,21 +25,21 @@ _ACTION_PATTERN = re.compile(
 
 
 def normalize_text(value: Any) -> str:
-    """Normalize spacing, punctuation, and Unicode variants for comparison."""
+    """비교 전에 공백·문장부호·Unicode 표기를 같은 형태로 정리한다."""
 
     text = unicodedata.normalize("NFKC", str(value or "")).casefold()
     return "".join(_TOKEN_PATTERN.findall(text))
 
 
 def tokenize(value: Any) -> list[str]:
-    """Return normalized tokens while preserving Korean and numeric suffixes."""
+    """검색어와 Todo 텍스트를 비교 가능한 토큰 목록으로 나눈다."""
 
     text = unicodedata.normalize("NFKC", str(value or "")).casefold()
     return _TOKEN_PATTERN.findall(text)
 
 
 def clean_target_query(value: Any) -> str:
-    """Remove CRUD wording and vague count words from a user target hint."""
+    """삭제·수정 명령의 동사와 모호한 수량 표현을 대상 단서에서 제거한다."""
 
     text = unicodedata.normalize("NFKC", str(value or "")).strip(" .,!?:;\"'")
     title_change = re.match(
@@ -72,7 +72,7 @@ def rank_todo_candidates(
     item_id: str | None = None,
     top_k: int = 20,
 ) -> dict[str, Any]:
-    """Rank Todo candidates and return stable, UI-ready metadata.
+    """인증된 Todo를 점수화해 상위 후보와 선택 메타데이터를 반환한다.
 
     A candidate needs either a direct id match or enough query-token overlap to
     avoid returning unrelated generic tasks such as another course's "과제".
@@ -80,6 +80,7 @@ def rank_todo_candidates(
     placing options in the API response.
     """
 
+    # 후보 수를 제한해 HITL 화면을 읽기 쉽게 하고 최종 선택은 그래프가 맡는다.
     source_items = _coerce_items(items)
     raw_query = " ".join(part for part in (query, title_hint) if part and str(part).strip())
     cleaned_query = clean_target_query(raw_query)
@@ -183,6 +184,8 @@ def rank_todo_candidates(
 
 
 def _coerce_items(value: Iterable[dict[str, Any]] | dict[str, Any]) -> list[dict[str, Any]]:
+    """백엔드의 list/items 래퍼를 resolver가 처리할 단일 목록으로 통일한다."""
+
     if isinstance(value, dict):
         for key in ("items", "todos", "scheduled", "library"):
             candidate = value.get(key)
@@ -205,6 +208,8 @@ def _is_relevant(
     title_normalized: str,
     query_normalized: str,
 ) -> bool:
+    """검색 단서와 최소 하나의 필드가 맞는 후보인지 확인한다."""
+
     if not query_tokens:
         return False
     matched = [token for token in set(query_tokens) if any(token in item for item in haystack_tokens)]
@@ -219,6 +224,8 @@ def _is_relevant(
 
 
 def _match_type(reasons: list[str], score: float) -> str:
+    """점수 근거를 UI·로그용 짧은 matchType으로 변환한다."""
+
     if "title_exact" in reasons:
         return "exact"
     if "title_contains" in reasons or "title_prefix" in reasons:
@@ -231,6 +238,8 @@ def _match_type(reasons: list[str], score: float) -> str:
 def _candidate(
     item: dict[str, Any], choice: int, score: float, reasons: list[str], match_type: str
 ) -> dict[str, Any]:
+    """원본 Todo에 선택 번호와 유사도 설명을 덧붙인다."""
+
     scheduled_date = item.get("scheduledDate") or item.get("date")
     location = "보관함" if item.get("inLibrary") is True or scheduled_date is None else "시간표"
     return {
@@ -253,6 +262,8 @@ def _candidate(
 
 
 def _date_matches(item: dict[str, Any], date_hint: str) -> bool:
+    """Todo의 대표 날짜가 사용자가 준 날짜 단서와 일치하는지 확인한다."""
+
     needle = str(date_hint).strip()
     if not needle:
         return False

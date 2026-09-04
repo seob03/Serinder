@@ -1,8 +1,8 @@
-"""Tool-CRAG selection and dependency construction.
+"""Tool-CRAG 도구 선택과 의존성 구성.
 
-The selector is intentionally deterministic. An LLM may propose tool
-candidates, but only this module can turn them into executable ToolCallSpec
-values.
+선택기는 의도적으로 결정론적이다. LLM은 후보 도구를 제안할 수 있지만,
+실행 가능한 ``ToolCallSpec``으로 바꾸는 권한은 이 모듈만 가진다. 계약에
+맞지 않는 후보는 누락 필드 질문 또는 차단 상태로 돌려보낸다.
 """
 
 from typing import Any, Literal
@@ -21,7 +21,7 @@ from .models import (
 
 
 class ToolPlanDecision(BaseModel):
-    """Decision made after relevance, field, and safety checks."""
+    """관련성·필드·안전성 검증 뒤의 Tool-CRAG 결정."""
 
     status: Literal["allow", "clarify", "deny"]
     tool_plan: ToolPlan = Field(default_factory=ToolPlan)
@@ -31,7 +31,7 @@ class ToolPlanDecision(BaseModel):
 
 
 def select_tools(plan: IntentPlan, state: dict[str, Any] | None = None) -> ToolPlanDecision:
-    """Convert an intent plan into a validated, dependency-aware tool plan."""
+    """intent 계획을 검증된 의존성 포함 도구 계획으로 변환한다."""
 
     # Some provider routers describe a new scheduled Todo as ``schedule_mutation``
     # with a PLACE action. Normalize that shape before contract validation so a
@@ -111,7 +111,7 @@ def select_tools(plan: IntentPlan, state: dict[str, Any] | None = None) -> ToolP
 
 
 def _normalize_scheduled_create(plan: IntentPlan, state: dict[str, Any] | None) -> IntentPlan:
-    """Turn an unambiguous new scheduled-item plan into create → place calls."""
+    """새 Todo와 시각이 명확하면 create → place 두 호출 계획으로 정규화한다."""
 
     if plan.intent not in {AgentIntent.SCHEDULE_MUTATION, AgentIntent.TODO_CREATE}:
         return plan
@@ -160,6 +160,8 @@ def _spec_for_tool(
     todo_action: ToolOperation | None = None,
     plan_operation: ToolOperation | None = None,
 ) -> ToolCallSpec | None:
+    """후보 이름 하나를 인자·의존성이 채워진 ToolCallSpec으로 만든다."""
+
     direct: dict[str, tuple[ToolName, ToolOperation]] = {
         "academic_list": (ToolName.ACADEMIC_LIST, ToolOperation.LIST),
         "academic_search": (ToolName.ACADEMIC_SEARCH, ToolOperation.SEARCH),
@@ -229,6 +231,8 @@ def _spec_for_tool(
 
 
 def _operation_value(value: Any, default: ToolOperation, allowed: set[ToolOperation]) -> ToolOperation:
+    """문자열 작업을 허용된 enum으로 바꾸고 잘못된 값은 안전한 기본값으로 보낸다."""
+
     if value is None:
         return default
     try:
@@ -249,7 +253,7 @@ def _resolve_todo_operation(
     plan: IntentPlan,
     slots: dict[str, Any],
 ) -> tuple[ToolOperation | None, str | None]:
-    """Resolve a Todo CRUD action without silently turning it into create."""
+    """Todo CRUD 작업을 해석하되 누락을 조용히 create로 바꾸지 않는다."""
 
     allowed = {ToolOperation.CREATE, ToolOperation.UPDATE, ToolOperation.DELETE}
     values: list[tuple[str, Any]] = []
@@ -284,7 +288,7 @@ def _resolve_todo_operation(
 
 
 def _selection_args(spec: ToolCallSpec, slots: dict[str, Any]) -> ToolCallSpec:
-    """Supply dependency placeholders while preserving runtime args."""
+    """계약 검증용 dependency placeholder를 넣고 실제 runtime 인자는 보존한다."""
 
     args = dict(spec.args)
     if spec.tool in {ToolName.DEADLINE_SUMMARY, ToolName.SCHEDULE_ANALYSIS}:
@@ -311,6 +315,8 @@ def _selection_args(spec: ToolCallSpec, slots: dict[str, Any]) -> ToolCallSpec:
 
 
 def _merge_state_slots(calls: list[ToolCallSpec], state: dict[str, Any]) -> list[ToolCallSpec]:
+    """이전 HITL 체크포인트의 slot을 새 호출 인자에 다시 합친다."""
+
     prior = state.get("extracted_slots", {}) or {}
     merged: list[ToolCallSpec] = []
     for call in calls:

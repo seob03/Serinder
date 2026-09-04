@@ -1,4 +1,9 @@
-"""Data contracts shared by the Agent API, router, tools, and graph."""
+"""Agent 전체가 공유하는 Pydantic 데이터 계약.
+
+라우터의 구조화 출력, Tool-CRAG 계획, HITL 입력, API 응답이 같은 모델을
+사용한다. 이 파일은 실행 로직이 아니라 경계에서 허용할 필드와 직렬화 이름을
+정의하는 스키마다.
+"""
 
 from datetime import datetime
 from enum import StrEnum
@@ -8,7 +13,7 @@ from pydantic import AliasChoices, BaseModel, ConfigDict, Field, field_validator
 
 
 class AgentIntent(StrEnum):
-    """User-facing intent categories used by the graph router."""
+    """그래프 라우터가 사용하는 사용자 의도 종류."""
 
     NOTICE_LIST = "notice_list"
     NOTICE_SEARCH = "notice_search"
@@ -25,7 +30,7 @@ class AgentIntent(StrEnum):
 
 
 class ToolName(StrEnum):
-    """Stable tool identifiers used in ToolCallSpec and trace metadata."""
+    """ToolCallSpec·trace에서 변하지 않는 도구 식별자."""
 
     ACADEMIC_LIST = "academic_list"
     ACADEMIC_SEARCH = "academic_search"
@@ -41,7 +46,7 @@ class ToolName(StrEnum):
 
 
 class ToolOperation(StrEnum):
-    """Operations accepted by the fixed tool catalog."""
+    """고정 도구 카탈로그가 허용하는 조회·변경 작업."""
 
     LIST = "list"
     SEARCH = "search"
@@ -61,7 +66,7 @@ class ToolOperation(StrEnum):
 
 
 class AgentQueryRequest(BaseModel):
-    """Request body accepted by POST /v1/agent/query."""
+    """POST /v1/agent/query가 받는 새 질문 또는 HITL resume 요청."""
 
     question: str
     thread_id: str | None = Field(default=None, alias="threadId")
@@ -72,6 +77,8 @@ class AgentQueryRequest(BaseModel):
     @field_validator("question")
     @classmethod
     def normalize_question(cls, value: str) -> str:
+        """빈 질문을 거부하고 앞뒤 공백을 정리한다."""
+
         normalized = value.strip()
         if not normalized:
             raise ValueError("question must not be blank")
@@ -79,7 +86,7 @@ class AgentQueryRequest(BaseModel):
 
 
 class IntentPlan(BaseModel):
-    """Structured intent, slots, and constraints proposed by the router."""
+    """라우터가 제안한 intent·도구 후보·slot·제약 계획."""
 
     intent: AgentIntent
     tool_candidates: list[str] = Field(
@@ -98,13 +105,13 @@ class IntentPlan(BaseModel):
 
     @property
     def operations(self) -> list[str]:
-        """Backward-compatible read-only alias for older integrations."""
+        """이전 연동 코드가 읽는 tool_candidates 호환 별칭."""
 
         return self.tool_candidates
 
 
 class ToolCallSpec(BaseModel):
-    """One planned call to a fixed tool."""
+    """고정 도구 한 건의 작업, 인자, 선행 의존성."""
 
     tool: ToolName
     operation: ToolOperation
@@ -113,13 +120,13 @@ class ToolCallSpec(BaseModel):
 
 
 class ToolPlan(BaseModel):
-    """Ordered tool calls selected by Tool-CRAG."""
+    """Tool-CRAG가 선택한 순서 있는 도구 호출 목록."""
 
     calls: list[ToolCallSpec] = Field(default_factory=list)
 
 
 class PendingAction(BaseModel):
-    """Serializable action draft retained while waiting for the user."""
+    """HITL 입력·선택·승인 대기 동안 체크포인트에 남기는 초안."""
 
     kind: Literal["fields", "selection", "approval"]
     question: str
@@ -128,7 +135,7 @@ class PendingAction(BaseModel):
 
 
 class ValidationResult(BaseModel):
-    """Deterministic contract validation result."""
+    """계약 검증 결과와 누락·모호 필드."""
 
     allowed: bool
     missing_fields: list[str] = Field(default_factory=list)
@@ -137,7 +144,7 @@ class ValidationResult(BaseModel):
 
 
 class PlannerRange(BaseModel):
-    """An inclusive, timezone-aware range sent to the Java calendar APIs."""
+    """Java calendar API에 전달할 inclusive timezone-aware 기간."""
 
     start: datetime
     end: datetime
@@ -145,19 +152,23 @@ class PlannerRange(BaseModel):
     @field_validator("start", "end")
     @classmethod
     def require_timezone(cls, value: datetime) -> datetime:
+        """planner 경계가 timezone 없는 datetime으로 내려가지 않게 한다."""
+
         if value.tzinfo is None or value.utcoffset() is None:
             raise ValueError("planner range must use a timezone-aware datetime")
         return value
 
     @model_validator(mode="after")
     def validate_order(self) -> "PlannerRange":
+        """종료 시각이 시작 시각보다 빠른 잘못된 범위를 거부한다."""
+
         if self.end < self.start:
             raise ValueError("planner range end must not be before start")
         return self
 
 
 class LLMRouteDecision(BaseModel):
-    """Structured output schema exposed to the LLM router."""
+    """LLM function-calling 라우터가 반환해야 하는 구조화 계획."""
 
     intent: AgentIntent
     tool_candidates: list[str] = Field(
@@ -175,6 +186,8 @@ class LLMRouteDecision(BaseModel):
     model_config = ConfigDict(populate_by_name=True)
 
     def to_intent_plan(self, source: Literal["llm", "fallback"] = "llm") -> IntentPlan:
+        """빈 후보 목록에 intent별 안전한 기본 도구를 보충한다."""
+
         tool_candidates = list(self.tool_candidates)
         if not tool_candidates:
             tool_candidates = {
@@ -208,7 +221,7 @@ class LLMRouteDecision(BaseModel):
 
 
 class HITLReinterpretRequest(BaseModel):
-    """Context sent to the LLM when a user answers a HITL prompt."""
+    """사용자 HITL 답변을 재해석할 때 LLM에 전달하는 안전한 문맥."""
 
     original_question: str = Field(alias="originalQuestion")
     pending_fields: list[str] = Field(default_factory=list, alias="pendingFields")
@@ -221,7 +234,7 @@ class HITLReinterpretRequest(BaseModel):
 
 
 class HITLReinterpretation(BaseModel):
-    """Structured values extracted from one natural-language HITL answer."""
+    """자연어 HITL 답변에서 추출한 slot과 아직 남은 필드."""
 
     slots: dict[str, Any] = Field(default_factory=dict)
     unresolved_fields: list[str] = Field(default_factory=list, alias="unresolvedFields")
@@ -231,14 +244,14 @@ class HITLReinterpretation(BaseModel):
 
 
 class RouteDecision(BaseModel):
-    """Backward-compatible router result plus provenance."""
+    """기존 단일 intent 호출자를 위한 호환 결과와 출처."""
 
     intent: AgentIntent
     source: Literal["llm", "fallback"] = "llm"
 
 
 class AgentResponse(BaseModel):
-    """Stable response envelope returned to the frontend."""
+    """프론트엔드에 반환하는 안정적인 응답 envelope."""
 
     intent: AgentIntent
     tool: str | None = None
