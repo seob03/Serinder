@@ -44,6 +44,10 @@ def select_tools(plan: IntentPlan, state: dict[str, Any] | None = None) -> ToolP
             AgentIntent.TODO_UPDATE: ["todo_resolve", "todo_mutation"],
             AgentIntent.TODO_DELETE: ["todo_resolve", "todo_mutation"],
         }.get(plan.intent, [])
+    # Summary·analysis tools consume the snapshot produced by planner_query.
+    # The LLM may mention only the final tool, so close this read dependency
+    # here instead of letting the executor report a misleading dependency cycle.
+    tool_candidates = _expand_read_dependencies(tool_candidates)
     if any(candidate == "assessment_dates" for candidate in tool_candidates):
         return ToolPlanDecision(
             status="deny",
@@ -108,6 +112,37 @@ def select_tools(plan: IntentPlan, state: dict[str, Any] | None = None) -> ToolP
     if state:
         calls = _merge_state_slots(calls, state)
     return ToolPlanDecision(status="allow", tool_plan=ToolPlan(calls=calls))
+
+
+_READ_TOOL_DEPENDENCIES: dict[str, tuple[str, ...]] = {
+    "deadline_summary": (ToolName.PLANNER_QUERY.value,),
+    "schedule_analysis": (ToolName.PLANNER_QUERY.value,),
+}
+
+
+def _expand_read_dependencies(candidates: list[str]) -> list[str]:
+    """후속 read가 요구하는 선행 도구를 순서대로 삽입하고 중복 제거한다."""
+
+    expanded: list[str] = []
+    visiting: set[str] = set()
+
+    def visit(candidate: str) -> None:
+        if candidate in expanded:
+            return
+        if candidate in visiting:
+            # Catalog dependency cycles are a programmer error; preserving the
+            # original candidate lets normal validation surface the issue.
+            return
+        visiting.add(candidate)
+        for dependency in _READ_TOOL_DEPENDENCIES.get(candidate, ()):
+            visit(dependency)
+        visiting.remove(candidate)
+        if candidate not in expanded:
+            expanded.append(candidate)
+
+    for candidate in candidates:
+        visit(candidate)
+    return expanded
 
 
 def _normalize_scheduled_create(plan: IntentPlan, state: dict[str, Any] | None) -> IntentPlan:

@@ -339,6 +339,7 @@ def _filter_planner_data(data: Any, todo_query: str | None) -> Any:
     query_tokens = tokenize(todo_query)
     if not query_tokens or not isinstance(data, dict):
         return data
+    query_token_set = set(query_tokens)
 
     def matches(item: Any) -> bool:
         """Todo·과목 관련 토큰이 모두 하나의 결과에 존재하는지 확인한다."""
@@ -355,7 +356,7 @@ def _filter_planner_data(data: Any, todo_query: str | None) -> Any:
         item_tokens = tokenize(searchable)
         return all(
             any(query_token in item_token for item_token in item_tokens)
-            for query_token in set(query_tokens)
+            for query_token in query_token_set
         )
 
     filtered = dict(data)

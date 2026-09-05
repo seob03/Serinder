@@ -11,6 +11,7 @@ from __future__ import annotations
 from typing import Any
 
 from .models import AgentIntent, AgentResponse
+from .utils import coerce_intent
 
 
 def format_agent_response(
@@ -77,7 +78,7 @@ def format_agent_response(
 def format_state_response(state: dict[str, Any]) -> AgentResponse:
     """전체 그래프 상태를 intent별 응답과 검증 메타데이터로 압축한다."""
 
-    intent = _coerce_intent(state.get("intent"))
+    intent = coerce_intent(state.get("intent"))
     source = state.get("router_source", "fallback")
     results = state.get("tool_results", {}) or {}
     errors = state.get("tool_errors", {}) or {}
@@ -168,7 +169,7 @@ def format_state_response(state: dict[str, Any]) -> AgentResponse:
         )
 
     if intent is AgentIntent.DEADLINE_SUMMARY:
-        summary = _find_result(results, "deadline_summary") or {}
+        summary = results.get("deadline_summary") or {}
         count = summary.get("count", len(summary.get("deadlines", []))) if isinstance(summary, dict) else 0
         return AgentResponse(
             intent=intent,
@@ -180,7 +181,7 @@ def format_state_response(state: dict[str, Any]) -> AgentResponse:
         )
 
     if intent is AgentIntent.SCHEDULE_ANALYSIS:
-        analysis = _find_result(results, "schedule_analysis") or {}
+        analysis = results.get("schedule_analysis") or {}
         conflicts = analysis.get("conflicts", []) if isinstance(analysis, dict) else []
         return AgentResponse(
             intent=intent,
@@ -197,13 +198,22 @@ def format_state_response(state: dict[str, Any]) -> AgentResponse:
         notice_count = len(notice_data.get("notices", [])) if isinstance(notice_data, dict) else 0
         scheduled_count = len(planner_data.get("scheduled", [])) if isinstance(planner_data, dict) else 0
         library_count = len(planner_data.get("library", [])) if isinstance(planner_data, dict) else 0
+        analysis = results.get("schedule_analysis")
+        conflicts = analysis.get("conflicts", []) if isinstance(analysis, dict) else []
+        free_slots = analysis.get("freeSlots", []) if isinstance(analysis, dict) else []
+        if isinstance(analysis, dict):
+            metadata["conflictCount"] = len(conflicts) if isinstance(conflicts, list) else 0
+            metadata["freeSlotCount"] = len(free_slots) if isinstance(free_slots, list) else 0
+        answer = (
+            f"공지 {notice_count}개와 일정 {scheduled_count}개, "
+            f"미배치 Todo {library_count}개를 확인했어요."
+        )
+        if isinstance(analysis, dict):
+            answer += f" 충돌 {metadata['conflictCount']}개와 빈 시간 {metadata['freeSlotCount']}개도 계산했어요."
         return AgentResponse(
             intent=intent,
             tool="composite_read",
-            answer=(
-                f"공지 {notice_count}개와 일정 {scheduled_count}개, "
-                f"미배치 Todo {library_count}개를 확인했어요."
-            ),
+            answer=answer,
             data=data,
             metadata=metadata,
             evidence=evidence,
@@ -249,12 +259,6 @@ def _backend_error_answer(error_code: str) -> str:
     return "백엔드 데이터를 가져오지 못했어요. 잠시 후 다시 시도해 주세요."
 
 
-def _find_result(results: dict[str, Any], key: str) -> Any:
-    """여러 도구 결과 중 이름이 같은 결과를 안전하게 꺼낸다."""
-
-    return results.get(key)
-
-
 def _legacy_tool_name(results: dict[str, Any], errors: dict[str, Any]) -> str | None:
     """이전 프론트가 기대하는 도구 이름으로 단일 결과를 변환한다."""
 
@@ -269,12 +273,3 @@ def _mutation_tool_name(mutations: list[dict[str, Any]]) -> str | None:
     if len(names) == 1:
         return next(iter(names))
     return "composite_mutation"
-
-
-def _coerce_intent(value: Any) -> AgentIntent:
-    """체크포인트에서 읽은 문자열을 안전한 AgentIntent로 복원한다."""
-
-    try:
-        return value if isinstance(value, AgentIntent) else AgentIntent(value)
-    except (TypeError, ValueError):
-        return AgentIntent.UNSUPPORTED

@@ -13,7 +13,7 @@ from pydantic import AliasChoices, BaseModel, ConfigDict, Field, field_validator
 
 
 class AgentIntent(StrEnum):
-    """그래프 라우터가 사용하는 사용자 의도 종류."""
+    """질문의 큰 의도를 구분할 때 사용하는 enum"""
 
     NOTICE_LIST = "notice_list"
     NOTICE_SEARCH = "notice_search"
@@ -30,7 +30,7 @@ class AgentIntent(StrEnum):
 
 
 class ToolName(StrEnum):
-    """ToolCallSpec·trace에서 변하지 않는 도구 식별자."""
+    """어떤 도구를 사용할지"""
 
     ACADEMIC_LIST = "academic_list"
     ACADEMIC_SEARCH = "academic_search"
@@ -46,7 +46,7 @@ class ToolName(StrEnum):
 
 
 class ToolOperation(StrEnum):
-    """고정 도구 카탈로그가 허용하는 조회·변경 작업."""
+    """사전에 정한 도구로 처리할 실제 상세 작업"""
 
     LIST = "list"
     SEARCH = "search"
@@ -68,9 +68,9 @@ class ToolOperation(StrEnum):
 class AgentQueryRequest(BaseModel):
     """POST /v1/agent/query가 받는 새 질문 또는 HITL resume 요청."""
 
-    question: str
-    thread_id: str | None = Field(default=None, alias="threadId")
-    resume: Any | None = None
+    question: str # 초기 질문 쿼리
+    thread_id: str | None = Field(default=None, alias="threadId") # for MemorySavor
+    resume: Any | None = None # HITL로 받아온 사용자 2차 답변 저장
 
     model_config = ConfigDict(populate_by_name=True)
 
@@ -88,30 +88,23 @@ class AgentQueryRequest(BaseModel):
 class IntentPlan(BaseModel):
     """라우터가 제안한 intent·도구 후보·slot·제약 계획."""
 
-    intent: AgentIntent
-    tool_candidates: list[str] = Field(
-        default_factory=list,
-        alias="toolCandidates",
-        validation_alias=AliasChoices("toolCandidates", "tool_candidates", "operations"),
+    intent: AgentIntent # 질문의 의도 분류, 위에서 정의한 ENUM 중 하나가 들어감
+    tool_candidates: list[str] = Field( # LLM의 제안한 도구 후보들 갖고 있는 리스트
+        default_factory=list, # 값 생략하면 기본 리스트 들어감
+        alias="toolCandidates", # JSON에서는 toolCandidates 라는 이름 사용
+        validation_alias=AliasChoices("toolCandidates", "tool_candidates"), # 입력으로는 2가지 이름 모두 허용
     )
-    # A CRUD/action operation is explicit so Tool-CRAG never guesses ``create``.
-    operation: ToolOperation | None = None
-    slots: dict[str, Any] = Field(default_factory=dict)
-    constraints: dict[str, Any] = Field(default_factory=dict)
-    confidence: float | None = Field(default=None, ge=0, le=1)
-    source: Literal["llm", "fallback"] = "fallback"
+    operation: ToolOperation | None = None # 작업(도구) 종류, 위에서 정의한 ENUM 사용
+    slots: dict[str, Any] = Field(default_factory=dict) # 도구 사용에 필요한 단서들
+    constraints: dict[str, Any] = Field(default_factory=dict) # 충돌 조건
+    confidence: float | None = Field(default=None, ge=0, le=1) # LLM의 신뢰도 0~1
+    source: Literal["llm", "fallback"] = "fallback" # LLM 결과를 받아온건지, LLM 연결 실패해서 fallback 된건지 구분 인자
 
     model_config = ConfigDict(populate_by_name=True)
 
-    @property
-    def operations(self) -> list[str]:
-        """이전 연동 코드가 읽는 tool_candidates 호환 별칭."""
-
-        return self.tool_candidates
-
 
 class ToolCallSpec(BaseModel):
-    """고정 도구 한 건의 작업, 인자, 선행 의존성."""
+    """도구 호출 한 건"""
 
     tool: ToolName
     operation: ToolOperation
@@ -120,7 +113,7 @@ class ToolCallSpec(BaseModel):
 
 
 class ToolPlan(BaseModel):
-    """Tool-CRAG가 선택한 순서 있는 도구 호출 목록."""
+    """여러 호출의 묶음, ToolCallSpec의 depends_on 활용"""
 
     calls: list[ToolCallSpec] = Field(default_factory=list)
 
@@ -128,7 +121,11 @@ class ToolPlan(BaseModel):
 class PendingAction(BaseModel):
     """HITL 입력·선택·승인 대기 동안 체크포인트에 남기는 초안."""
 
+    # fields : 필드가 부족하거나 (날짜/제목/검색어 등)
+    # selection : 여러 후보가 있다던가 (비슷한 Todo 후보들)
+    # approval : 승인이 필요하던가 (삭제/수정/배치 등)
     kind: Literal["fields", "selection", "approval"]
+
     question: str
     tool_plan: ToolPlan = Field(default_factory=ToolPlan)
     payload: dict[str, Any] = Field(default_factory=dict)
@@ -137,19 +134,20 @@ class PendingAction(BaseModel):
 class ValidationResult(BaseModel):
     """계약 검증 결과와 누락·모호 필드."""
 
-    allowed: bool
-    missing_fields: list[str] = Field(default_factory=list)
-    ambiguous_fields: list[str] = Field(default_factory=list)
-    reason: str | None = None
+    # 도구 계약 검사 결과를 저장 -> CRAG가 이 결과를 보고 결정함
+    allowed: bool # 도구 계약 검사 통과 여부
+    missing_fields: list[str] = Field(default_factory=list) # 빠진 내용
+    ambiguous_fields: list[str] = Field(default_factory=list) # 애매한 내용
+    reason: str | None = None # 계약 검사 결과에 대한 이유 저장 str 형태.
 
 
 class PlannerRange(BaseModel):
-    """Java calendar API에 전달할 inclusive timezone-aware 기간."""
+    """안전한 일정 조회 범위"""
 
     start: datetime
     end: datetime
 
-    @field_validator("start", "end")
+    @field_validator("start", "end") # 2가지 필드를 검사
     @classmethod
     def require_timezone(cls, value: datetime) -> datetime:
         """planner 경계가 timezone 없는 datetime으로 내려가지 않게 한다."""
@@ -168,13 +166,13 @@ class PlannerRange(BaseModel):
 
 
 class LLMRouteDecision(BaseModel):
-    """LLM function-calling 라우터가 반환해야 하는 구조화 계획."""
+    """LLM이 출력한 JSON을 LLMRouteDecision으로 검사한 뒤에 IntentPlan으로 변환"""
 
     intent: AgentIntent
     tool_candidates: list[str] = Field(
         default_factory=list,
         alias="toolCandidates",
-        validation_alias=AliasChoices("toolCandidates", "tool_candidates", "operations"),
+        validation_alias=AliasChoices("toolCandidates", "tool_candidates"),
     )
     # For mutation intents this is the concrete action (create/update/delete).
     # Read intents leave it null; Tool-CRAG only consumes it for write tools.
@@ -221,23 +219,30 @@ class LLMRouteDecision(BaseModel):
 
 
 class HITLReinterpretRequest(BaseModel):
-    """사용자 HITL 답변을 재해석할 때 LLM에 전달하는 안전한 문맥."""
-
+    """사용자 HITL 추가 답변을 해석하기 위한 정보 클래스"""
+    # 원래 질문
     original_question: str = Field(alias="originalQuestion")
+    # 아직 필요한 필드
     pending_fields: list[str] = Field(default_factory=list, alias="pendingFields")
+    # 이미 추출된 슬롯들
     existing_slots: dict[str, Any] = Field(default_factory=dict, alias="existingSlots")
+    # 사용자의 이전 답변
     user_reply: str = Field(alias="userReply")
+    # 선택된 Todo의 정보
     selected_todo: dict[str, Any] | None = Field(default=None, alias="selectedTodo")
+    # 현재 시각
     now: datetime | None = None
 
     model_config = ConfigDict(populate_by_name=True)
 
 
 class HITLReinterpretation(BaseModel):
-    """자연어 HITL 답변에서 추출한 slot과 아직 남은 필드."""
-
+    """사용자의 HITL 추가 답변의 해석 결과"""
+    # 새로 알아낸 것
     slots: dict[str, Any] = Field(default_factory=dict)
+    # 아직 해결되지 않은 것
     unresolved_fields: list[str] = Field(default_factory=list, alias="unresolvedFields")
+    # 해석에 대한 신뢰도 0~1 값
     confidence: float | None = Field(default=None, ge=0, le=1)
 
     model_config = ConfigDict(populate_by_name=True)
@@ -251,7 +256,7 @@ class RouteDecision(BaseModel):
 
 
 class AgentResponse(BaseModel):
-    """프론트엔드에 반환하는 안정적인 응답 envelope."""
+    """프론트로 나가는 최종 응답 클래스"""
 
     intent: AgentIntent
     tool: str | None = None

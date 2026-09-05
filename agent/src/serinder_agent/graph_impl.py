@@ -14,24 +14,21 @@ from __future__ import annotations
 import asyncio
 import logging
 import re
-import uuid
 from datetime import date, datetime, time, timedelta
 from typing import Any, Protocol
 
 from langchain_core.messages import HumanMessage
 from langgraph.checkpoint.memory import MemorySaver
 from langgraph.graph import END, START, MessagesState, StateGraph
-from langgraph.types import Command, interrupt
+from langgraph.types import interrupt
 
 from .backend_client import BackendError
-from .config import Settings
 from .contracts import TOOL_CONTRACTS
-from .crag import ToolPlanDecision, select_tools
+from .crag import _TODO_INTENT_OPERATIONS, select_tools
 from .date_range import SEOUL, resolve_planner_range
-from .formatters import format_agent_response, format_state_response
+from .formatters import format_state_response
 from .models import (
     AgentIntent,
-    AgentQueryRequest,
     AgentResponse,
     HITLReinterpretRequest,
     HITLReinterpretation,
@@ -45,11 +42,11 @@ from .models import (
 )
 from .router import (
     FallbackQuestionRouter,
-    create_question_router,
     fallback_intent_plan,
     supplement_intent_plan,
 )
 from .tools import AgentTools, create_agent_tools
+from .utils import safe_error_message
 
 
 logger = logging.getLogger(__name__)
@@ -101,18 +98,12 @@ class AgentState(MessagesState, total=False):
 
 # read는 조회만 수행하므로 같은 wave에서 안전하게 병렬화할 수 있다.
 READ_TOOL_NAMES = {
-    ToolName.ACADEMIC_LIST,
-    ToolName.ACADEMIC_SEARCH,
-    ToolName.ACADEMIC_DETAIL,
-    ToolName.COURSE_CONTEXT,
-    ToolName.PLANNER_QUERY,
-    ToolName.DEADLINE_SUMMARY,
-    ToolName.SCHEDULE_ANALYSIS,
-    ToolName.SYNC_STATUS,
-    ToolName.TODO_RESOLVE,
+    tool_name for tool_name, contract in TOOL_CONTRACTS.items() if contract.read_only
 }
 # write는 사용자 승인 뒤에만 실행하고, 생성→배치처럼 순서를 보존한다.
-WRITE_TOOL_NAMES = {ToolName.TODO_MUTATION, ToolName.SCHEDULE_MUTATION}
+WRITE_TOOL_NAMES = {
+    tool_name for tool_name, contract in TOOL_CONTRACTS.items() if not contract.read_only
+}
 
 
 def build_graph(
@@ -381,7 +372,7 @@ def build_graph(
         fallback_slots = _resume_slots(value, fields, slots)
         slots.update(fallback_slots)
         slots.update(llm_slots)
-        remaining_fields = _remaining_hitl_fields(fields, slots, unresolved)
+        remaining_fields = _remaining_hitl_fields(fields, slots)
         updated_plan = plan.model_copy(update={"slots": slots})
         logger.info(
             "agent-hitl stage=fields status=received source=%s values=%s unresolved=%s remaining=%s",
@@ -435,7 +426,7 @@ def build_graph(
                 {call.tool.value: call.depends_on for call in ready if call.depends_on},
             )
             outcomes = await asyncio.gather(
-                *[_invoke_read(call, active_tools, results, errors) for call in ready],
+                *[_invoke_read(call, active_tools, results) for call in ready],
                 return_exceptions=True,
             )
             for call, outcome in zip(ready, outcomes):
@@ -523,7 +514,7 @@ def build_graph(
                 )
                 continue
             args = _tool_args(call, state.get("tool_results", {}), created_id=created_id)
-            tool = getattr(active_tools, _tool_attribute(call.tool))
+            tool = getattr(active_tools, call.tool.value)
             _log_tool_start(call, args, kind="write")
             try:
                 output = await tool.ainvoke(args)
@@ -610,12 +601,6 @@ def build_graph(
         if any(call.tool in WRITE_TOOL_NAMES for call in calls):
             return "draft_mutation"
         return "format_result"
-
-    def route_after_fields(state: AgentState) -> str:
-        """HITL로 보충된 필드를 다시 동일한 CRAG 검증으로 보낸다."""
-
-        # Re-run CRAG with the merged HITL slots instead of bypassing validation.
-        return "select_tools"
 
     def route_after_reads(state: AgentState) -> str:
         """read 결과 뒤 Todo 선택·쓰기 승인·최종 응답 중 하나로 보낸다."""
@@ -706,11 +691,10 @@ async def _invoke_read(
     call: ToolCallSpec,
     active_tools: AgentTools,
     results: dict[str, Any],
-    errors: dict[str, str],
 ) -> tuple[bool, Any]:
     """도구 호출 인자를 만들고 read 결과·실패 코드를 공통 형태로 반환한다."""
 
-    tool = getattr(active_tools, _tool_attribute(call.tool))
+    tool = getattr(active_tools, call.tool.value)
     args = _tool_args(call, results)
     _log_tool_start(call, args, kind="read")
     try:
@@ -748,35 +732,13 @@ def _intent_plan_from_decision(decision: RouteDecision, question: str) -> Intent
     }
     if decision.intent is AgentIntent.COMPOSITE_READ:
         return fallback_intent_plan(question)
-    operation = {
-        AgentIntent.TODO_CREATE: ToolOperation.CREATE,
-        AgentIntent.TODO_UPDATE: ToolOperation.UPDATE,
-        AgentIntent.TODO_DELETE: ToolOperation.DELETE,
-    }.get(decision.intent)
+    operation = _TODO_INTENT_OPERATIONS.get(decision.intent)
     return IntentPlan(
         intent=decision.intent,
         tool_candidates=defaults.get(decision.intent, []),
         operation=operation,
         source=decision.source,
     )
-
-
-def _tool_attribute(tool: ToolName) -> str:
-    """enum 도구 이름을 AgentTools dataclass의 속성명으로 매핑한다."""
-
-    return {
-        ToolName.ACADEMIC_LIST: "academic_list",
-        ToolName.ACADEMIC_SEARCH: "academic_search",
-        ToolName.ACADEMIC_DETAIL: "academic_detail",
-        ToolName.COURSE_CONTEXT: "course_context",
-        ToolName.PLANNER_QUERY: "planner_query",
-        ToolName.DEADLINE_SUMMARY: "deadline_summary",
-        ToolName.SCHEDULE_ANALYSIS: "schedule_analysis",
-        ToolName.SYNC_STATUS: "sync_status",
-        ToolName.TODO_RESOLVE: "todo_resolve",
-        ToolName.TODO_MUTATION: "todo_mutation",
-        ToolName.SCHEDULE_MUTATION: "schedule_mutation",
-    }[tool]
 
 
 def _tool_args(
@@ -1263,7 +1225,7 @@ async def _reinterpret_hitl(
         logger.warning(
             "agent-hitl stage=reinterpret result=fallback errorType=%s error=%s",
             type(exc).__name__,
-            _safe_error_message(exc),
+            safe_error_message(exc),
         )
         return {}, "fallback", []
 
@@ -1379,7 +1341,6 @@ def _normalize_reinterpreted_value(
 def _remaining_hitl_fields(
     fields: list[str],
     slots: dict[str, Any],
-    unresolved: list[str],
 ) -> list[str]:
     """LLM·fallback 파싱 뒤에도 CRAG를 막는 필드를 다시 계산한다."""
 
@@ -1393,8 +1354,6 @@ def _remaining_hitl_fields(
             resolved = slots.get(field) not in (None, "")
         if not resolved:
             missing.append(field)
-    # ``unresolved`` is logged separately, but an explicitly returned value
-    # remains usable; CRAG still performs the final contract validation.
     return missing
 
 
@@ -1774,19 +1733,6 @@ def _safe_log_value(value: Any, *, key: str | None = None) -> Any:
     return value
 
 
-def _safe_error_message(exc: Exception) -> str:
-    """credential을 가린 provider 진단 메시지만 로그에 노출한다."""
-
-    message = str(exc).replace("\r", " ").replace("\n", " ")
-    message = re.sub(r"(?i)(sk-[a-z0-9_-]+)", "[REDACTED]", message)
-    message = re.sub(
-        r"(?i)(authorization|api[-_]?key|token|secret|password)(\s*[:=]\s*)[^\s,;]+",
-        r"\1\2[REDACTED]",
-        message,
-    )
-    return message if len(message) <= 240 else message[:237] + "..."
-
-
 def _log_tool_start(call: ToolCallSpec, args: dict[str, Any], *, kind: str) -> None:
     """도구 실행 직전에 이름·작업·안전한 인자를 단계 로그로 남긴다."""
 
@@ -1844,98 +1790,3 @@ def _summarize_tool_output(value: Any) -> dict[str, Any]:
         if value.get(key) is not None:
             summary[key] = value[key]
     return summary
-
-
-async def run_agent(
-    question: str,
-    cookie: str,
-    client,
-    router: QuestionRouter | None = None,
-    *,
-    checkpointer=None,
-    thread_id: str | None = None,
-    resume: Any | None = None,
-) -> AgentResponse:
-    """MemorySaver thread를 새 질문으로 실행하거나 interrupt에서 재개한다."""
-
-    request = AgentQueryRequest(question=question, thread_id=thread_id, resume=resume)
-    active_thread_id = request.thread_id or uuid.uuid4().hex
-    graph = build_graph(client, cookie, router=router, checkpointer=checkpointer)
-    config = {"configurable": {"thread_id": active_thread_id}}
-    if request.resume is None:
-        graph_input: Any = {
-            "question": request.question,
-            "messages": [HumanMessage(content=request.question)],
-        }
-    else:
-        # The response field is kept in the same conversation as the HITL answer.
-        graph_input = Command(
-            resume=request.resume,
-            update={"messages": [HumanMessage(content=_resume_text(request.resume))]},
-        )
-    try:
-        result = await graph.ainvoke(graph_input, config=config)
-    except Exception as exc:
-        logger.exception("Agent graph failed: %s", type(exc).__name__)
-        return AgentResponse(
-            intent=AgentIntent.UNSUPPORTED,
-            answer="Agent 요청을 처리하지 못했어요. 잠시 후 다시 시도해 주세요.",
-            status="error",
-            thread_id=active_thread_id,
-            metadata={"errorCode": "AGENT_GRAPH_ERROR"},
-        )
-
-    if result.get("__interrupt__"):
-        interrupt_value = result["__interrupt__"][0].value
-        interrupt_type = interrupt_value.get("type") if isinstance(interrupt_value, dict) else "fields"
-        status = "awaiting_approval" if interrupt_type == "approval" else "needs_input"
-        pending_question = (
-            interrupt_value.get("question") if isinstance(interrupt_value, dict) else str(interrupt_value)
-        )
-        metadata = {
-            "routerSource": result.get("router_source", "fallback"),
-            "hitlReinterpretSource": result.get("hitl_reinterpret_source"),
-            "missingFields": result.get("missing_fields", []),
-            "ambiguousFields": result.get("ambiguous_fields", []),
-            "cragReason": result.get("crag_reason"),
-        }
-        if metadata["hitlReinterpretSource"] is None:
-            metadata.pop("hitlReinterpretSource")
-        if isinstance(interrupt_value, dict) and interrupt_type == "todo_selection":
-            metadata.update({
-                "selectionType": "todo",
-                "candidateOptions": interrupt_value.get("candidates", []),
-            })
-        if isinstance(interrupt_value, dict) and interrupt_value.get("inputSchema"):
-            metadata["inputSchema"] = interrupt_value["inputSchema"]
-        return AgentResponse(
-            intent=_coerce_intent(result.get("intent")),
-            answer=pending_question or "추가 정보가 필요합니다.",
-            status=status,
-            thread_id=active_thread_id,
-            pending_question=pending_question,
-            tool_plan=result.get("tool_plan"),
-            metadata=metadata,
-        )
-
-    response = result.get("response")
-    if isinstance(response, AgentResponse):
-        return response.model_copy(update={"thread_id": active_thread_id})
-    if isinstance(response, dict):
-        return AgentResponse.model_validate(response).model_copy(update={"thread_id": active_thread_id})
-    return AgentResponse(
-        intent=_coerce_intent(result.get("intent")),
-        answer="Agent 응답을 만들지 못했어요.",
-        status="error",
-        thread_id=active_thread_id,
-        metadata={"errorCode": "MISSING_RESPONSE"},
-    )
-
-
-def _coerce_intent(value: Any) -> AgentIntent:
-    """체크포인트·외부 입력의 값을 유효한 AgentIntent로 안전하게 복원한다."""
-
-    try:
-        return value if isinstance(value, AgentIntent) else AgentIntent(value)
-    except (ValueError, TypeError):
-        return AgentIntent.UNSUPPORTED

@@ -88,3 +88,106 @@ def test_supplement_replaces_provider_noise_in_planner_qualifier():
     supplemented = supplement_intent_plan(provider_plan, "이번 주 시간표와 Todo 보여줘")
 
     assert "todoQuery" not in supplemented.slots
+
+
+def test_supplement_keeps_llm_semantic_planner_query_instead_of_fallback_parser():
+    provider_plan = IntentPlan(
+        intent=AgentIntent.PLANNER_LIST,
+        tool_candidates=[ToolName.PLANNER_QUERY.value],
+        slots={"todoQuery": "운영체제 과제"},
+        source="llm",
+    )
+
+    supplemented = supplement_intent_plan(provider_plan, "운영체제 과제 일정 보여줘")
+
+    assert supplemented.slots["todoQuery"] == "운영체제 과제"
+
+
+def test_supplement_removes_trailing_planner_routing_noun_from_llm_query():
+    provider_plan = IntentPlan(
+        intent=AgentIntent.PLANNER_LIST,
+        tool_candidates=[ToolName.PLANNER_QUERY.value],
+        slots={"todoQuery": "운영체제 과제 일정"},
+        source="llm",
+    )
+
+    supplemented = supplement_intent_plan(provider_plan, "운영체제 과제 일정 보여줘")
+
+    assert supplemented.slots["todoQuery"] == "운영체제 과제"
+
+
+def test_supplement_does_not_trim_meaningful_korean_word_ending_with_particle():
+    provider_plan = IntentPlan(
+        intent=AgentIntent.PLANNER_LIST,
+        tool_candidates=[ToolName.PLANNER_QUERY.value],
+        slots={"todoQuery": "수학과"},
+        source="llm",
+    )
+
+    supplemented = supplement_intent_plan(provider_plan, "수학과 일정 보여줘")
+
+    assert supplemented.slots["todoQuery"] == "수학과"
+
+
+def test_supplement_drops_structural_llm_planner_query():
+    provider_plan = IntentPlan(
+        intent=AgentIntent.PLANNER_LIST,
+        tool_candidates=[ToolName.PLANNER_QUERY.value],
+        slots={"todoQuery": "시간표에서"},
+        source="llm",
+    )
+
+    supplemented = supplement_intent_plan(provider_plan, "이번 주 시간표에서 일정 보여줘")
+
+    assert "todoQuery" not in supplemented.slots
+
+
+def test_supplement_does_not_infer_planner_query_from_original_question_for_llm_plan():
+    provider_plan = IntentPlan(
+        intent=AgentIntent.PLANNER_LIST,
+        tool_candidates=[ToolName.PLANNER_QUERY.value],
+        slots={},
+        source="llm",
+    )
+
+    supplemented = supplement_intent_plan(provider_plan, "운영체제 과제 일정 보여줘")
+
+    assert "todoQuery" not in supplemented.slots
+
+
+def test_supplement_canonicalizes_explicit_llm_date_range():
+    provider_plan = IntentPlan(
+        intent=AgentIntent.PLANNER_LIST,
+        tool_candidates=[ToolName.PLANNER_QUERY.value],
+        slots={
+            "from": "2026-08-31T00:00:00+09:00",
+            "to": "2026-09-06T23:59:59.999999+09:00",
+        },
+        source="llm",
+    )
+
+    supplemented = supplement_intent_plan(
+        provider_plan,
+        "9월 1일부터 9월 7일까지 일정 보여줘",
+    )
+
+    assert supplemented.slots["from"].startswith("2026-09-01T00:00:00")
+    assert supplemented.slots["to"].startswith("2026-09-07T23:59:59")
+
+
+def test_supplement_does_not_extract_llm_todo_title_from_original_sentence():
+    provider_plan = IntentPlan(
+        intent=AgentIntent.TODO_CREATE,
+        tool_candidates=[ToolName.TODO_MUTATION.value],
+        operation=ToolOperation.CREATE,
+        slots={
+            "date": "2026-09-03",
+            "start": "2026-09-03T10:00:00+09:00",
+            "duration": 60,
+        },
+        source="llm",
+    )
+
+    supplemented = supplement_intent_plan(provider_plan, "내일 10시에 회의 준비 일정 추가해줘")
+
+    assert "title" not in supplemented.slots

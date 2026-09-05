@@ -20,7 +20,6 @@ class Settings(BaseSettings):
     backend_timeout_seconds: float = 10.0
     # API 키가 없으면 LLM 대신 deterministic fallback router를 사용한다.
     openai_api_key: str | None = None
-    openai_chat_model: str = "gpt-4o-mini"
     # Luna is the cost-sensitive model used for high-volume intent routing.
     # Override with OPENAI_AGENT_MODEL when a different model is needed.
     openai_agent_model: str = "gpt-5.6-luna"

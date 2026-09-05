@@ -19,6 +19,39 @@ def test_crag_selects_independent_notice_and_planner_reads():
     assert all(call.depends_on == [] for call in decision.tool_plan.calls)
 
 
+def test_crag_adds_planner_dependency_for_deadline_summary_candidate():
+    plan = IntentPlan(
+        intent=AgentIntent.DEADLINE_SUMMARY,
+        tool_candidates=[ToolName.DEADLINE_SUMMARY.value],
+        slots={"from": "2026-09-07", "to": "2026-09-13"},
+    )
+
+    decision = select_tools(plan)
+
+    assert decision.status == "allow"
+    assert [call.tool for call in decision.tool_plan.calls] == [
+        ToolName.PLANNER_QUERY,
+        ToolName.DEADLINE_SUMMARY,
+    ]
+    assert decision.tool_plan.calls[1].depends_on == [ToolName.PLANNER_QUERY.value]
+
+
+def test_crag_adds_planner_dependency_for_schedule_analysis_candidate():
+    plan = IntentPlan(
+        intent=AgentIntent.SCHEDULE_ANALYSIS,
+        tool_candidates=[ToolName.SCHEDULE_ANALYSIS.value],
+        slots={"from": "2026-09-07", "to": "2026-09-13"},
+    )
+
+    decision = select_tools(plan)
+
+    assert decision.status == "allow"
+    assert [call.tool for call in decision.tool_plan.calls] == [
+        ToolName.PLANNER_QUERY,
+        ToolName.SCHEDULE_ANALYSIS,
+    ]
+
+
 def test_crag_keeps_notice_search_detail_dependency():
     plan = IntentPlan(
         intent=AgentIntent.NOTICE_SEARCH,

@@ -2,6 +2,7 @@ import pytest
 from langgraph.checkpoint.memory import MemorySaver
 
 from serinder_agent.graph import build_graph, run_agent
+from serinder_agent.formatters import format_state_response
 from serinder_agent.models import AgentIntent, IntentPlan, RouteDecision, ToolOperation
 
 
@@ -128,7 +129,23 @@ class SparseScheduledCreateRouter:
             intent=AgentIntent.TODO_CREATE,
             tool_candidates=["todo_mutation", "schedule_mutation"],
             operation=ToolOperation.CREATE,
-            slots={"date": "2026-09-04"},
+            # A real structured LLM response owns the date/time semantics;
+            # this fixture intentionally omits only the title for HITL.
+            slots={
+                "date": "2026-09-04",
+                "start": "2026-09-04T10:00:00+09:00",
+                "duration": 60,
+            },
+            source="llm",
+        )
+
+
+class SummaryRouter:
+    async def plan(self, question):
+        return IntentPlan(
+            intent=AgentIntent.DEADLINE_SUMMARY,
+            tool_candidates=["deadline_summary"],
+            slots={"from": "2026-09-07", "to": "2026-09-13"},
             source="llm",
         )
 
@@ -149,6 +166,43 @@ async def test_graph_runs_independent_reads_and_returns_composite_data():
     assert result.data["notices"]
     assert result.data["planner"]["scheduled"]
     assert backend.calls == ["academic_list", "planner_query"]
+
+
+@pytest.mark.asyncio
+async def test_graph_expands_summary_dependency_before_read_execution():
+    backend = CompositeBackend()
+
+    result = await run_agent(
+        "마감 순서대로 보여줘",
+        "JSESSIONID=abc",
+        backend,
+        router=SummaryRouter(),
+    )
+
+    assert result.status == "completed"
+    assert backend.calls == ["planner_query"]
+    assert result.metadata["toolCalls"] == ["planner_query", "deadline_summary"]
+
+
+def test_composite_response_surfaces_schedule_analysis_result():
+    response = format_state_response(
+        {
+            "intent": AgentIntent.COMPOSITE_READ,
+            "router_source": "llm",
+            "tool_results": {
+                "planner_query": {"scheduled": [{"id": "event-1"}], "library": []},
+                "schedule_analysis": {
+                    "conflicts": [{"items": ["event-1", "event-2"]}],
+                    "freeSlots": [{"start": "2026-09-07T13:00:00+09:00"}],
+                },
+            },
+            "data": {},
+        }
+    )
+
+    assert "충돌 1개" in response.answer
+    assert response.metadata["conflictCount"] == 1
+    assert response.metadata["freeSlotCount"] == 1
 
 
 @pytest.mark.asyncio
@@ -263,7 +317,7 @@ async def test_graph_exposes_form_schema_for_scheduled_todo_fields():
 
 
 @pytest.mark.asyncio
-async def test_graph_supplements_missing_schedule_slots_from_original_question():
+async def test_graph_uses_llm_schedule_slots_without_parser_supplement():
     backend = CompositeBackend()
     checkpointer = MemorySaver()
     thread_id = "scheduled-slot-supplement-thread"

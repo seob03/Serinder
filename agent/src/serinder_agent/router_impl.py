@@ -27,6 +27,7 @@ from .models import (
     ToolOperation,
 )
 from .todo_resolver import clean_target_query, tokenize
+from .utils import safe_error_message as _safe_error_message
 
 
 logger = logging.getLogger(__name__)
@@ -47,8 +48,14 @@ todo_resolve, todo_mutation, schedule_mutation이다.
 Todo 수정·삭제는 대상 제목이나 과목 단서를 targetQuery/titleHint에 담고
 todo_resolve와 todo_mutation을 함께 제안한다. 새 Todo 제목(title)과 기존 대상
 제목(targetQuery)을 혼동하지 않는다.
-일정이나 Todo 조회에서 과제·과목·키워드 같은 한정어가 있으면 선택 사항인
-slots.todoQuery에 그대로 담고, 한정어가 없으면 이 필드를 만들지 않는다.
+일정이나 Todo 조회에서 과제·과목·제목처럼 실제 항목을 가리키는 한정어가
+있을 때만 slots.todoQuery에 담는다. 기간, 날짜, 시간표, 일정, Todo, 미배치,
+보여줘·알려줘 같은 라우팅·표현 단어는 todoQuery에 절대 넣지 않는다. 한정어가
+없으면 todoQuery를 null 또는 생략한다. 예를 들어 "이번 주 시간표와 Todo"와
+"이번 주 시간표에서 충돌"은 todoQuery=null이고, "9월 1일부터 9월 7일까지
+과제 일정"은 todoQuery="과제", "운영체제 과제 일정"은
+todoQuery="운영체제 과제"다. todoQuery는 원문을 복사한 문장이 아니라 검색할
+제목·과목 단서만 반환한다.
 "회의 일정 추가"처럼 새 제목과 날짜·시각을 함께 말한 요청은
 intent=todo_create, operation=create로 분류하고 todo_mutation → schedule_mutation
 두 도구를 순서대로 제안한다. 기존 Todo를 옮기는 요청에만 intent=schedule_mutation을 사용한다.
@@ -256,7 +263,17 @@ _PLANNER_QUERY_NOISE = {
     "전체", "모든", "모두", "다", "전부", "관련", "있는", "중", "만",
     "보여줘", "보여", "알려줘", "알려", "확인", "확인해", "불러줘", "불러",
     "목록", "리스트", "기준", "순서", "마감", "기한", "이번", "다음", "지난",
-    "저번", "주", "오늘", "내일", "모레", "시간표", "캘린더", "와", "과", "및",
+    "저번", "주", "오늘", "내일", "모레", "시간표", "일정", "캘린더", "와", "과", "및",
+    "에서", "에", "으로", "로", "미배치", "배치", "공지", "공지사항",
+}
+
+# LLM이 반환한 ``todoQuery``를 실행 직전에 검사할 때만 사용하는 안전장치다.
+# 원문에서 제목을 다시 추출하지 않고, 조회 범위·라우팅 표현이 검색어로
+# 새어 나간 경우만 제거한다. 실제 과목·Todo 의미 판단은 LLM이 담당한다.
+_LLM_PLANNER_QUERY_NOISE = _PLANNER_QUERY_NOISE | {
+    "공지", "공지사항", "미배치", "배치", "조회", "기간", "날짜", "시간", "시각",
+    "빠른", "순서", "이번주", "다음주", "지난주", "저번주", "까지", "부터", "사이",
+    "에서", "에", "으로", "로", "하나", "한개", "항목", "항목들",
 }
 
 
@@ -280,16 +297,50 @@ def _extract_planner_query(question: str) -> str | None:
     return " ".join(tokens)
 
 
-def supplement_intent_plan(plan: IntentPlan, question: str) -> IntentPlan:
-    """LLM 계획에서 빠진, 원문에 명시된 결정론적 slot만 보충한다.
+def _normalize_llm_planner_query(value: Any) -> str | None:
+    """LLM Todo 검색어에서 명백한 기간·라우팅 단어만 제거한다.
 
-    intent와 도구 선택 책임은 provider에 남겨 둔다. 이 단계는 원문에 분명히
-    있는 날짜·시간·기간·사람이 읽는 한정어만 복구한다.
+    이 함수는 질문을 보고 새로운 검색어를 추론하지 않는다. LLM이 이미
+    반환한 값에 날짜 범위나 ``시간표에서`` 같은 구조적 표현이 섞였을 때만
+    계약 위반을 막는 최종 guardrail로 동작한다.
     """
 
-    # 이 단계는 intent를 다시 결정하지 않는다. 원문에 분명히 있는 날짜·시간·
-    # 검색 단서만 기존 LLM 계획에 보충한다.
-    inferred = fallback_intent_plan(question)
+    text = re.sub(r"20\d{2}[-/.]\d{1,2}[-/.]\d{1,2}", " ", str(value or ""))
+    text = re.sub(
+        r"(?:20\d{2}\s*년\s*)?\d{1,2}\s*월\s*\d{1,2}\s*일?",
+        " ",
+        text,
+    )
+    text = re.sub(r"(?:부터|까지|사이|기간|조회|범위)", " ", text)
+    cleaned: list[str] = []
+    for token in tokenize(text):
+        normalized = re.sub(r"(?:와|과|및|에서|으로|로|에|만|을|를|이|가|은|는)$", "", token)
+        # Remove a particle only when the resulting base is an explicit
+        # structural word; a real course/title such as ``수학과`` must survive.
+        if not normalized or token in _LLM_PLANNER_QUERY_NOISE or normalized in _LLM_PLANNER_QUERY_NOISE:
+            continue
+        # A token made only of a date fragment should never become a title filter.
+        if re.fullmatch(r"\d{1,2}(?:월|일)", normalized):
+            continue
+        cleaned.append(token)
+    return " ".join(dict.fromkeys(cleaned)) or None
+
+
+def supplement_intent_plan(plan: IntentPlan, question: str) -> IntentPlan:
+    """LLM 계획은 의미를 유지하고, fallback 계획만 로컬 parser로 보충한다.
+
+    ``source=llm``에서는 명시 날짜 경계의 객관적 canonicalization과
+    ``todoQuery`` 구조어 제거만 수행한다. 제목·과목·검색어를 원문에서 다시
+    추론하지 않아 LLM의 의미 판단을 로컬 parser가 덮어쓰지 않는다.
+    ``source=fallback``에서만 provider 장애 대비 parser 보완을 사용한다.
+    """
+
+    # 이 단계는 intent·도구 선택을 다시 결정하지 않는다. LLM 계획은
+    # 구조화된 의미를 유지하고, fallback 계획만 로컬 parser로 보완한다.
+    # Fallback parsing is retained for provider 장애 경로 and safe field recovery.
+    # LLM plans do not invoke it for semantic fields; missing values go through
+    # the normal CRAG/HITL clarification path instead.
+    inferred = fallback_intent_plan(question) if plan.source != "llm" else None
     slots = dict(plan.slots)
     candidates = set(plan.tool_candidates)
     planner_read = plan.intent in {
@@ -299,25 +350,54 @@ def supplement_intent_plan(plan: IntentPlan, question: str) -> IntentPlan:
         AgentIntent.COMPOSITE_READ,
     } or ToolName.PLANNER_QUERY.value in candidates
     if planner_read:
-        for key in ("from", "to"):
+        if _has_explicit_planner_range(question):
+            # Date boundaries are objective values, so canonicalize them even
+            # when a provider echoed the current week for an explicit range.
+            explicit_range = resolve_planner_range(question)
+            explicit_slots = {
+                "from": explicit_range.start.isoformat(),
+                "to": explicit_range.end.isoformat(),
+            }
+            for key in ("from", "to"):
+                if plan.source == "llm" or not slots.get(key):
+                    previous = slots.get(key)
+                    slots[key] = explicit_slots[key]
+                    if plan.source == "llm" and previous != slots[key]:
+                        logger.info(
+                            "agent-plan stage=guardrail source=llm field=%s action=canonicalize previous=%s value=%s",
+                            key,
+                            repr(previous),
+                            repr(slots[key]),
+                        )
+        elif plan.source != "llm" and inferred is not None:
             # ``resolve_planner_range`` has a current-week fallback, but that
             # default must not silently satisfy an LLM plan that intentionally
-            # omitted the period. Only merge a range when the user stated one.
-            if (
-                _has_explicit_planner_range(question)
-                and not slots.get(key)
-                and inferred.slots.get(key)
-            ):
-                slots[key] = inferred.slots[key]
-        inferred_query = inferred.slots.get("todoQuery")
-        if inferred_query:
-            # Prefer the deterministic qualifier extracted from the original
-            # sentence.  A provider may echo nearby routing words such as
-            # ``시간표와`` into todoQuery, which would otherwise hide valid
-            # planner items during the result filter.
-            slots["todoQuery"] = inferred_query
-        elif "todoQuery" in slots and not _has_meaningful_planner_query(slots["todoQuery"]):
-            slots.pop("todoQuery", None)
+            # omitted the period. Only merge a range when fallback is active.
+            for key in ("from", "to"):
+                if not slots.get(key) and inferred.slots.get(key):
+                    slots[key] = inferred.slots[key]
+        if plan.source == "llm":
+            # Never replace an LLM semantic query with the local parser's guess.
+            # Only strip obvious structural leakage from the already structured value.
+            if "todoQuery" in slots:
+                previous_query = slots.get("todoQuery")
+                normalized_query = _normalize_llm_planner_query(slots.get("todoQuery"))
+                if normalized_query:
+                    slots["todoQuery"] = normalized_query
+                else:
+                    slots.pop("todoQuery", None)
+                if previous_query != slots.get("todoQuery"):
+                    logger.info(
+                        "agent-plan stage=guardrail source=llm field=todoQuery action=structural-clean previous=%s value=%s",
+                        repr(previous_query),
+                        repr(slots.get("todoQuery")),
+                    )
+        else:
+            inferred_query = inferred.slots.get("todoQuery")
+            if inferred_query:
+                slots["todoQuery"] = inferred_query
+            elif "todoQuery" in slots and not _has_meaningful_planner_query(slots["todoQuery"]):
+                slots.pop("todoQuery", None)
 
     mutation = plan.intent in {
         AgentIntent.TODO_CREATE,
@@ -325,7 +405,9 @@ def supplement_intent_plan(plan: IntentPlan, question: str) -> IntentPlan:
         AgentIntent.TODO_DELETE,
         AgentIntent.SCHEDULE_MUTATION,
     }
-    if mutation:
+    # A provider plan is authoritative for title/target/date/time semantics.
+    # Only fallback-sourced plans receive parser-derived field recovery.
+    if mutation and plan.source != "llm" and inferred is not None:
         if plan.intent is AgentIntent.TODO_CREATE:
             if slots.get("title") and _is_generic_todo_title(slots["title"]) and not inferred.slots.get("title"):
                 # Some providers echo "일정 하나" as a title even though the
@@ -493,26 +575,6 @@ class LLMQuestionRouter:
         return RouteDecision(intent=plan.intent, source=plan.source)
 
 
-def create_question_router(settings: Settings):
-    """API 키가 있을 때 LLM router를 만들고 없으면 offline router를 반환한다."""
-
-    if not settings.openai_api_key:
-        return FallbackQuestionRouter()
-
-    from langchain_openai import ChatOpenAI
-
-    model_kwargs = _agent_model_kwargs(settings)
-    model = ChatOpenAI(**model_kwargs).with_structured_output(
-        LLMRouteDecision,
-        method="function_calling",
-    )
-    reinterpret_model = ChatOpenAI(**model_kwargs).with_structured_output(
-        HITLReinterpretation,
-        method="function_calling",
-    )
-    return LLMQuestionRouter(model, reinterpret_model=reinterpret_model)
-
-
 def _agent_model_kwargs(settings: Settings) -> dict[str, Any]:
     """설정된 Agent 모델에 맞는 provider 인자를 만든다.
 
@@ -531,27 +593,6 @@ def _agent_model_kwargs(settings: Settings) -> dict[str, Any]:
         # GPT-4.x and other non-GPT-5.6 overrides retain deterministic routing.
         kwargs["temperature"] = 0
     return kwargs
-
-
-def _extract_title_legacy(question: str) -> str | None:
-    """레거시 호출자를 위한 단순 Todo 제목 추출 parser."""
-
-    text = question.strip()
-    match = re.search(
-        r"(?:todo|할\s*일)(?:을|를|로)?\s*(?P<title>.+?)(?:\s*(?:추가|생성|등록|만들어|넣어)(?:줘|주세요)?|$)",
-        text,
-        flags=re.IGNORECASE,
-    )
-    if match:
-        candidate = match.group("title").strip(" .,!?")
-        return candidate or None
-    match = re.search(r"(?P<title>.+?)\s+(?:todo|할\s*일)\s*(?:추가|생성|등록)", text, flags=re.IGNORECASE)
-    if match:
-        candidate = match.group("title").strip(" .,!?")
-        for prefix in ("오늘", "내일", "이번 주", "다음 주"):
-            candidate = candidate.removeprefix(prefix).strip()
-        return candidate or None
-    return None
 
 
 def _extract_notice_query(question: str) -> str | None:
@@ -731,16 +772,3 @@ def _extract_schedule_slots(question: str, planner_range) -> dict[str, Any]:
     result["start"] = datetime.combine(target_date, time(hour, minute), tzinfo=SEOUL).isoformat()
     result["duration"] = 60
     return result
-
-
-def _safe_error_message(exc: Exception) -> str:
-    """자격 증명을 가린 provider 진단 메시지만 로그용으로 노출한다."""
-
-    message = str(exc).replace("\r", " ").replace("\n", " ")
-    message = re.sub(r"(?i)(sk-[a-z0-9_-]+)", "[REDACTED]", message)
-    message = re.sub(
-        r"(?i)(authorization|api[-_]?key|token|secret|password)(\s*[:=]\s*)[^\s,;]+",
-        r"\1\2[REDACTED]",
-        message,
-    )
-    return message if len(message) <= 240 else message[:237] + "..."

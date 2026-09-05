@@ -27,3 +27,17 @@ def test_unspecified_question_defaults_to_current_week():
 
     assert result.start.date().isoformat() == "2026-08-31"
     assert result.end.date().isoformat() == "2026-09-06"
+
+
+def test_explicit_korean_date_range_is_not_snapped_to_current_week():
+    result = resolve_planner_range("9월 1일부터 9월 7일까지 과제 일정", NOW)
+
+    assert result.start.date().isoformat() == "2026-09-01"
+    assert result.end.date().isoformat() == "2026-09-07"
+
+
+def test_explicit_korean_date_range_supports_longer_than_one_week():
+    result = resolve_planner_range("9월 1일부터 9월 12일까지 일정", NOW)
+
+    assert result.start.date().isoformat() == "2026-09-01"
+    assert result.end.date().isoformat() == "2026-09-12"

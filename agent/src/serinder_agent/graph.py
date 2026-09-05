@@ -14,12 +14,12 @@ import uuid
 from typing import Any
 
 from langchain_core.messages import HumanMessage
-from langgraph.checkpoint.memory import MemorySaver
 from langgraph.types import Command
 
 from . import graph_impl as _impl
 from .evidence import verify_read_results
 from .models import AgentIntent, AgentQueryRequest, AgentResponse, IntentPlan, ToolPlan
+from .utils import coerce_intent
 
 
 AgentState = _impl.AgentState
@@ -133,7 +133,7 @@ async def run_agent(
         if isinstance(interrupt_value, dict) and interrupt_value.get("inputSchema"):
             metadata["inputSchema"] = interrupt_value["inputSchema"]
         response = AgentResponse(
-            intent=_impl._coerce_intent(result.get("intent")),
+            intent=coerce_intent(result.get("intent")),
             answer=pending_question or "추가 정보가 필요합니다.",
             status=status,
             thread_id=active_thread_id,
@@ -161,7 +161,7 @@ async def run_agent(
         _log_response(final_response)
         return final_response
     final_response = AgentResponse(
-        intent=_impl._coerce_intent(result.get("intent")),
+        intent=coerce_intent(result.get("intent")),
         answer="Agent 응답을 만들지 못했어요.",
         status="error",
         thread_id=active_thread_id,

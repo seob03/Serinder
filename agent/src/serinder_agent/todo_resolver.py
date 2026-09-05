@@ -27,8 +27,7 @@ _ACTION_PATTERN = re.compile(
 def normalize_text(value: Any) -> str:
     """비교 전에 공백·문장부호·Unicode 표기를 같은 형태로 정리한다."""
 
-    text = unicodedata.normalize("NFKC", str(value or "")).casefold()
-    return "".join(_TOKEN_PATTERN.findall(text))
+    return "".join(tokenize(value))
 
 
 def tokenize(value: Any) -> list[str]:
@@ -85,6 +84,7 @@ def rank_todo_candidates(
     raw_query = " ".join(part for part in (query, title_hint) if part and str(part).strip())
     cleaned_query = clean_target_query(raw_query)
     query_tokens = tokenize(cleaned_query)
+    query_normalized = normalize_text(cleaned_query)
     subject_tokens = tokenize(subject_hint)
     folder_tokens = tokenize(folder_hint)
     normalized_item_id = str(item_id).strip() if item_id else None
@@ -112,7 +112,6 @@ def rank_todo_candidates(
             score += 1000
             reasons.append("id")
         if cleaned_query:
-            query_normalized = normalize_text(cleaned_query)
             if title_normalized == query_normalized:
                 score += 100
                 reasons.append("title_exact")
@@ -218,9 +217,7 @@ def _is_relevant(
         return True
     if overlap >= 0.6:
         return True
-    # A single specific phrase (e.g. "운영체제") is useful even when the
-    # title uses an abbreviation and the full subject appears in courseName.
-    return any(len(token) >= 3 and any(token in item for item in haystack_tokens) for token in matched) and len(query_tokens) == 1
+    return False
 
 
 def _match_type(reasons: list[str], score: float) -> str:
