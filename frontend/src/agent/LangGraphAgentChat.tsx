@@ -1,11 +1,24 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { createPortal } from 'react-dom';
 import {
   askSerinderAgent,
   AgentRequestError,
+  createAgentThread,
+  deleteAgentThread,
+  getAgentThreadMessages,
+  listAgentThreads,
+  renameAgentThread,
   type AgentNotice,
+  type AgentChatMessage,
+  type AgentDeadlineItem,
+  type AgentDeadlineResultData,
+  type AgentFreeSlot,
   type AgentPlannerItem,
   type AgentResponse,
   type AgentRequestOptions,
+  type AgentScheduleAnalysis,
+  type AgentScheduleAnalysisResultData,
+  type AgentThread,
   type AgentNoticeData,
   type AgentPlannerData,
   type AgentTodoCandidate,
@@ -25,17 +38,37 @@ interface AgentExchange {
   error?: string;
 }
 
-export function LangGraphAgentChat() {
+export function LangGraphAgentChat({ threadSidebarMount }: {
+  threadSidebarMount?: HTMLElement | null;
+} = {}) {
   const [question, setQuestion] = useState('');
   const [exchanges, setExchanges] = useState<AgentExchange[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  const [threads, setThreads] = useState<AgentThread[]>([]);
+  const [activeThreadId, setActiveThreadId] = useState<string | undefined>();
+  const [roomLoading, setRoomLoading] = useState(false);
+  const [openThreadMenuId, setOpenThreadMenuId] = useState<string | null>(null);
+  const [editingThreadId, setEditingThreadId] = useState<string | null>(null);
+  const [editingThreadTitle, setEditingThreadTitle] = useState('');
   const threadIdRef = useRef<string | undefined>(undefined);
+  const loadingRef = useRef(false);
+  const hasSentRef = useRef(false);
   const requestGeneration = useRef(0);
+  const exchangeSequence = useRef(0);
   const conversationRef = useRef<HTMLDivElement>(null);
 
-  useEffect(() => () => {
-    requestGeneration.current += 1;
+  useEffect(() => {
+    // Defer the room lookup one macrotask. If a user submits immediately after
+    // first paint, the query can create its room without racing this hydrate.
+    const timer = window.setTimeout(() => {
+      if (loadingRef.current || threadIdRef.current || hasSentRef.current) return;
+      void hydrateRooms();
+    }, 0);
+    return () => {
+      window.clearTimeout(timer);
+      requestGeneration.current += 1;
+    };
   }, []);
 
   useEffect(() => {
@@ -46,7 +79,7 @@ export function LangGraphAgentChat() {
 
   async function sendQuestion(value: string, resumeOverride?: unknown) {
     const submitted = value.trim();
-    if (!submitted || loading) return;
+    if (!submitted || loading || roomLoading) return;
     const generation = ++requestGeneration.current;
     const latestResponse = exchanges[exchanges.length - 1]?.response;
     const options: AgentRequestOptions = { threadId: threadIdRef.current };
@@ -55,6 +88,8 @@ export function LangGraphAgentChat() {
       : buildResume(latestResponse, submitted);
     if (resume !== undefined) options.resume = resume;
 
+    loadingRef.current = true;
+    hasSentRef.current = true;
     setLoading(true);
     setError('');
     setExchanges((current) => [...current, { id: generation, question: submitted }]);
@@ -62,7 +97,11 @@ export function LangGraphAgentChat() {
     try {
       const response = await askSerinderAgent(submitted, options);
       if (generation !== requestGeneration.current) return;
-      if (response.threadId) threadIdRef.current = response.threadId;
+      if (response.threadId) {
+        threadIdRef.current = response.threadId;
+        setActiveThreadId(response.threadId);
+        setThreads((current) => upsertThread(current, response.threadId!, submitted));
+      }
       setExchanges((current) => current.map((exchange) => (
         exchange.id === generation ? { ...exchange, response } : exchange
       )));
@@ -76,7 +115,118 @@ export function LangGraphAgentChat() {
       )));
       setError(message);
     } finally {
-      if (generation === requestGeneration.current) setLoading(false);
+      if (generation === requestGeneration.current) {
+        loadingRef.current = false;
+        setLoading(false);
+      }
+    }
+  }
+
+  async function hydrateRooms() {
+    setRoomLoading(true);
+    try {
+      const loaded = await listAgentThreads();
+      setThreads(loaded);
+      if (loaded.length > 0 && !threadIdRef.current) {
+        await selectThread(loaded[0].threadId);
+      }
+    } catch (cause) {
+      // The chat remains usable when the optional history endpoint is offline;
+      // the first query will still create a server-side room.
+      if (cause instanceof AgentRequestError && cause.code === 'AUTH_REQUIRED') {
+        setError(cause.message);
+      }
+    } finally {
+      setRoomLoading(false);
+    }
+  }
+
+  async function selectThread(threadId: string) {
+    const generation = ++requestGeneration.current;
+    threadIdRef.current = threadId;
+    setActiveThreadId(threadId);
+    setRoomLoading(true);
+    setError('');
+    try {
+      const messages = await getAgentThreadMessages(threadId);
+      if (generation !== requestGeneration.current) return;
+      setExchanges(exchangesFromMessages(messages));
+      exchangeSequence.current = messages.length;
+    } catch (cause) {
+      if (generation !== requestGeneration.current) return;
+      setError(cause instanceof AgentRequestError ? cause.message : '대화 기록을 불러오지 못했어요.');
+    } finally {
+      if (generation === requestGeneration.current) setRoomLoading(false);
+    }
+  }
+
+  async function createRoom() {
+    if (loading || roomLoading) return;
+    setRoomLoading(true);
+    try {
+      const room = await createAgentThread();
+      threadIdRef.current = room.threadId;
+      setActiveThreadId(room.threadId);
+      setThreads((current) => [room, ...current.filter((item) => item.threadId !== room.threadId)]);
+      setExchanges([]);
+      setQuestion('');
+      setError('');
+      requestGeneration.current += 1;
+    } catch (cause) {
+      setError(cause instanceof AgentRequestError ? cause.message : '새 채팅방을 만들지 못했어요.');
+    } finally {
+      setRoomLoading(false);
+    }
+  }
+
+  function beginRename(thread: AgentThread) {
+    setOpenThreadMenuId(null);
+    setEditingThreadId(thread.threadId);
+    setEditingThreadTitle(thread.title);
+  }
+
+  async function saveRename(threadId: string) {
+    const nextTitle = editingThreadTitle.trim();
+    if (!nextTitle || roomLoading) return;
+    setRoomLoading(true);
+    try {
+      const renamed = await renameAgentThread(threadId, nextTitle);
+      setThreads((current) => current.map((thread) => (
+        thread.threadId === threadId ? renamed : thread
+      )));
+      setEditingThreadId(null);
+      setEditingThreadTitle('');
+    } catch (cause) {
+      setError(cause instanceof AgentRequestError ? cause.message : '채팅방 이름을 바꾸지 못했어요.');
+    } finally {
+      setRoomLoading(false);
+    }
+  }
+
+  async function removeRoom(threadId: string) {
+    if (roomLoading) return;
+    setOpenThreadMenuId(null);
+    setRoomLoading(true);
+    try {
+      await deleteAgentThread(threadId);
+      const remaining = threads.filter((thread) => thread.threadId !== threadId);
+      setThreads(remaining);
+      if (threadIdRef.current === threadId) {
+        threadIdRef.current = undefined;
+        setActiveThreadId(undefined);
+        setExchanges([]);
+        if (remaining[0]) {
+          // Selecting the next room also restores its persisted messages.
+          setRoomLoading(false);
+          await selectThread(remaining[0].threadId);
+          return;
+        }
+      }
+      if (editingThreadId === threadId) setEditingThreadId(null);
+    } catch (cause) {
+      setError(cause instanceof AgentRequestError ? cause.message : '채팅방을 삭제하지 못했어요.');
+    } finally {
+      setRoomLoading(false);
     }
   }
 
@@ -85,14 +235,39 @@ export function LangGraphAgentChat() {
     void sendQuestion(question);
   }
 
-  return <div className="agent-chat" aria-busy={loading}>
-    <div className="agent-conversation" ref={conversationRef} aria-live="polite">
-      {exchanges.length === 0 && !loading && <EmptyState onPrompt={(prompt) => void sendQuestion(prompt)} />}
-      {exchanges.map((exchange) => <AgentExchangeView key={exchange.id} exchange={exchange}
-        onFollowUp={(value, resume) => void sendQuestion(value, resume)} />)}
-    </div>
+  const threadSidebar = <AgentThreadSidebar
+    threads={threads}
+    activeThreadId={activeThreadId}
+    loading={roomLoading}
+    openMenuId={openThreadMenuId}
+    editingThreadId={editingThreadId}
+    editingTitle={editingThreadTitle}
+    onSelect={(threadId) => {
+      setOpenThreadMenuId(null);
+      void selectThread(threadId);
+    }}
+    onCreate={() => void createRoom()}
+    onToggleMenu={(threadId) => setOpenThreadMenuId((current) => current === threadId ? null : threadId)}
+    onBeginRename={beginRename}
+    onEditingTitleChange={setEditingThreadTitle}
+    onSaveRename={(threadId) => void saveRename(threadId)}
+    onCancelRename={() => setEditingThreadId(null)}
+    onDelete={(threadId) => void removeRoom(threadId)}
+  />;
+  const renderInlineSidebar = threadSidebarMount === undefined;
 
-    <form className="agent-composer" onSubmit={submit}>
+  return <div className="agent-chat" aria-busy={loading || roomLoading}>
+    {threadSidebarMount
+      ? createPortal(threadSidebar, threadSidebarMount)
+      : renderInlineSidebar ? threadSidebar : null}
+    <div className="agent-chat-main">
+        <div className="agent-conversation" ref={conversationRef} aria-live="polite">
+          {exchanges.length === 0 && !loading && <EmptyState onPrompt={(prompt) => void sendQuestion(prompt)} />}
+          {exchanges.map((exchange) => <AgentExchangeView key={exchange.id} exchange={exchange}
+            onFollowUp={(value, resume) => void sendQuestion(value, resume)} />)}
+        </div>
+
+        <form className="agent-composer" onSubmit={submit}>
       <label htmlFor="serinder-agent-question">Serinder AI 질문</label>
       <div className="agent-composer-row">
         <textarea id="serinder-agent-question" value={question} maxLength={1000} rows={2}
@@ -104,7 +279,7 @@ export function LangGraphAgentChat() {
             void sendQuestion(question);
           }} />
         <button className="primary-button" type="submit" aria-label="질문 보내기" title="질문 보내기"
-          disabled={!question.trim() || loading}>
+          disabled={!question.trim() || loading || roomLoading}>
           <span aria-hidden="true">↑</span>
         </button>
       </div>
@@ -113,7 +288,8 @@ export function LangGraphAgentChat() {
         <span>{question.length}/1000</span>
       </div>
       {error && <p className="form-error" role="alert">{error}</p>}
-    </form>
+        </form>
+    </div>
   </div>;
 }
 
@@ -137,6 +313,129 @@ function parseApproval(value: string): boolean | undefined {
   if (['승인', '확인', '진행', '예', '네', 'yes', 'y'].includes(normalized)) return true;
   if (['취소', '거절', '아니', '아니요', 'no', 'n'].includes(normalized)) return false;
   return undefined;
+}
+
+function AgentThreadSidebar({
+  threads,
+  activeThreadId,
+  loading,
+  openMenuId,
+  editingThreadId,
+  editingTitle,
+  onSelect,
+  onCreate,
+  onToggleMenu,
+  onBeginRename,
+  onEditingTitleChange,
+  onSaveRename,
+  onCancelRename,
+  onDelete,
+}: {
+  threads: AgentThread[];
+  activeThreadId?: string;
+  loading: boolean;
+  openMenuId: string | null;
+  editingThreadId: string | null;
+  editingTitle: string;
+  onSelect(threadId: string): void;
+  onCreate(): void;
+  onToggleMenu(threadId: string): void;
+  onBeginRename(thread: AgentThread): void;
+  onEditingTitleChange(value: string): void;
+  onSaveRename(threadId: string): void;
+  onCancelRename(): void;
+  onDelete(threadId: string): void;
+}) {
+  return <aside className="agent-thread-sidebar" aria-label="채팅방">
+    <div className="agent-thread-sidebar-header">
+      <div>
+        <span className="agent-thread-sidebar-kicker">CHAT ROOMS</span>
+        <strong>대화 목록</strong>
+      </div>
+      <button type="button" className="agent-thread-new" onClick={onCreate} disabled={loading}
+        aria-label="새 채팅방" title="새 채팅방">+</button>
+    </div>
+    <div className="agent-thread-list" aria-label="채팅방 목록">
+      {threads.length === 0 && <p className="agent-thread-empty">새 질문을 보내면 채팅방이 생겨요.</p>}
+      {threads.map((thread) => <div key={thread.threadId}
+        className={`agent-thread-item${activeThreadId === thread.threadId ? ' is-active' : ''}`}>
+        {editingThreadId === thread.threadId
+          ? <form className="agent-thread-rename" onSubmit={(event) => { event.preventDefault(); onSaveRename(thread.threadId); }}>
+            <input value={editingTitle} aria-label="채팅방 이름" autoFocus maxLength={40}
+              onChange={(event) => onEditingTitleChange(event.target.value)} />
+            <div>
+              <button type="submit" disabled={!editingTitle.trim() || loading}>저장</button>
+              <button type="button" onClick={onCancelRename}>취소</button>
+            </div>
+          </form>
+          : <>
+            <button type="button" className="agent-thread-select" aria-label={thread.title} disabled={loading}
+              onClick={() => onSelect(thread.threadId)}>
+              <span className="agent-thread-title">{thread.title}</span>
+              <span className="agent-thread-meta">{thread.messageCount > 0 ? `${thread.messageCount}개 메시지` : '새 채팅'}</span>
+            </button>
+            <button type="button" className="agent-thread-menu-button" aria-label={`${thread.title} 메뉴`}
+              aria-expanded={openMenuId === thread.threadId} onClick={() => onToggleMenu(thread.threadId)}>
+              <span aria-hidden="true">•••</span>
+            </button>
+            {openMenuId === thread.threadId && <div className="agent-thread-menu" role="menu">
+              <button type="button" role="menuitem" onClick={() => onBeginRename(thread)}>이름 수정</button>
+              <button type="button" role="menuitem" onClick={() => onDelete(thread.threadId)}>채팅방 삭제</button>
+            </div>}
+          </>}
+      </div>)}
+    </div>
+  </aside>;
+}
+
+function exchangesFromMessages(messages: AgentChatMessage[]): AgentExchange[] {
+  const exchanges: AgentExchange[] = [];
+  for (const message of messages) {
+    if (message.role === 'human') {
+      exchanges.push({ id: ++exchangeIdSeed, question: message.content });
+      continue;
+    }
+    if (message.role !== 'ai' || exchanges.length === 0) continue;
+    const response = responseFromMessage(message);
+    if (response) exchanges[exchanges.length - 1].response = response;
+  }
+  return exchanges;
+}
+
+let exchangeIdSeed = 0;
+
+function responseFromMessage(message: AgentChatMessage): AgentResponse | undefined {
+  const raw = message.payload;
+  if (!raw || typeof raw !== 'object') return undefined;
+  const candidate = raw as Partial<AgentResponse>;
+  if (typeof candidate.answer !== 'string' || typeof candidate.intent !== 'string') return undefined;
+  return {
+    intent: candidate.intent as AgentResponse['intent'],
+    tool: typeof candidate.tool === 'string' ? candidate.tool : null,
+    answer: candidate.answer,
+    data: candidate.data ?? null,
+    metadata: candidate.metadata && typeof candidate.metadata === 'object' ? candidate.metadata : {},
+    status: candidate.status || 'completed',
+    threadId: candidate.threadId ?? message.threadId,
+    pendingQuestion: candidate.pendingQuestion ?? null,
+    toolPlan: candidate.toolPlan ?? null,
+    evidence: candidate.evidence ?? [],
+  };
+}
+
+function upsertThread(threads: AgentThread[], threadId: string, title: string): AgentThread[] {
+  const existing = threads.find((thread) => thread.threadId === threadId);
+  const now = new Date().toISOString();
+  const updated: AgentThread = existing
+    ? { ...existing, updatedAt: now, messageCount: existing.messageCount + 2 }
+    : {
+      threadId,
+      title: title.slice(0, 40) || '새 채팅',
+      createdAt: now,
+      updatedAt: now,
+      messageCount: 2,
+    };
+  return [updated, ...threads.filter((thread) => thread.threadId !== threadId)];
 }
 
 function EmptyState({ onPrompt }: { onPrompt(prompt: string): void }) {
@@ -298,11 +597,20 @@ function formatCandidateLocation(candidate: AgentTodoCandidate): string {
 }
 
 function AgentResult({ response }: { response: AgentResponse }) {
-  if (response.intent === 'notice_list' && isNoticeData(response.data)) {
+  if ((response.intent === 'notice_list' || response.intent === 'notice_search') && isNoticeData(response.data)) {
     return <NoticeResult data={response.data} />;
   }
   if (response.intent === 'planner_list' && isPlannerData(response.data)) {
     return <PlannerResult data={response.data} />;
+  }
+  if (response.intent === 'deadline_summary' && isDeadlineResultData(response.data)) {
+    return <DeadlineResult data={response.data} />;
+  }
+  if (response.intent === 'schedule_analysis' && isScheduleAnalysisResultData(response.data)) {
+    return <ScheduleAnalysisResult data={response.data} />;
+  }
+  if (response.intent === 'composite_read' && isCompositeResultData(response.data)) {
+    return <CompositeResult data={response.data} />;
   }
   return null;
 }
@@ -358,13 +666,134 @@ function PlannerResultGroup({ label, items }: { label: string; items: AgentPlann
   </section>;
 }
 
+function DeadlineResult({ data }: { data: AgentDeadlineResultData }) {
+  const summary = data.deadlineSummary;
+  const items = Array.isArray(summary.deadlines) ? summary.deadlines : [];
+  return <section className="agent-result" aria-label="마감 일정">
+    <header className="agent-result-header">
+      <div><span className="agent-result-kicker">DEADLINES</span><strong>마감 순서</strong></div>
+      <span className="agent-result-count">{items.length}개</span>
+    </header>
+    {items.length === 0 ? <p className="agent-result-empty">마감 일정이 없어요.</p> :
+      <ul className="agent-planner-list agent-deadline-list">
+        {items.map((item, index) => <DeadlineItem key={item.id || `${item.title}-${index}`} item={item} />)}
+      </ul>}
+  </section>;
+}
+
+function DeadlineItem({ item }: { item: AgentDeadlineItem }) {
+  const deadline = item.deadline || item.dueDate || item.startsAt;
+  return <li>
+    <span className="agent-planner-bullet" aria-hidden="true" />
+    <div>
+      <strong>{item.title || '제목 없는 일정'}</strong>
+      <span>{deadline ? formatDate(deadline) : '마감일 정보 없음'}{item.courseName ? ` · ${item.courseName}` : ''}</span>
+    </div>
+  </li>;
+}
+
+function ScheduleAnalysisResult({ data }: { data: AgentScheduleAnalysisResultData }) {
+  const analysis = data.scheduleAnalysis;
+  const conflicts = Array.isArray(analysis.conflicts) ? analysis.conflicts : [];
+  const freeSlots = Array.isArray(analysis.freeSlots) ? analysis.freeSlots : [];
+  return <section className="agent-result" aria-label="일정 분석">
+    <header className="agent-result-header">
+      <div><span className="agent-result-kicker">SCHEDULE CHECK</span><strong>충돌과 빈 시간</strong></div>
+      <span className="agent-result-count">충돌 {conflicts.length} · 빈 시간 {freeSlots.length}</span>
+    </header>
+    <div className="agent-planner-results agent-analysis-results">
+      <AnalysisGroup label="일정 충돌" empty="겹치는 일정이 없어요." items={conflicts.map((item) => formatConflict(item))} />
+      <AnalysisGroup label="사용 가능한 시간" empty="조건에 맞는 빈 시간이 없어요." items={freeSlots.map((item) => formatFreeSlot(item))} />
+    </div>
+  </section>;
+}
+
+function AnalysisGroup({ label, empty, items }: { label: string; empty: string; items: string[] }) {
+  return <section className="agent-result-group" aria-label={label}>
+    <header><strong>{label}</strong><span>{items.length}개</span></header>
+    {items.length === 0 ? <p className="agent-result-empty">{empty}</p> :
+      <ul className="agent-planner-list">{items.map((item, index) => <li key={`${label}-${index}`}>
+        <span className="agent-planner-bullet" aria-hidden="true" /><div><strong>{item}</strong></div>
+      </li>)}</ul>}
+  </section>;
+}
+
+function CompositeResult({ data }: { data: CompositeResultData }) {
+  return <div className="agent-composite-results">
+    {Array.isArray(data.notices) && <NoticeResult data={{ notices: data.notices, lastSyncedAt: null }} />}
+    {isPlannerData(data.planner) && <PlannerResult data={data.planner} />}
+    {isDeadlineSummary(data.deadlineSummary) && <DeadlineResult data={{
+      planner: isPlannerData(data.planner) ? data.planner : undefined,
+      deadlineSummary: data.deadlineSummary,
+    }} />}
+    {isScheduleAnalysis(data.scheduleAnalysis) && <ScheduleAnalysisResult data={{
+      planner: isPlannerData(data.planner) ? data.planner : undefined,
+      scheduleAnalysis: data.scheduleAnalysis,
+    }} />}
+  </div>;
+}
+
 function isNoticeData(data: AgentResponse['data']): data is AgentNoticeData {
   return Boolean(data && typeof data === 'object' && 'notices' in data && Array.isArray(data.notices));
 }
 
-function isPlannerData(data: AgentResponse['data']): data is AgentPlannerData {
+function isPlannerData(data: unknown): data is AgentPlannerData {
   return Boolean(data && typeof data === 'object' && 'scheduled' in data && 'library' in data
     && Array.isArray(data.scheduled) && Array.isArray(data.library));
+}
+
+function isDeadlineSummary(data: unknown): data is AgentDeadlineResultData['deadlineSummary'] {
+  return Boolean(data && typeof data === 'object' && Array.isArray((data as { deadlines?: unknown }).deadlines));
+}
+
+function isDeadlineResultData(data: AgentResponse['data']): data is AgentDeadlineResultData {
+  return Boolean(data && typeof data === 'object' && isDeadlineSummary((data as { deadlineSummary?: unknown }).deadlineSummary));
+}
+
+function isScheduleAnalysis(data: unknown): data is AgentScheduleAnalysis {
+  return Boolean(data && typeof data === 'object'
+    && Array.isArray((data as { conflicts?: unknown }).conflicts)
+    && Array.isArray((data as { freeSlots?: unknown }).freeSlots));
+}
+
+function isScheduleAnalysisResultData(data: AgentResponse['data']): data is AgentScheduleAnalysisResultData {
+  return Boolean(data && typeof data === 'object'
+    && isScheduleAnalysis((data as { scheduleAnalysis?: unknown }).scheduleAnalysis));
+}
+
+interface CompositeResultData extends Record<string, unknown> {
+  notices?: AgentNotice[];
+  planner?: AgentPlannerData;
+  deadlineSummary?: AgentDeadlineResultData['deadlineSummary'];
+  scheduleAnalysis?: AgentScheduleAnalysis;
+}
+
+function isCompositeResultData(data: AgentResponse['data']): data is CompositeResultData {
+  if (!data || typeof data !== 'object') return false;
+  const candidate = data as CompositeResultData;
+  return Array.isArray(candidate.notices)
+    || isPlannerData(candidate.planner)
+    || isDeadlineSummary(candidate.deadlineSummary)
+    || isScheduleAnalysis(candidate.scheduleAnalysis);
+}
+
+function formatConflict(conflict: { date?: string | null; items?: unknown[]; [key: string]: unknown }): string {
+  const items = Array.isArray(conflict.items) ? conflict.items.filter(Boolean).map((item) => {
+    if (typeof item === 'string' || typeof item === 'number') return String(item);
+    if (item && typeof item === 'object') return String((item as { title?: unknown }).title || (item as { id?: unknown }).id || '일정');
+    return '일정';
+  }) : [];
+  const date = conflict.date ? formatDateOnly(conflict.date) : '';
+  return `${date ? `${date} · ` : ''}${items.join(' · ') || '겹치는 일정'}`;
+}
+
+function formatFreeSlot(slot: AgentFreeSlot): string {
+  const start = slot.start || '';
+  const end = slot.end || '';
+  const date = slot.date ? `${formatDateOnly(slot.date)} · ` : '';
+  const startText = start ? `${formatDate(start)}` : '';
+  const endText = end ? formatTime(end) : '';
+  return `${date}${startText}${endText ? `–${endText}` : ''}` || '빈 시간';
 }
 
 function formatPlannerItem(item: AgentPlannerItem): string {

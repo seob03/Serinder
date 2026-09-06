@@ -148,3 +148,96 @@ it('renders a guided form for missing fields and resumes with submitted values',
     }),
   });
 });
+
+it('restores a selected room with its persisted human and AI messages', async () => {
+  fetchMock
+    .mockResolvedValueOnce(new Response(JSON.stringify([{
+      threadId: 'thread-history',
+      title: '공지 기록',
+      createdAt: '2026-09-05T00:00:00Z',
+      updatedAt: '2026-09-05T00:01:00Z',
+      messageCount: 2,
+    }]), { status: 200, headers: { 'Content-Type': 'application/json' } }))
+    .mockResolvedValueOnce(new Response(JSON.stringify([
+      {
+        id: 'human-1',
+        threadId: 'thread-history',
+        role: 'human',
+        content: '지난 공지 보여줘',
+        createdAt: '2026-09-05T00:00:00Z',
+      },
+      {
+        id: 'ai-1',
+        threadId: 'thread-history',
+        role: 'ai',
+        content: '공지 1개를 찾았어요.',
+        payload: {
+          intent: 'notice_list',
+          tool: 'academic_list',
+          answer: '공지 1개를 찾았어요.',
+          data: { notices: [], lastSyncedAt: null },
+          metadata: {},
+          status: 'completed',
+        },
+        createdAt: '2026-09-05T00:00:01Z',
+      },
+    ]), { status: 200, headers: { 'Content-Type': 'application/json' } }));
+
+  render(<LangGraphAgentChat />);
+
+  expect(await screen.findByText('지난 공지 보여줘')).toBeInTheDocument();
+  expect(screen.getByText('공지 1개를 찾았어요.')).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: '공지 기록' })).toBeInTheDocument();
+  expect(fetchMock.mock.calls[1][0]).toContain('/v1/agent/threads/thread-history/messages');
+});
+
+it('renders deadline and schedule-analysis result lists returned by the Agent', async () => {
+  fetchMock.mockResolvedValueOnce(new Response(JSON.stringify({
+    intent: 'deadline_summary',
+    tool: 'deadline_summary',
+    answer: '마감 일정 2개를 정리했어요.',
+    data: {
+      planner: { scheduled: [], library: [], from: '2026-09-01', to: '2026-09-07' },
+      deadlineSummary: {
+        deadlines: [
+          { id: 'todo-1', title: '운영체제 과제', deadline: '2026-09-04T23:59:00+09:00' },
+          { id: 'todo-2', title: '과제 복습', deadline: '2026-09-06T23:59:00+09:00' },
+        ],
+      },
+    },
+    metadata: {}, status: 'completed', threadId: 'thread-result',
+  }), { status: 200, headers: { 'Content-Type': 'application/json' } }));
+
+  render(<LangGraphAgentChat />);
+  const input = screen.getByLabelText('Serinder AI 질문');
+  fireEvent.change(input, { target: { value: '마감 순서로 보여줘' } });
+  fireEvent.click(screen.getByRole('button', { name: '질문 보내기' }));
+
+  expect(await screen.findByRole('region', { name: '마감 일정' })).toBeInTheDocument();
+  expect(screen.getByText('운영체제 과제')).toBeInTheDocument();
+  expect(screen.getByText('과제 복습')).toBeInTheDocument();
+});
+
+it('shows room actions in the beige sidebar and renames a room', async () => {
+  fetchMock
+    .mockResolvedValueOnce(new Response(JSON.stringify([{
+      threadId: 'thread-room', title: '이번 주 계획',
+      createdAt: '2026-09-05T00:00:00Z', updatedAt: '2026-09-05T00:01:00Z', messageCount: 0,
+    }]), { status: 200, headers: { 'Content-Type': 'application/json' } }))
+    .mockResolvedValueOnce(new Response(JSON.stringify([]), { status: 200, headers: { 'Content-Type': 'application/json' } }))
+    .mockResolvedValueOnce(new Response(JSON.stringify({
+      threadId: 'thread-room', title: '시험 계획',
+      createdAt: '2026-09-05T00:00:00Z', updatedAt: '2026-09-05T00:02:00Z', messageCount: 0,
+    }), { status: 200, headers: { 'Content-Type': 'application/json' } }));
+
+  render(<LangGraphAgentChat />);
+  expect(await screen.findByRole('button', { name: '이번 주 계획' })).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: '이번 주 계획 메뉴' }));
+  fireEvent.click(screen.getByRole('menuitem', { name: '이름 수정' }));
+  fireEvent.change(screen.getByRole('textbox', { name: '채팅방 이름' }), { target: { value: '시험 계획' } });
+  fireEvent.click(screen.getByRole('button', { name: '저장' }));
+
+  expect(await screen.findByRole('button', { name: '시험 계획' })).toBeInTheDocument();
+  expect(fetchMock.mock.calls[2][0]).toContain('/v1/agent/threads/thread-room');
+  expect(fetchMock.mock.calls[2][1]).toMatchObject({ method: 'PATCH' });
+});

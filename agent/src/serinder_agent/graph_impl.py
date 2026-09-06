@@ -12,12 +12,14 @@ MemorySaver가 thread별로 보존해 다음 요청에서 이어갈 수 있다.
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 import re
 from datetime import date, datetime, time, timedelta
 from typing import Any, Protocol
+import uuid
 
-from langchain_core.messages import HumanMessage
+from langchain_core.messages import AIMessage, ToolMessage
 from langgraph.checkpoint.memory import MemorySaver
 from langgraph.graph import END, START, MessagesState, StateGraph
 from langgraph.types import interrupt
@@ -25,11 +27,13 @@ from langgraph.types import interrupt
 from .backend_client import BackendError
 from .contracts import TOOL_CONTRACTS
 from .crag import _TODO_INTENT_OPERATIONS, select_tools
+from .date_resolution import DateResolutionError, resolve_date_spec
 from .date_range import SEOUL, resolve_planner_range
 from .formatters import format_state_response
 from .models import (
     AgentIntent,
     AgentResponse,
+    DateSpec,
     HITLReinterpretRequest,
     HITLReinterpretation,
     IntentPlan,
@@ -56,7 +60,13 @@ DEFAULT_CHECKPOINTER = MemorySaver()
 class QuestionRouter(Protocol):
     """그래프가 요구하는 LLM/fallback 라우터 최소 인터페이스."""
 
-    async def plan(self, question: str) -> IntentPlan:
+    async def plan(
+        self,
+        question: str,
+        *,
+        history: list[Any] | None = None,
+        now: datetime | None = None,
+    ) -> IntentPlan:
         """구조화된 다중 도구 계획을 반환한다."""
 
     async def reinterpret(self, request: HITLReinterpretRequest) -> HITLReinterpretation:
@@ -71,6 +81,10 @@ class AgentState(MessagesState, total=False):
 
     # 입력·라우팅 계획: extract_plan과 select_plan이 채운다.
     question: str
+    # 요청 시각과 DB에서 복원한 이전 대화는 router 문맥용 transient state다.
+    request_now: datetime
+    conversation_history: list[Any]
+    request_message_id: str
     intent: AgentIntent
     router_source: str
     hitl_reinterpret_source: str | None
@@ -82,6 +96,7 @@ class AgentState(MessagesState, total=False):
     missing_fields: list[str]
     ambiguous_fields: list[str]
     todo_selection_status: str
+    notice_selection_status: str | None
     # 실행·검증 결과: read wave와 write 승인 이후 노드가 누적한다.
     tool_results: dict[str, Any]
     tool_errors: dict[str, str]
@@ -127,7 +142,16 @@ def build_graph(
         try:
             planner = getattr(active_router, "plan", None)
             if planner is not None:
-                raw = await planner(state["question"])
+                try:
+                    raw = await planner(
+                        state["question"],
+                        history=state.get("conversation_history", []),
+                        now=state.get("request_now"),
+                    )
+                except TypeError:
+                    # Existing injected routers in integrations may still expose
+                    # the original one-argument protocol.
+                    raw = await planner(state["question"])
                 plan = raw if isinstance(raw, IntentPlan) else IntentPlan.model_validate(raw)
             else:
                 decision = await active_router.classify(state["question"])
@@ -139,7 +163,11 @@ def build_graph(
         # LLM structured output can omit values that are explicit in the
         # original sentence. Deterministically fill only those safe, inferable
         # slots before Tool-CRAG validates the plan.
-        plan = supplement_intent_plan(plan, state["question"])
+        plan = supplement_intent_plan(
+            plan,
+            state["question"],
+            now=state.get("request_now"),
+        )
         logger.info(
             "agent-plan stage=extract result=success intent=%s source=%s toolCandidates=%s operation=%s slots=%s question=%s",
             plan.intent.value,
@@ -285,7 +313,6 @@ def build_graph(
                         tool_plan=ToolPlan(calls=calls),
                         payload={"fields": ["changes"]},
                     ),
-                    "messages": [HumanMessage(content=_resume_text(value))],
                 }
             return {
                 "tool_plan": ToolPlan(calls=calls),
@@ -293,7 +320,6 @@ def build_graph(
                 "extracted_slots": slots,
                 "todo_selection_status": "selected",
                 "pending_action": None,
-                "messages": [HumanMessage(content=_resume_text(value))],
             }
 
         # A non-matching reply is treated as a better search clue. The same
@@ -339,8 +365,46 @@ def build_graph(
             "todo_selection_status": "retry_search",
             "hitl_reinterpret_source": reinterpret_source,
             "pending_action": None,
-            "messages": [HumanMessage(content=_resume_text(value))],
         }
+
+    # 검색 결과가 여러 공지일 때만 상세 원문 대상으로 하나를 선택한다.
+    async def select_notice_target(state: AgentState) -> dict[str, Any]:
+        """academic_search 후보에서 상세 조회할 공지를 선택받는다."""
+
+        raw_candidates = _notice_candidates(state.get("tool_results", {}).get(ToolName.ACADEMIC_SEARCH.value))
+        public_candidates = [_public_notice_candidate(item) for item in raw_candidates[:5]]
+        while True:
+            value = interrupt({
+                "type": "notice_selection",
+                "selectionType": "notice",
+                "question": "상세히 볼 공지를 선택해 주세요. 번호나 공지 제목을 입력해 주세요.",
+                "candidates": public_candidates,
+            })
+            selected = _select_notice_candidate(value, raw_candidates)
+            if selected is None:
+                logger.info("agent-hitl stage=notice-selection status=retry")
+                continue
+            selected_id = str(selected.get("id") or selected.get("externalId") or "")
+            calls: list[ToolCallSpec] = []
+            for call in state.get("tool_plan", ToolPlan()).calls:
+                if call.tool is ToolName.ACADEMIC_DETAIL:
+                    args = dict(call.args)
+                    args.pop("noticeId", None)
+                    args.pop("externalId", None)
+                    args["noticeId"] = selected_id
+                    calls.append(call.model_copy(update={"args": args}))
+                else:
+                    calls.append(call)
+            logger.info(
+                "agent-hitl stage=notice-selection status=selected choice=%s title=%s",
+                selected.get("choice"),
+                _safe_log_value(selected.get("title")),
+            )
+            return {
+                "tool_plan": ToolPlan(calls=calls),
+                "notice_selection_status": "selected",
+                "pending_action": None,
+            }
 
     # 4) 누락 필드는 interrupt로 묻고, 답변은 LLM 재해석 후 CRAG로 되돌린다.
     async def ask_fields(state: AgentState) -> dict[str, Any]:
@@ -387,7 +451,6 @@ def build_graph(
             "missing_fields": remaining_fields,
             "pending_action": None,
             "hitl_reinterpret_source": reinterpret_source,
-            "messages": [HumanMessage(content=_resume_text(value))],
         }
 
     # 5) 독립 read를 wave 단위로 병렬 실행하고 dependency가 있는 read는 다음 wave로 미룬다.
@@ -402,9 +465,16 @@ def build_graph(
             "agent-execution stage=start kind=read planned=%s",
             [call.tool.value for call in calls],
         )
-        results: dict[str, Any] = {}
-        errors: dict[str, str] = {}
-        remaining = list(calls)
+        # Re-entry after a notice candidate selection keeps the already fetched
+        # search result and executes only the dependent detail call.
+        results: dict[str, Any] = dict(state.get("tool_results", {}) or {})
+        errors: dict[str, str] = dict(state.get("tool_errors", {}) or {})
+        trace_messages: list[ToolMessage] = []
+        remaining = [
+            call
+            for call in calls
+            if call.tool.value not in results and call.tool.value not in errors
+        ]
         wave = 0
 
         while remaining:
@@ -425,6 +495,31 @@ def build_graph(
                 [call.tool.value for call in ready],
                 {call.tool.value: call.depends_on for call in ready if call.depends_on},
             )
+            # A detail call without an id must wait for a human choice when
+            # search returns multiple notices. A single match is injected by
+            # _tool_args and proceeds without an extra interrupt.
+            notice_candidates = _notice_candidates(results.get(ToolName.ACADEMIC_SEARCH.value))
+            if any(
+                call.tool is ToolName.ACADEMIC_DETAIL
+                and _is_pending_notice_id(call)
+                and len(notice_candidates) > 1
+                for call in ready
+            ):
+                logger.info(
+                    "agent-hitl stage=notice-selection status=waiting candidateCount=%s",
+                    len(notice_candidates),
+                )
+                return {
+                    "tool_results": results,
+                    "tool_errors": errors,
+                    "data": _aggregate_data(results),
+                    "evidence": _collect_evidence(results),
+                    "notice_selection_status": "pending",
+                    # Preserve the search trace even though execution pauses
+                    # before the dependent detail call; chat history should
+                    # explain why the candidate picker appeared.
+                    "messages": trace_messages,
+                }
             outcomes = await asyncio.gather(
                 *[_invoke_read(call, active_tools, results) for call in ready],
                 return_exceptions=True,
@@ -433,10 +528,13 @@ def build_graph(
                 key = call.tool.value
                 if isinstance(outcome, Exception):
                     errors[key] = _error_code(outcome)
+                    trace_messages.append(_tool_trace_message(call, {"errorCode": errors[key]}, wave=wave))
                 elif outcome[0]:
                     results[key] = outcome[1]
+                    trace_messages.append(_tool_trace_message(call, outcome[1], wave=wave))
                 else:
                     errors[key] = outcome[1]
+                    trace_messages.append(_tool_trace_message(call, {"errorCode": errors[key]}, wave=wave))
                 remaining.remove(call)
 
         logger.info(
@@ -450,6 +548,8 @@ def build_graph(
             "tool_errors": errors,
             "data": _aggregate_data(results),
             "evidence": _collect_evidence(results),
+            "messages": trace_messages,
+            "notice_selection_status": None,
         }
 
     # 6) 쓰기 전에 실제 변경 내용을 미리보기로 만들고 명시 승인을 받는다.
@@ -478,7 +578,6 @@ def build_graph(
         logger.info("agent-hitl stage=approval status=%s", approval_state)
         return {
             "approval_state": approval_state,
-            "messages": [HumanMessage(content=_resume_text(answer))],
         }
 
     # 7) 승인된 write만 순차 적용한다. 이전 호출 결과가 다음 호출의 id가 될 수 있다.
@@ -490,6 +589,7 @@ def build_graph(
             if call.tool in WRITE_TOOL_NAMES
         ]
         results: list[dict[str, Any]] = []
+        trace_messages: list[ToolMessage] = []
         created_id: str | None = None
         for call in calls:
             if (
@@ -506,6 +606,7 @@ def build_graph(
                     "ok": False,
                     "errorCode": "DEPENDENCY_FAILED",
                 })
+                trace_messages.append(_tool_trace_message(call, {"errorCode": "DEPENDENCY_FAILED"}))
                 _log_tool_end(
                     call,
                     kind="write",
@@ -524,6 +625,7 @@ def build_graph(
                     "ok": True,
                     "data": output,
                 })
+                trace_messages.append(_tool_trace_message(call, output))
                 if call.tool is ToolName.TODO_MUTATION and call.operation.value == "create":
                     created_id = _result_identifier(output)
                 _log_tool_end(
@@ -539,6 +641,7 @@ def build_graph(
                     "ok": False,
                     "errorCode": exc.code,
                 })
+                trace_messages.append(_tool_trace_message(call, {"errorCode": exc.code}))
                 _log_tool_end(call, kind="write", result="failed", error_code=exc.code)
             except Exception as exc:
                 logger.exception("mutation tool failed: %s", type(exc).__name__)
@@ -548,6 +651,7 @@ def build_graph(
                     "ok": False,
                     "errorCode": "AGENT_TOOL_ERROR",
                 })
+                trace_messages.append(_tool_trace_message(call, {"errorCode": "AGENT_TOOL_ERROR"}))
                 _log_tool_end(call, kind="write", result="failed", error_code="AGENT_TOOL_ERROR")
         logger.info(
             "agent-execution stage=summary kind=write success=%s failed=%s",
@@ -558,7 +662,7 @@ def build_graph(
                 if not item.get("ok")
             ],
         )
-        return {"mutation_results": results}
+        return {"mutation_results": results, "messages": trace_messages}
 
     # 8) 저장 결과를 확인한 뒤에만 성공 응답을 허용한다.
     def verify_results(state: AgentState) -> dict[str, Any]:
@@ -586,7 +690,16 @@ def build_graph(
         """도구 결과와 검증 metadata를 안정적인 API envelope로 변환한다."""
 
         response = format_state_response(state)
-        return {"response": response}
+        message_id = state.get("request_message_id") or uuid.uuid4().hex
+        # 최종 답변도 MessagesState에 남겨 같은 thread의 후속 질문과
+        # SQLite chat store가 human/tool/ai 순서를 복원할 수 있게 한다.
+        assistant_message = AIMessage(
+            id=f"ai:{message_id}",
+            content=response.answer,
+            name="Serinder AI",
+            additional_kwargs={"response": response.model_dump(mode="json", by_alias=True)},
+        )
+        return {"response": response, "messages": [assistant_message]}
 
     def route_after_selection(state: AgentState) -> str:
         """CRAG 상태와 호출 종류에 따라 다음 그래프 노드를 선택한다."""
@@ -605,6 +718,8 @@ def build_graph(
     def route_after_reads(state: AgentState) -> str:
         """read 결과 뒤 Todo 선택·쓰기 승인·최종 응답 중 하나로 보낸다."""
 
+        if state.get("notice_selection_status") == "pending":
+            return "select_notice_target"
         if state.get("tool_errors", {}).get(ToolName.TODO_RESOLVE.value):
             return "format_result"
         if _requires_todo_selection(state):
@@ -639,6 +754,7 @@ def build_graph(
     builder.add_node("select_tools", select_plan)
     builder.add_node("ask_fields", ask_fields)
     builder.add_node("execute_reads", execute_reads)
+    builder.add_node("select_notice_target", select_notice_target)
     builder.add_node("select_todo_target", select_todo_target)
     builder.add_node("draft_mutation", draft_mutation)
     builder.add_node("apply_mutations", apply_mutations)
@@ -661,11 +777,13 @@ def build_graph(
         "execute_reads",
         route_after_reads,
         {
+            "select_notice_target": "select_notice_target",
             "select_todo_target": "select_todo_target",
             "draft_mutation": "draft_mutation",
             "format_result": "format_result",
         },
     )
+    builder.add_edge("select_notice_target", "execute_reads")
     builder.add_conditional_edges(
         "select_todo_target",
         route_after_todo_selection,
@@ -697,6 +815,12 @@ async def _invoke_read(
     tool = getattr(active_tools, call.tool.value)
     args = _tool_args(call, results)
     _log_tool_start(call, args, kind="read")
+    if call.tool is ToolName.ACADEMIC_DETAIL and not any(
+        args.get(key) not in (None, "", "__pending_notice_id__")
+        for key in ("noticeId", "externalId")
+    ):
+        _log_tool_end(call, kind="read", result="failed", error_code="NOTICE_NOT_FOUND")
+        return False, "NOTICE_NOT_FOUND"
     try:
         output = await tool.ainvoke(args)
         _log_tool_end(
@@ -713,6 +837,33 @@ async def _invoke_read(
         logger.exception("read tool failed: %s", type(exc).__name__)
         _log_tool_end(call, kind="read", result="failed", error_code="AGENT_TOOL_ERROR")
         return False, "AGENT_TOOL_ERROR"
+
+
+def _tool_trace_message(call: ToolCallSpec, output: Any, *, wave: int | None = None) -> ToolMessage:
+    """도구 결과를 MessagesState와 영구 chat store가 함께 읽는 메시지로 만든다."""
+
+    payload = {
+        "tool": call.tool.value,
+        "operation": call.operation.value,
+        "wave": wave,
+        "result": output,
+    }
+    return ToolMessage(
+        id=f"tool:{uuid.uuid4().hex}",
+        content=_json_message_content(payload),
+        name=call.tool.value,
+        tool_call_id=f"tool-call:{uuid.uuid4().hex}",
+        additional_kwargs={"result": output, "tool": call.tool.value, "operation": call.operation.value},
+    )
+
+
+def _json_message_content(value: Any) -> str:
+    """메시지 content를 항상 JSON 문자열로 직렬화한다."""
+
+    try:
+        return json.dumps(value, ensure_ascii=False, default=str)
+    except (TypeError, ValueError):
+        return str(value)
 
 
 def _intent_plan_from_decision(decision: RouteDecision, question: str) -> IntentPlan:
@@ -756,7 +907,21 @@ def _tool_args(
     if call.tool is ToolName.ACADEMIC_SEARCH:
         return {key: source[key] for key in ("query", "courseId", "dateFrom", "dateTo", "topK") if key in source}
     if call.tool is ToolName.ACADEMIC_DETAIL:
-        return {key: source[key] for key in ("noticeId", "externalId") if key in source}
+        detail_args = {
+            key: source[key]
+            for key in ("noticeId", "externalId")
+            if key in source and source[key] not in (None, "", "__pending_notice_id__")
+        }
+        if not detail_args:
+            search_result = results.get(ToolName.ACADEMIC_SEARCH.value, {})
+            candidates = _notice_candidates(search_result)
+            if len(candidates) == 1:
+                target = candidates[0].get("id") or candidates[0].get("externalId")
+                if candidates[0].get("id"):
+                    detail_args["noticeId"] = target
+                elif target:
+                    detail_args["externalId"] = target
+        return detail_args
     if call.tool is ToolName.COURSE_CONTEXT:
         return {key: source[key] for key in ("courseId", "courseName") if key in source}
     if call.tool is ToolName.TODO_RESOLVE:
@@ -874,6 +1039,58 @@ def _select_todo_candidate(value: Any, candidates: list[dict[str, Any]]) -> dict
     if len(exact) == 1:
         return exact[0]
     return None
+
+
+def _notice_candidates(result: Any) -> list[dict[str, Any]]:
+    """academic_search 응답에서 식별 가능한 공지 후보만 추린다."""
+
+    if not isinstance(result, dict) or not isinstance(result.get("notices"), list):
+        return []
+    candidates: list[dict[str, Any]] = []
+    for index, item in enumerate(result["notices"], start=1):
+        if not isinstance(item, dict):
+            continue
+        if not (item.get("id") or item.get("externalId")):
+            continue
+        candidates.append({"choice": index, **item})
+    return candidates
+
+
+def _public_notice_candidate(candidate: dict[str, Any]) -> dict[str, Any]:
+    """상세 공지 선택 UI에 필요한 필드만 노출한다."""
+
+    return {
+        key: candidate.get(key)
+        for key in ("choice", "title", "courseName", "publishedAt", "author")
+        if candidate.get(key) is not None
+    }
+
+
+def _select_notice_candidate(value: Any, candidates: list[dict[str, Any]]) -> dict[str, Any] | None:
+    """번호 또는 제목으로 공지 후보 하나를 선택한다."""
+
+    if not candidates:
+        return None
+    raw = value.get("selection") if isinstance(value, dict) else value
+    text = str(raw or "").strip()
+    ordinal = re.search(r"(?:^|\s)(\d{1,2})(?:\s*번)?(?:\s|$)", text)
+    if ordinal:
+        choice = int(ordinal.group(1))
+        return next((item for item in candidates if int(item.get("choice", -1)) == choice), None)
+    normalized = _compact_text(text)
+    matches = [item for item in candidates if normalized and normalized == _compact_text(item.get("title"))]
+    return matches[0] if len(matches) == 1 else None
+
+
+def _is_pending_notice_id(call: ToolCallSpec) -> bool:
+    """CRAG가 검색 결과 주입을 기다리는 detail call인지 확인한다."""
+
+    if call.tool is not ToolName.ACADEMIC_DETAIL:
+        return False
+    return not any(
+        call.args.get(key) not in (None, "", "__pending_notice_id__")
+        for key in ("noticeId", "externalId")
+    ) or call.args.get("noticeId") == "__pending_notice_id__"
 
 
 def _selection_text(value: Any) -> str:
@@ -1196,7 +1413,7 @@ async def _reinterpret_hitl(
         existingSlots=_public_hitl_slots(existing_slots),
         userReply=_hitl_reply_text(value),
         selectedTodo=_selected_todo_context(existing_slots),
-        now=datetime.now(SEOUL),
+        now=state.get("request_now") or datetime.now(SEOUL),
     )
     logger.info(
         "agent-hitl stage=reinterpret result=start fields=%s reply=%s selectedTodo=%s",
@@ -1211,8 +1428,25 @@ async def _reinterpret_hitl(
             if isinstance(raw, HITLReinterpretation)
             else HITLReinterpretation.model_validate(raw)
         )
-        # 모델 응답도 바로 실행하지 않고 허용 key·날짜·시간을 한 번 더 정규화한다.
-        slots = _normalize_reinterpreted_slots(parsed.slots, existing_slots)
+        # 모델 응답도 바로 실행하지 않고 DateSpec을 먼저 로컬에서 계산·검증한
+        # 뒤 허용 key만 남긴다. 잘못된 날짜는 인접 날짜로 보정하지 않는다.
+        raw_slots = dict(parsed.slots)
+        if parsed.date_spec is not None:
+            try:
+                raw_slots.update(
+                    resolve_date_spec(parsed.date_spec, now=request.now)
+                )
+                logger.info(
+                    "agent-date stage=resolve result=success source=hitl kind=%s",
+                    parsed.date_spec.kind,
+                )
+            except DateResolutionError as exc:
+                logger.warning(
+                    "agent-date stage=resolve result=invalid source=hitl kind=%s error=%s",
+                    parsed.date_spec.kind,
+                    str(exc),
+                )
+        slots = _normalize_reinterpreted_slots(raw_slots, existing_slots)
         unresolved = [field for field in parsed.unresolved_fields if field in fields]
         logger.info(
             "agent-hitl stage=reinterpret result=success source=llm fields=%s slots=%s unresolved=%s",

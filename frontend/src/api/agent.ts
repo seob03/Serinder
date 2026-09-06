@@ -75,6 +75,52 @@ export interface AgentPlannerData {
   to: string;
 }
 
+export interface AgentDeadlineItem {
+  id?: string | null;
+  title: string;
+  deadline?: string | null;
+  dueDate?: string | null;
+  startsAt?: string | null;
+  completed?: boolean;
+  courseName?: string | null;
+}
+
+export interface AgentDeadlineSummary {
+  deadlines: AgentDeadlineItem[];
+  count?: number;
+  from?: string | null;
+  to?: string | null;
+}
+
+export interface AgentScheduleConflict {
+  date?: string | null;
+  items?: Array<Record<string, unknown>>;
+  [key: string]: unknown;
+}
+
+export interface AgentFreeSlot {
+  start?: string | null;
+  end?: string | null;
+  date?: string | null;
+  [key: string]: unknown;
+}
+
+export interface AgentScheduleAnalysis {
+  conflicts: AgentScheduleConflict[];
+  freeSlots: AgentFreeSlot[];
+  [key: string]: unknown;
+}
+
+export interface AgentDeadlineResultData {
+  planner?: AgentPlannerData;
+  deadlineSummary: AgentDeadlineSummary;
+}
+
+export interface AgentScheduleAnalysisResultData {
+  planner?: AgentPlannerData;
+  scheduleAnalysis: AgentScheduleAnalysis;
+}
+
 export interface AgentTodoCandidate {
   choice: number;
   title: string;
@@ -90,7 +136,8 @@ export interface AgentTodoCandidate {
   matchType?: string | null;
 }
 
-export type AgentResponseData = AgentNoticeData | AgentPlannerData | Record<string, unknown> | null;
+export type AgentResponseData = AgentNoticeData | AgentPlannerData
+  | AgentDeadlineResultData | AgentScheduleAnalysisResultData | Record<string, unknown> | null;
 
 export interface AgentToolCall {
   tool: string;
@@ -119,6 +166,26 @@ export interface AgentResponse {
 export interface AgentRequestOptions {
   threadId?: string;
   resume?: unknown;
+}
+
+export interface AgentThread {
+  threadId: string;
+  title: string;
+  createdAt: string;
+  updatedAt: string;
+  messageCount: number;
+}
+
+export type AgentChatMessageRole = 'human' | 'ai' | 'tool';
+
+export interface AgentChatMessage {
+  id: string;
+  threadId: string;
+  role: AgentChatMessageRole;
+  content: string;
+  name?: string | null;
+  payload?: unknown;
+  createdAt: string;
 }
 
 export class AgentRequestError extends Error {
@@ -190,6 +257,134 @@ export async function askSerinderAgent(
   } catch (cause) {
     throw new AgentRequestError('Agent 응답 형식이 올바르지 않아요.', 'INVALID_RESPONSE');
   }
+}
+
+/** 채팅방 목록을 계정별로 읽는다. 대화 본문과 분리해 새로고침에도 방을 복원한다. */
+export async function listAgentThreads(): Promise<AgentThread[]> {
+  const result = await requestAgentJson<unknown>('/v1/agent/threads', { method: 'GET' });
+  if (!Array.isArray(result)) throw new AgentRequestError('채팅방 목록 형식이 올바르지 않아요.', 'INVALID_RESPONSE');
+  return result.filter(isAgentThread);
+}
+
+/** 독립적인 threadId를 가진 새 채팅방을 만든다. */
+export async function createAgentThread(title?: string): Promise<AgentThread> {
+  const result = await requestAgentJson<unknown>('/v1/agent/threads', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(title?.trim() ? { title: title.trim() } : {}),
+  });
+  if (!isAgentThread(result)) throw new AgentRequestError('채팅방 응답 형식이 올바르지 않아요.', 'INVALID_RESPONSE');
+  return result;
+}
+
+/** 채팅방 제목을 수정한다. */
+export async function renameAgentThread(threadId: string, title: string): Promise<AgentThread> {
+  const normalized = threadId.trim();
+  const nextTitle = title.trim();
+  if (!normalized || !nextTitle) {
+    throw new AgentRequestError('채팅방 이름을 입력해 주세요.', 'REQUEST_FAILED');
+  }
+  const result = await requestAgentJson<unknown>(
+    `/v1/agent/threads/${encodeURIComponent(normalized)}`,
+    {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ title: nextTitle }),
+    },
+  );
+  if (!isAgentThread(result)) throw new AgentRequestError('채팅방 응답 형식이 올바르지 않아요.', 'INVALID_RESPONSE');
+  return result;
+}
+
+/** 채팅방과 그 방의 메시지를 삭제한다. */
+export async function deleteAgentThread(threadId: string): Promise<void> {
+  const normalized = threadId.trim();
+  if (!normalized) throw new AgentRequestError('채팅방을 선택해 주세요.', 'REQUEST_FAILED');
+  await requestAgentVoid(`/v1/agent/threads/${encodeURIComponent(normalized)}`, { method: 'DELETE' });
+}
+
+/** 선택한 방의 Human/Tool/AI 메시지를 시간순으로 복원한다. */
+export async function getAgentThreadMessages(threadId: string): Promise<AgentChatMessage[]> {
+  const normalized = threadId.trim();
+  if (!normalized) throw new AgentRequestError('채팅방을 선택해 주세요.', 'REQUEST_FAILED');
+  const result = await requestAgentJson<unknown>(
+    `/v1/agent/threads/${encodeURIComponent(normalized)}/messages`,
+    { method: 'GET' },
+  );
+  if (!Array.isArray(result)) throw new AgentRequestError('대화 기록 형식이 올바르지 않아요.', 'INVALID_RESPONSE');
+  return result.filter(isAgentChatMessage);
+}
+
+async function requestAgentJson<T>(path: string, init: RequestInit): Promise<T> {
+  let response: Response;
+  try {
+    response = await fetch(new URL(path, agentBaseUrl()).toString(), {
+      credentials: 'include',
+      ...init,
+    });
+  } catch {
+    throw new AgentRequestError(
+      'Agent 서버에 연결하지 못했어요. Agent가 실행 중인지 확인해 주세요.',
+      'AGENT_UNAVAILABLE',
+    );
+  }
+  if (!response.ok) {
+    if (response.status === 401 || response.status === 403) {
+      if (typeof window !== 'undefined') window.dispatchEvent(new Event('auth-expired'));
+      throw new AgentRequestError('로그인이 만료됐어요. 다시 로그인해 주세요.', 'AUTH_REQUIRED', response.status);
+    }
+    throw new AgentRequestError('채팅방 요청을 처리하지 못했어요. 잠시 후 다시 시도해 주세요.', 'REQUEST_FAILED', response.status);
+  }
+  try {
+    if (response.status === 204) return undefined as T;
+    const text = await response.text();
+    if (!text.trim()) return undefined as T;
+    return JSON.parse(text) as T;
+  } catch {
+    throw new AgentRequestError('Agent 응답 형식이 올바르지 않아요.', 'INVALID_RESPONSE');
+  }
+}
+
+async function requestAgentVoid(path: string, init: RequestInit): Promise<void> {
+  let response: Response;
+  try {
+    response = await fetch(new URL(path, agentBaseUrl()).toString(), {
+      credentials: 'include',
+      ...init,
+    });
+  } catch {
+    throw new AgentRequestError(
+      'Agent 서버에 연결하지 못했어요. Agent가 실행 중인지 확인해 주세요.',
+      'AGENT_UNAVAILABLE',
+    );
+  }
+  if (!response.ok) {
+    if (response.status === 401 || response.status === 403) {
+      if (typeof window !== 'undefined') window.dispatchEvent(new Event('auth-expired'));
+      throw new AgentRequestError('로그인이 만료됐어요. 다시 로그인해 주세요.', 'AUTH_REQUIRED', response.status);
+    }
+    throw new AgentRequestError('채팅방 요청을 처리하지 못했어요. 잠시 후 다시 시도해 주세요.', 'REQUEST_FAILED', response.status);
+  }
+}
+
+function isAgentThread(value: unknown): value is AgentThread {
+  if (!value || typeof value !== 'object') return false;
+  const item = value as Partial<AgentThread>;
+  return typeof item.threadId === 'string'
+    && typeof item.title === 'string'
+    && typeof item.createdAt === 'string'
+    && typeof item.updatedAt === 'string'
+    && typeof item.messageCount === 'number';
+}
+
+function isAgentChatMessage(value: unknown): value is AgentChatMessage {
+  if (!value || typeof value !== 'object') return false;
+  const item = value as Partial<AgentChatMessage>;
+  return typeof item.id === 'string'
+    && typeof item.threadId === 'string'
+    && (item.role === 'human' || item.role === 'ai' || item.role === 'tool')
+    && typeof item.content === 'string'
+    && typeof item.createdAt === 'string';
 }
 
 function agentBaseUrl(): string {

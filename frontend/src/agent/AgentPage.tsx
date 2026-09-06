@@ -1,8 +1,10 @@
-import type { ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import { LangGraphAgentChat } from './LangGraphAgentChat';
 import { ContextHelp } from '../shell/ContextHelp';
 
 export function AgentPage({ railControl }: { railControl?: ReactNode } = {}) {
+  const [threadSidebarMount, setThreadSidebarMount] = useState<HTMLDivElement | null>(null);
+
   return <div className="workspace-layout agent-workspace">
     <aside className="workspace-context-panel agent-context" aria-label="AI 작업 안내">
       {railControl}
@@ -17,6 +19,7 @@ export function AgentPage({ railControl }: { railControl?: ReactNode } = {}) {
         <p className="agent-context-intro">공지와 시간표·Todo를 한 곳에서 확인하세요.</p>
       </header>
 
+      <div id="agent-thread-sidebar-mount" ref={setThreadSidebarMount} className="agent-thread-sidebar-mount" />
 
       <div className="context-divider" />
       <section className="agent-context-capabilities" aria-label="사용 가능한 조회">
@@ -28,7 +31,7 @@ export function AgentPage({ railControl }: { railControl?: ReactNode } = {}) {
 
     <main className="workspace-main agent-main">
       <section className="agent-chat-surface" aria-label="Serinder AI 채팅">
-        <LangGraphAgentChat />
+        <LangGraphAgentChat threadSidebarMount={threadSidebarMount} />
       </section>
     </main>
   </div>;

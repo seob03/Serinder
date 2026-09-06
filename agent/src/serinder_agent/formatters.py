@@ -86,7 +86,7 @@ def format_state_response(state: dict[str, Any]) -> AgentResponse:
     verification = state.get("verification") or {}
     metadata: dict[str, Any] = {
         "routerSource": source,
-        "toolCalls": list(results.keys()) + list(errors.keys()),
+        "toolCalls": list(dict.fromkeys([*results.keys(), *errors.keys()])),
     }
     if state.get("hitl_reinterpret_source"):
         metadata["hitlReinterpretSource"] = state["hitl_reinterpret_source"]
@@ -158,7 +158,10 @@ def format_state_response(state: dict[str, Any]) -> AgentResponse:
         )
 
     if intent is AgentIntent.NOTICE_DETAIL:
-        title = data.get("title") if isinstance(data, dict) else None
+        # search와 detail을 함께 실행한 composite 결과는 ``notice`` 아래에
+        # 상세 payload가 들어간다. 단일 detail 결과는 기존처럼 최상위 payload다.
+        detail = _notice_detail_payload(data)
+        title = detail.get("title") if isinstance(detail, dict) else None
         return AgentResponse(
             intent=intent,
             tool="academic_detail",
@@ -171,6 +174,10 @@ def format_state_response(state: dict[str, Any]) -> AgentResponse:
     if intent is AgentIntent.DEADLINE_SUMMARY:
         summary = results.get("deadline_summary") or {}
         count = summary.get("count", len(summary.get("deadlines", []))) if isinstance(summary, dict) else 0
+        data = {
+            "planner": results.get("planner_query", {}),
+            "deadlineSummary": summary,
+        }
         return AgentResponse(
             intent=intent,
             tool="deadline_summary",
@@ -183,19 +190,34 @@ def format_state_response(state: dict[str, Any]) -> AgentResponse:
     if intent is AgentIntent.SCHEDULE_ANALYSIS:
         analysis = results.get("schedule_analysis") or {}
         conflicts = analysis.get("conflicts", []) if isinstance(analysis, dict) else []
+        free_slots = analysis.get("freeSlots", []) if isinstance(analysis, dict) else []
         return AgentResponse(
             intent=intent,
             tool="schedule_analysis",
-            answer=f"일정을 분석했어요. 충돌 {len(conflicts)}개를 찾았어요.",
-            data=data,
-            metadata={**metadata, "conflictCount": len(conflicts)},
+            answer=(
+                f"일정을 분석했어요. 충돌 {len(conflicts)}개와 "
+                f"빈 시간 {len(free_slots)}개를 찾았어요."
+            ),
+            data={
+                "planner": results.get("planner_query", {}),
+                "scheduleAnalysis": analysis,
+            },
+            metadata={
+                **metadata,
+                "conflictCount": len(conflicts),
+                "freeSlotCount": len(free_slots),
+            },
             evidence=evidence,
         )
 
     if intent is AgentIntent.COMPOSITE_READ:
         notice_data = results.get("academic_list") or results.get("academic_search") or {}
         planner_data = results.get("planner_query") or {}
+        has_notice = any(key in results for key in ("academic_list", "academic_search", "academic_detail"))
+        has_planner = "planner_query" in results
         notice_count = len(notice_data.get("notices", [])) if isinstance(notice_data, dict) else 0
+        if "academic_detail" in results and not notice_count:
+            notice_count = 1
         scheduled_count = len(planner_data.get("scheduled", [])) if isinstance(planner_data, dict) else 0
         library_count = len(planner_data.get("library", [])) if isinstance(planner_data, dict) else 0
         analysis = results.get("schedule_analysis")
@@ -204,10 +226,17 @@ def format_state_response(state: dict[str, Any]) -> AgentResponse:
         if isinstance(analysis, dict):
             metadata["conflictCount"] = len(conflicts) if isinstance(conflicts, list) else 0
             metadata["freeSlotCount"] = len(free_slots) if isinstance(free_slots, list) else 0
-        answer = (
-            f"공지 {notice_count}개와 일정 {scheduled_count}개, "
-            f"미배치 Todo {library_count}개를 확인했어요."
-        )
+        if has_notice and has_planner:
+            answer = (
+                f"공지 {notice_count}개와 일정 {scheduled_count}개, "
+                f"미배치 Todo {library_count}개를 확인했어요."
+            )
+        elif has_planner:
+            answer = f"일정 {scheduled_count}개와 미배치 Todo {library_count}개를 확인했어요."
+        elif has_notice:
+            answer = f"공지 {notice_count}개를 확인했어요."
+        else:
+            answer = "요청한 조회 결과가 없어요."
         if isinstance(analysis, dict):
             answer += f" 충돌 {metadata['conflictCount']}개와 빈 시간 {metadata['freeSlotCount']}개도 계산했어요."
         return AgentResponse(
@@ -247,6 +276,17 @@ def format_state_response(state: dict[str, Any]) -> AgentResponse:
         metadata=metadata,
         evidence=evidence,
     )
+
+
+def _notice_detail_payload(data: Any) -> dict[str, Any]:
+    """단일·복합 공지 결과에서 상세 공지 payload를 동일하게 꺼낸다."""
+
+    if not isinstance(data, dict):
+        return {}
+    nested = data.get("notice")
+    if isinstance(nested, dict):
+        return nested
+    return data
 
 
 def _backend_error_answer(error_code: str) -> str:

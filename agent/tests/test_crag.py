@@ -69,6 +69,21 @@ def test_crag_keeps_notice_search_detail_dependency():
     assert decision.tool_plan.calls[1].depends_on == ["academic_search"]
 
 
+def test_crag_allows_detail_to_wait_for_search_result_id():
+    plan = IntentPlan(
+        intent=AgentIntent.NOTICE_DETAIL,
+        tool_candidates=["academic_search", "academic_detail"],
+        slots={"query": "폭력예방교육"},
+    )
+
+    decision = select_tools(plan)
+
+    assert decision.status == "allow"
+    detail = decision.tool_plan.calls[1]
+    assert detail.depends_on == ["academic_search"]
+    assert detail.args["noticeId"] == "__pending_notice_id__"
+
+
 def test_crag_requests_only_missing_write_fields():
     plan = IntentPlan(
         intent=AgentIntent.TODO_CREATE,

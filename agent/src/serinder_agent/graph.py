@@ -10,14 +10,18 @@
 
 from __future__ import annotations
 
+import inspect
+import re
 import uuid
-from typing import Any
+from datetime import datetime
+from typing import Any, Callable
 
 from langchain_core.messages import HumanMessage
 from langgraph.types import Command
 
 from . import graph_impl as _impl
 from .evidence import verify_read_results
+from .date_range import SEOUL
 from .models import AgentIntent, AgentQueryRequest, AgentResponse, IntentPlan, ToolPlan
 from .utils import coerce_intent
 
@@ -44,11 +48,21 @@ async def run_agent(
     checkpointer=None,
     thread_id: str | None = None,
     resume: Any | None = None,
+    history: list[Any] | None = None,
+    now: datetime | None = None,
+    message_id: str | None = None,
+    message_sink: Callable[[Any], Any] | None = None,
 ) -> AgentResponse:
-    """thread를 새 질문으로 시작하거나 HITL resume 명령으로 이어간다."""
+    """thread를 새 질문으로 시작하거나 HITL resume 명령으로 이어간다.
+
+    ``history``는 영구 chat store에서 복원한 router 문맥이고, ``message_sink``는
+    그래프가 만든 Human/Tool/AI 메시지를 SQLite 등에 보관하는 선택적 callback이다.
+    """
 
     request = AgentQueryRequest(question=question, thread_id=thread_id, resume=resume)
     active_thread_id = request.thread_id or uuid.uuid4().hex
+    active_now = now or datetime.now(SEOUL)
+    active_message_id = message_id or uuid.uuid4().hex
     _impl.logger.info(
         "agent-request stage=start threadId=%s mode=%s question=%s",
         active_thread_id,
@@ -57,13 +71,28 @@ async def run_agent(
     )
     graph = build_graph(client, cookie, router=router, checkpointer=checkpointer)
     config = {"configurable": {"thread_id": active_thread_id}}
+    # A browser can keep a stale HITL resume payload while the user has already
+    # typed a different question. In that case Command(resume=...) would feed
+    # the new question into the old field (for example, noticeId). Detect only
+    # a clearly different intent and restart the graph with a fresh question.
+    effective_resume = request.resume
+    if request.resume is not None and _should_restart_pending_question(graph, config, request.question):
+        _impl.logger.info(
+            "agent-hitl stage=reset reason=new-question threadId=%s question=%s",
+            active_thread_id,
+            _impl._safe_log_value(request.question),
+        )
+        effective_resume = None
     # resume이 없으면 새 질문을 그래프 메시지로 시작하고, 있으면 같은 thread의
     # interrupt 지점으로만 값을 전달한다.
-    if request.resume is None:
+    if effective_resume is None:
         # Messages are retained for context; all execution outputs are per-query.
         graph_input: Any = {
             "question": request.question,
-            "messages": [HumanMessage(content=request.question)],
+            "messages": [HumanMessage(content=request.question, id=active_message_id)],
+            "conversation_history": list(history or []),
+            "request_now": active_now,
+            "request_message_id": active_message_id,
             "intent": AgentIntent.UNSUPPORTED,
             "router_source": "fallback",
             "hitl_reinterpret_source": None,
@@ -75,6 +104,7 @@ async def run_agent(
             "missing_fields": [],
             "ambiguous_fields": [],
             "todo_selection_status": None,
+            "notice_selection_status": None,
             "tool_results": {},
             "tool_errors": {},
             "mutation_results": [],
@@ -89,8 +119,17 @@ async def run_agent(
     else:
         # Resume keeps the suspended draft and appends the human decision.
         graph_input = Command(
-            resume=request.resume,
-            update={"messages": [HumanMessage(content=_impl._resume_text(request.resume))]},
+            resume=effective_resume,
+            update={
+                "messages": [
+                    HumanMessage(
+                        content=_impl._resume_text(request.resume),
+                        id=active_message_id,
+                    )
+                ],
+                "request_now": active_now,
+                "request_message_id": active_message_id,
+            },
         )
     try:
         result = await graph.ainvoke(graph_input, config=config)
@@ -105,6 +144,9 @@ async def run_agent(
         )
         _log_response(response)
         return response
+
+    if message_sink is not None:
+        await _emit_message_sink(result.get("messages", []), message_sink)
 
     # interrupt는 fields/selection/approval 세 종류로 프론트에 필요한 schema를
     # metadata로 돌려준다. 실제 대화 상태는 checkpointer에 남아 있다.
@@ -128,6 +170,11 @@ async def run_agent(
         if isinstance(interrupt_value, dict) and interrupt_type == "todo_selection":
             metadata.update({
                 "selectionType": "todo",
+                "candidateOptions": interrupt_value.get("candidates", []),
+            })
+        if isinstance(interrupt_value, dict) and interrupt_type == "notice_selection":
+            metadata.update({
+                "selectionType": "notice",
                 "candidateOptions": interrupt_value.get("candidates", []),
             })
         if isinstance(interrupt_value, dict) and interrupt_value.get("inputSchema"):
@@ -169,6 +216,21 @@ async def run_agent(
     )
     _log_response(final_response)
     return final_response
+
+
+async def _emit_message_sink(messages: Any, sink: Callable[[Any], Any]) -> None:
+    """그래프 메시지를 외부 저장소 callback으로 전달한다."""
+
+    if not isinstance(messages, list):
+        return
+    for message in messages:
+        try:
+            outcome = sink(message)
+            if inspect.isawaitable(outcome):
+                await outcome
+        except Exception:
+            # 대화 저장 실패가 Agent 답변 자체를 실패시키지는 않는다.
+            _impl.logger.exception("agent-message persistence failed: %s", type(message).__name__)
 
 
 def _log_response(response: AgentResponse) -> None:
@@ -231,6 +293,76 @@ def _evidence_inputs(response: AgentResponse) -> dict[str, Any]:
         planner = data.get("planner")
         return {"planner_query": planner} if isinstance(planner, dict) else {}
     return {}
+
+
+def _should_restart_pending_question(graph: Any, config: dict[str, Any], question: str) -> bool:
+    """명백히 다른 의도의 새 질문이면 기존 interrupt resume을 버린다.
+
+    HITL 답변은 짧은 번호·승인·기간 표현이라 fallback이 ``unsupported``를
+    반환하는 경우가 많다. 그런 값은 그대로 resume하고, fallback이 기존
+    의도와 다른 명확한 intent를 낸 경우에만 새 실행으로 전환한다.
+    """
+
+    try:
+        snapshot = graph.get_state(config)
+    except Exception:
+        # Checkpointer implementations may not expose a synchronous snapshot;
+        # in that case preserve the old resume behavior rather than guessing.
+        return False
+    values = getattr(snapshot, "values", None) or {}
+    next_nodes = set(getattr(snapshot, "next", ()) or ())
+    pending_nodes = {"ask_fields", "select_todo_target", "select_notice_target", "draft_mutation"}
+    if not values.get("pending_action") and not (next_nodes & pending_nodes):
+        return False
+
+    pending_action = values.get("pending_action")
+    pending_fields = set()
+    if pending_action is not None:
+        payload = getattr(pending_action, "payload", None) or {}
+        pending_fields = set(payload.get("fields", [])) if isinstance(payload, dict) else set()
+    # A selected Todo's second-step answer often has no CRUD verb ("하루
+    # 미뤄줘", "9월 4일로 바꿔줘"). Keep those in the suspended mutation instead
+    # of mistaking the fallback planner intent for a brand-new request.
+    if "changes" in pending_fields and _looks_like_change_reply(question):
+        return False
+    # Short values such as a notice title, course name, or date are usually
+    # answers to the requested field. Only a sentence with an explicit request
+    # verb is strong enough to cancel the old HITL state.
+    if not _looks_like_new_question(question):
+        return False
+
+    candidate = _impl.fallback_intent_plan(question).intent
+    if candidate is AgentIntent.UNSUPPORTED:
+        return False
+    current = coerce_intent(values.get("intent"))
+    if current is AgentIntent.UNSUPPORTED or candidate is current:
+        return False
+    # Numeric choices and explicit approval words are answers, not new intent.
+    normalized = question.strip().casefold()
+    if normalized in {"승인", "확인", "진행", "예", "네", "yes", "y", "취소", "거절", "아니", "아니요", "no", "n"}:
+        return False
+    if re.fullmatch(r"\d{1,2}\s*번?", normalized):
+        return False
+    return True
+
+
+def _looks_like_new_question(question: str) -> bool:
+    """새 조회·변경 요청으로 볼 수 있는 명시적 동사를 찾는다."""
+
+    normalized = question.strip().casefold()
+    return bool(
+        re.search(
+            r"(?:보여|알려|조회|검색|목록|리스트|추가|생성|등록|삭제|지워|제거|수정|변경|바꿔|바꾸|옮겨|이동|분석|확인해)",
+            normalized,
+        )
+    )
+
+
+def _looks_like_change_reply(question: str) -> bool:
+    """Todo 수정 HITL에서 자연어 변경 답변인지 확인한다."""
+
+    normalized = question.strip().casefold()
+    return bool(re.search(r"(?:미뤄|앞당|날짜|제목|이름|시간|색상|완료|중요|하루|주일|바꿔|변경)", normalized))
 
 
 __all__ = [

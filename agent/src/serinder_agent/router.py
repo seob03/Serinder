@@ -5,6 +5,8 @@
 API 키와 모델 설정으로 결정된다.
 """
 
+import re
+
 from . import router_impl as _impl
 from .router_impl import *  # noqa: F401,F403 - preserve the existing public router surface
 
@@ -25,7 +27,9 @@ def fallback_intent_plan(question: str) -> IntentPlan:
         return plan
     text = question.strip().lower()
     wants_deadline = any(word in text for word in ("마감", "기한", "d-day", "디데이"))
-    wants_analysis = any(word in text for word in ("빈 시간", "남는 시간", "충돌", "겹치", "배치", "시간표"))
+    wants_analysis = any(word in text for word in ("빈 시간", "남는 시간", "충돌", "겹치", "시간표")) or bool(
+        re.search(r"(?<!미)배치", text)
+    )
     if not (wants_deadline or wants_analysis):
         return plan
     planner_range = resolve_planner_range(question)

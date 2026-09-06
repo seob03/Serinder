@@ -90,7 +90,7 @@ cd /Users/seob/Desktop/Serinder/agent
 ./.venv/bin/python scripts/render_graph.py
 ```
 
-상세한 파일별 설명, 각 노드의 입력·출력, 도구 operation별 필수 필드, HITL 재개 JSON, 백엔드 API 매핑은 로컬 전용 [Agent 구현 가이드](../docs/agent/2026-09-03-agent-implementation-guide.md)에 정리했다. Todo 수정·삭제는 `todo_resolve`가 실제 목록을 검색한 뒤 후보를 항상 보여주고, 선택한 항목만 승인 단계로 넘긴다.
+상세한 파일별 설명, 각 노드의 입력·출력, 도구 operation별 필수 필드, HITL 재개 JSON, 백엔드 API 매핑은 [Agent 구현 가이드](AGENT_IMPLEMENTATION_GUIDE.md)에 정리했다. Todo 수정·삭제는 `todo_resolve`가 실제 목록을 검색한 뒤 후보를 항상 보여주고, 선택한 항목만 승인 단계로 넘긴다.
 
 이번 HITL 재해석 작업의 파일별 변경 요약은 구현 가이드의 `파일별 변경 요약` 절에서
 확인할 수 있다.

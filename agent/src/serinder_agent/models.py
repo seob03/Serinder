@@ -65,6 +65,31 @@ class ToolOperation(StrEnum):
     REMOVE = "remove"
 
 
+class DateSpec(BaseModel):
+    """LLM이 반환하는 날짜 의미와 로컬 resolver가 읽는 최소 계약.
+
+    모델은 ``내일``이나 ``다음 주 금요일``을 직접 ISO 문자열로 계산하지
+    않고 의미만 이 구조에 담는다. 실제 날짜 산술·달력 유효성 검사는
+    ``date_resolution.resolve_date_spec``에서 서울 시간대 기준으로 수행한다.
+    """
+
+    kind: Literal["explicit", "relative_day", "relative_weekday", "week", "range"]
+    # explicit 날짜는 date 문자열 또는 year/month/day 중 하나로 표현할 수 있다.
+    date: str | None = None
+    year: int | None = Field(default=None, ge=1, le=9999)
+    month: int | None = Field(default=None, ge=1, le=12)
+    day: int | None = Field(default=None, ge=1, le=31)
+    day_offset: int | None = Field(default=None, alias="dayOffset")
+    week_offset: int | None = Field(default=None, alias="weekOffset")
+    # weekday는 월요일=0, 일요일=6으로 고정한다.
+    weekday: int | None = Field(default=None, ge=0, le=6)
+    start_date: str | None = Field(default=None, alias="startDate")
+    end_date: str | None = Field(default=None, alias="endDate")
+    time: str | None = None
+
+    model_config = ConfigDict(populate_by_name=True)
+
+
 class AgentQueryRequest(BaseModel):
     """POST /v1/agent/query가 받는 새 질문 또는 HITL resume 요청."""
 
@@ -85,6 +110,48 @@ class AgentQueryRequest(BaseModel):
         return normalized
 
 
+class AgentThreadCreateRequest(BaseModel):
+    """채팅방 생성 요청."""
+
+    title: str | None = None
+
+    @field_validator("title")
+    @classmethod
+    def normalize_title(cls, value: str | None) -> str | None:
+        """빈 제목은 자동 제목으로 처리한다."""
+
+        if value is None:
+            return None
+        normalized = value.strip()
+        return normalized or None
+
+
+class AgentThread(BaseModel):
+    """사용자에게 노출할 채팅방 요약."""
+
+    thread_id: str = Field(alias="threadId")
+    title: str
+    created_at: datetime = Field(alias="createdAt")
+    updated_at: datetime = Field(alias="updatedAt")
+    message_count: int = Field(default=0, alias="messageCount")
+
+    model_config = ConfigDict(populate_by_name=True)
+
+
+class AgentMessage(BaseModel):
+    """DB에 보존된 LangChain 메시지의 API 표현."""
+
+    id: str
+    thread_id: str = Field(alias="threadId")
+    role: Literal["human", "ai", "tool"]
+    content: str
+    name: str | None = None
+    payload: Any | None = None
+    created_at: datetime = Field(alias="createdAt")
+
+    model_config = ConfigDict(populate_by_name=True)
+
+
 class IntentPlan(BaseModel):
     """라우터가 제안한 intent·도구 후보·slot·제약 계획."""
 
@@ -96,6 +163,11 @@ class IntentPlan(BaseModel):
     )
     operation: ToolOperation | None = None # 작업(도구) 종류, 위에서 정의한 ENUM 사용
     slots: dict[str, Any] = Field(default_factory=dict) # 도구 사용에 필요한 단서들
+    date_spec: DateSpec | None = Field(
+        default=None,
+        alias="dateSpec",
+        validation_alias=AliasChoices("dateSpec", "date_spec"),
+    )
     constraints: dict[str, Any] = Field(default_factory=dict) # 충돌 조건
     confidence: float | None = Field(default=None, ge=0, le=1) # LLM의 신뢰도 0~1
     source: Literal["llm", "fallback"] = "fallback" # LLM 결과를 받아온건지, LLM 연결 실패해서 fallback 된건지 구분 인자
@@ -178,6 +250,11 @@ class LLMRouteDecision(BaseModel):
     # Read intents leave it null; Tool-CRAG only consumes it for write tools.
     operation: ToolOperation | None = None
     slots: dict[str, Any] = Field(default_factory=dict)
+    date_spec: DateSpec | None = Field(
+        default=None,
+        alias="dateSpec",
+        validation_alias=AliasChoices("dateSpec", "date_spec"),
+    )
     constraints: dict[str, Any] = Field(default_factory=dict)
     confidence: float | None = Field(default=None, ge=0, le=1)
 
@@ -187,6 +264,7 @@ class LLMRouteDecision(BaseModel):
         """빈 후보 목록에 intent별 안전한 기본 도구를 보충한다."""
 
         tool_candidates = list(self.tool_candidates)
+        slots = _canonicalize_route_slots(self.slots)
         if not tool_candidates:
             tool_candidates = {
                 AgentIntent.NOTICE_LIST: [ToolName.ACADEMIC_LIST.value],
@@ -211,11 +289,37 @@ class LLMRouteDecision(BaseModel):
             intent=self.intent,
             tool_candidates=tool_candidates,
             operation=self.operation,
-            slots=self.slots,
+            slots=slots,
+            date_spec=self.date_spec,
             constraints=self.constraints,
             confidence=self.confidence,
             source=source,
         )
+
+
+def _canonicalize_route_slots(raw_slots: dict[str, Any]) -> dict[str, Any]:
+    """LLM provider별 슬롯 별칭을 실행 계약의 canonical key로 통일한다.
+
+    의미를 새로 추론하지 않고, 구조화 출력에서 같은 값을 다른 이름으로
+    반환했을 때만 canonical key를 채운다. canonical 값이 이미 있으면
+    provider가 함께 보낸 별칭은 버려 충돌을 피한다.
+    """
+
+    slots = dict(raw_slots or {})
+    aliases = {
+        "noticeQuery": "query",
+        "searchQuery": "query",
+        "todo_query": "todoQuery",
+        "target_query": "targetQuery",
+        "todoOperation": "operation",
+        "schedule_operation": "scheduleOperation",
+    }
+    for alias, canonical in aliases.items():
+        if canonical not in slots and slots.get(alias) not in (None, ""):
+            slots[canonical] = slots[alias]
+        if alias != canonical:
+            slots.pop(alias, None)
+    return slots
 
 
 class HITLReinterpretRequest(BaseModel):
@@ -240,6 +344,11 @@ class HITLReinterpretation(BaseModel):
     """사용자의 HITL 추가 답변의 해석 결과"""
     # 새로 알아낸 것
     slots: dict[str, Any] = Field(default_factory=dict)
+    date_spec: DateSpec | None = Field(
+        default=None,
+        alias="dateSpec",
+        validation_alias=AliasChoices("dateSpec", "date_spec"),
+    )
     # 아직 해결되지 않은 것
     unresolved_fields: list[str] = Field(default_factory=list, alias="unresolvedFields")
     # 해석에 대한 신뢰도 0~1 값

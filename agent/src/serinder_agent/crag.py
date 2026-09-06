@@ -44,6 +44,9 @@ def select_tools(plan: IntentPlan, state: dict[str, Any] | None = None) -> ToolP
             AgentIntent.TODO_UPDATE: ["todo_resolve", "todo_mutation"],
             AgentIntent.TODO_DELETE: ["todo_resolve", "todo_mutation"],
         }.get(plan.intent, [])
+    # Tool candidates are a proposal, not an execution command. Remove tools
+    # that do not belong to the intent and close notice search/detail gaps here.
+    tool_candidates = _normalize_tool_candidates(plan, tool_candidates)
     # Summary·analysis tools consume the snapshot produced by planner_query.
     # The LLM may mention only the final tool, so close this read dependency
     # here instead of letting the executor report a misleading dependency cycle.
@@ -118,6 +121,41 @@ _READ_TOOL_DEPENDENCIES: dict[str, tuple[str, ...]] = {
     "deadline_summary": (ToolName.PLANNER_QUERY.value,),
     "schedule_analysis": (ToolName.PLANNER_QUERY.value,),
 }
+
+
+def _normalize_tool_candidates(plan: IntentPlan, candidates: list[str]) -> list[str]:
+    """후보 중복·의도 밖 resolver를 제거하고 공지 상세 의존성을 닫는다."""
+
+    ordered: list[str] = []
+    for candidate in candidates:
+        if candidate not in ordered:
+            ordered.append(candidate)
+
+    # todo_resolve는 변경 대상 선택 전용이다. 단순 planner 조회에 붙은
+    # provider 후보는 실제 데이터 조회와 중복되므로 CRAG에서 걸러낸다.
+    if plan.intent not in {AgentIntent.TODO_UPDATE, AgentIntent.TODO_DELETE}:
+        ordered = [candidate for candidate in ordered if candidate != ToolName.TODO_RESOLVE.value]
+
+    slots = plan.slots or {}
+    has_notice_id = bool(slots.get("noticeId") or slots.get("externalId"))
+    detail_requested = plan.intent is AgentIntent.NOTICE_DETAIL or bool(
+        slots.get("needsDetail") or slots.get("detailRequested") or slots.get("detail")
+    )
+    if detail_requested:
+        # A query can only identify a detail after search. If an id was already
+        # supplied, direct detail is safe and avoids an unnecessary list call.
+        if not has_notice_id and slots.get("query") and ToolName.ACADEMIC_SEARCH.value not in ordered:
+            ordered.insert(0, ToolName.ACADEMIC_SEARCH.value)
+        if ToolName.ACADEMIC_DETAIL.value not in ordered:
+            search_index = ordered.index(ToolName.ACADEMIC_SEARCH.value) + 1 if ToolName.ACADEMIC_SEARCH.value in ordered else len(ordered)
+            ordered.insert(search_index, ToolName.ACADEMIC_DETAIL.value)
+    elif ToolName.ACADEMIC_DETAIL.value in ordered and not has_notice_id and ToolName.ACADEMIC_SEARCH.value not in ordered and slots.get("query"):
+        # Be defensive when a provider emits a bare detail candidate with a
+        # human-readable query but forgets the prerequisite search.
+        ordered.insert(0, ToolName.ACADEMIC_SEARCH.value)
+        ordered.remove(ToolName.ACADEMIC_DETAIL.value)
+        ordered.append(ToolName.ACADEMIC_DETAIL.value)
+    return ordered
 
 
 def _expand_read_dependencies(candidates: list[str]) -> list[str]:
@@ -215,6 +253,10 @@ def _spec_for_tool(
         if tool_candidate == "academic_detail":
             args = {key: slots[key] for key in ("noticeId", "externalId") if key in slots}
             dependencies = ["academic_search"] if "academic_search" in slots.get("_tool_candidates", []) else []
+            if dependencies and not args:
+                # 검색 결과가 한 건으로 좁혀지거나 후보 선택을 거친 뒤
+                # executor가 실제 notice id를 주입한다.
+                args["noticeId"] = "__pending_notice_id__"
         elif tool_candidate in {"deadline_summary", "schedule_analysis"}:
             dependencies = ["planner_query"]
         elif tool_candidate == "todo_resolve":

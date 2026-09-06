@@ -12,12 +12,14 @@ import re
 from datetime import date, datetime, time, timedelta
 from typing import Any, Protocol
 
-from langchain_core.messages import HumanMessage, SystemMessage
+from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, ToolMessage
 
 from .config import Settings
+from .date_resolution import DateResolutionError, resolve_date_spec
 from .date_range import SEOUL, resolve_planner_range
 from .models import (
     AgentIntent,
+    DateSpec,
     HITLReinterpretation,
     HITLReinterpretRequest,
     IntentPlan,
@@ -45,9 +47,20 @@ todo_resolve, todo_mutation, schedule_mutation이다.
 읽기는 필요한 도구를 여러 개 제안할 수 있지만, 서로 의존하는 호출은 toolCandidates 순서로 표현한다.
 쓰기 요청은 실제 저장하지 말고 todo_mutation 또는 schedule_mutation 초안만 제안한다.
 날짜·Todo ID·제목을 질문에 명시하지 않았으면 slots에 임의 값을 만들지 않는다.
+날짜 표현이 있으면 dateSpec에 날짜의 의미만 반환한다. dateSpec.kind는
+explicit(명시 날짜), relative_day(오늘 기준 일수), relative_weekday(주 기준 요일),
+week(주간 범위), range(두 날짜 범위) 중 하나다. 상대 표현을 지금 날짜로 직접
+계산해 ISO로 쓰지 않는다. relative_day는 dayOffset, relative_weekday는
+weekday(월=0…일=6)와 weekOffset, week는 weekOffset을 사용한다. explicit는
+가능하면 year/month/day를 채우고, range는 startDate/endDate를 YYYY-MM-DD로
+반환한다. 시각이 있으면 dateSpec.time을 24시간제 HH:MM으로 반환한다.
+현재 시각과 기준 시간대는 요청 문맥으로 제공되며, 날짜 산술은 실행기가 검증한다.
 Todo 수정·삭제는 대상 제목이나 과목 단서를 targetQuery/titleHint에 담고
 todo_resolve와 todo_mutation을 함께 제안한다. 새 Todo 제목(title)과 기존 대상
 제목(targetQuery)을 혼동하지 않는다.
+새 Todo의 title은 사용자가 실제로 붙인 이름만 반환한다. 날짜·시간·"추가해줘"
+같은 명령 문구는 title에 넣지 않는다. 예를 들어 "회의 준비 일정 추가해줘"의
+title은 "회의 준비"다.
 일정이나 Todo 조회에서 과제·과목·제목처럼 실제 항목을 가리키는 한정어가
 있을 때만 slots.todoQuery에 담는다. 기간, 날짜, 시간표, 일정, Todo, 미배치,
 보여줘·알려줘 같은 라우팅·표현 단어는 todoQuery에 절대 넣지 않는다. 한정어가
@@ -69,7 +82,9 @@ HITL_REINTERPRET_SYSTEM_PROMPT = """
 
 규칙:
 - pendingFields에 해당하는 값만 추출하고, 기존 계획의 내부 값은 임의로 지우지 않는다.
-- "이번 주", "다음 주", "오늘", "내일" 같은 상대 기간은 now와 Asia/Seoul 기준으로 ISO 날짜/시간으로 변환한다.
+- "이번 주", "다음 주", "오늘", "내일" 같은 상대 기간은 ISO로 직접 계산하지
+  말고 dateSpec(kind와 offset/요일)으로 반환한다. 실행기가 now와 Asia/Seoul
+  기준으로 계산·검증한다.
 - 선택된 Todo가 제공되면 그 제목·과목·날짜·시간을 문맥으로 사용한다.
 - "하루 미뤄줘"처럼 상대 변경은 선택된 Todo의 기준 날짜에서 계산한다.
 - Todo 내부 ID, 인증 정보, 임의의 도구 이름을 만들지 않는다.
@@ -78,6 +93,100 @@ HITL_REINTERPRET_SYSTEM_PROMPT = """
   허용된 필드만 slots에 넣는다.
 - 설명이나 문장은 만들지 말고 구조화된 slots만 반환한다.
 """.strip()
+
+# 작은 입력/출력 쌍을 함께 제공해 자연어 표현이 달라도 같은 계획으로
+# 수렴시키고, 특히 ``미배치``·``시간표와`` 같은 오인식 회귀를 막는다.
+ROUTER_FEW_SHOT_EXAMPLES = r'''
+아래 예시는 반드시 지켜야 하는 의미 분류 예시다. JSON은 설명 없이 구조화 출력으로 반환한다.
+날짜 값은 형식 예시일 뿐이며, 실제 요청의 연도·현재 시각은 마지막에 제공한
+현재 시각과 사용자 문장으로 다시 판단한다.
+
+입력: 이번 주 시간표와 Todo 보여줘
+출력: {"intent":"composite_read","toolCandidates":["planner_query"],"operation":null,"slots":{"todoQuery":null},"dateSpec":{"kind":"week","weekOffset":0}}
+
+입력: 이번 주 시간표에서 충돌과 빈 시간 알려줘
+출력: {"intent":"schedule_analysis","toolCandidates":["planner_query","schedule_analysis"],"operation":null,"slots":{"todoQuery":null},"dateSpec":{"kind":"week","weekOffset":0}}
+
+입력: 9월 1일부터 9월 7일까지 과제 일정만 보여줘
+출력: {"intent":"planner_list","toolCandidates":["planner_query"],"operation":null,"slots":{"todoQuery":"과제"},"dateSpec":{"kind":"range","startDate":"2026-09-01","endDate":"2026-09-07"}}
+
+입력: 내가 해야 할 일을 마감 순서대로 보여줘
+출력: {"intent":"deadline_summary","toolCandidates":["planner_query","deadline_summary"],"operation":null,"slots":{"todoQuery":null},"dateSpec":null}
+
+입력: 폭력예방교육 공지의 이수 기한과 이수 방법을 알려줘
+출력: {"intent":"notice_detail","toolCandidates":["academic_search","academic_detail"],"operation":null,"slots":{"query":"폭력예방교육"},"dateSpec":null}
+
+입력: 내일 오전 10시에 회의 준비 일정 추가해줘
+출력: {"intent":"todo_create","toolCandidates":["todo_mutation","schedule_mutation"],"operation":"create","slots":{"title":"회의 준비","start":"10:00","duration":60},"dateSpec":{"kind":"relative_day","dayOffset":1,"time":"10:00"}}
+
+입력: 과제 복습 일정 삭제해줘
+출력: {"intent":"todo_delete","toolCandidates":["todo_resolve","todo_mutation"],"operation":"delete","slots":{"targetQuery":"과제 복습"},"dateSpec":null}
+
+금지 예시: "이번 주 시간표와 Todo"의 todoQuery는 "시간표와"가 아니다. "미배치 Todo"의 "배치"는 schedule_analysis 의도가 아니다.
+'''.strip()
+
+
+def _router_system_message(now: datetime | None) -> str:
+    """LLM에 현재 기준 시각을 명시해 상대 날짜 계산을 재현 가능하게 한다."""
+
+    if now is None:
+        current = datetime.now(SEOUL)
+    elif now.tzinfo is None or now.utcoffset() is None:
+        current = now.replace(tzinfo=SEOUL)
+    else:
+        current = now.astimezone(SEOUL)
+    current_text = current.isoformat()
+    return (
+        f"{ROUTER_SYSTEM_PROMPT}\n\n"
+        f"Few-shot 의미 예시:\n{ROUTER_FEW_SHOT_EXAMPLES}\n\n"
+        f"현재 시각: {current_text}\n기준 시간대: Asia/Seoul"
+    )
+
+
+def _router_context_messages(history: list[Any], *, now: datetime | None = None) -> list[Any]:
+    """DB에서 복원한 최근 메시지를 LLM 문맥용 LangChain 메시지로 변환."""
+
+    del now  # 현재 시각은 system message에만 넣어 중복 문맥을 피한다.
+    converted: list[Any] = []
+    for item in history[-12:]:
+        if isinstance(item, ToolMessage):
+            # Persisted tool messages do not carry the preceding AI tool_calls
+            # envelope. Sending them back as raw ToolMessage makes OpenAI reject
+            # the request with a protocol BadRequestError, so expose a compact
+            # assistant-style trace instead.
+            name = str(item.name or "tool")
+            content = str(item.content or "")[:1600]
+            converted.append(AIMessage(content=f"[도구 결과: {name}] {content}"))
+            continue
+        if isinstance(item, (HumanMessage, AIMessage)):
+            # An AI message restored from a provider may still contain tool
+            # calls without their matching tool result. Keep only its text.
+            if isinstance(item, AIMessage) and getattr(item, "tool_calls", None):
+                converted.append(AIMessage(content=str(item.content or "")))
+            else:
+                converted.append(item)
+            continue
+        if isinstance(item, dict):
+            role = str(item.get("role") or "").lower()
+            content = str(item.get("content") or "")[:4000]
+            if not content:
+                continue
+            if role == "human":
+                converted.append(HumanMessage(content=content))
+            elif role == "ai":
+                converted.append(AIMessage(content=content))
+            elif role == "tool":
+                converted.append(AIMessage(content=f"[도구 결과: {item.get('name') or 'tool'}] {content}"))
+            continue
+        role = str(getattr(item, "role", "")).lower()
+        content = str(getattr(item, "content", "") or "")[:4000]
+        if role == "human":
+            converted.append(HumanMessage(content=content))
+        elif role == "ai":
+            converted.append(AIMessage(content=content))
+        elif role == "tool":
+            converted.append(AIMessage(content=f"[도구 결과: {getattr(item, 'name', None) or 'tool'}] {content}"))
+    return converted
 
 
 class StructuredRouterModel(Protocol):
@@ -100,8 +209,8 @@ def fallback_intent_plan(question: str) -> IntentPlan:
     wants_detail = any(word in text for word in ("자세히", "본문", "원문", "상세"))
     wants_deadline = any(word in text for word in ("마감", "기한", "d-day", "디데이"))
     wants_analysis = any(
-        word in text for word in ("빈 시간", "남는 시간", "충돌", "겹치", "배치", "시간을 짜", "계획")
-    )
+        word in text for word in ("빈 시간", "남는 시간", "충돌", "겹치", "시간을 짜", "계획")
+    ) or bool(re.search(r"(?<!미)배치", text))
     wants_sync = any(word in text for word in ("동기화", "갱신", "최신"))
     slots: dict[str, Any] = {}
 
@@ -326,7 +435,12 @@ def _normalize_llm_planner_query(value: Any) -> str | None:
     return " ".join(dict.fromkeys(cleaned)) or None
 
 
-def supplement_intent_plan(plan: IntentPlan, question: str) -> IntentPlan:
+def supplement_intent_plan(
+    plan: IntentPlan,
+    question: str,
+    *,
+    now: datetime | None = None,
+) -> IntentPlan:
     """LLM 계획은 의미를 유지하고, fallback 계획만 로컬 parser로 보충한다.
 
     ``source=llm``에서는 명시 날짜 경계의 객관적 canonicalization과
@@ -349,8 +463,60 @@ def supplement_intent_plan(plan: IntentPlan, question: str) -> IntentPlan:
         AgentIntent.SCHEDULE_ANALYSIS,
         AgentIntent.COMPOSITE_READ,
     } or ToolName.PLANNER_QUERY.value in candidates
+    mutation = plan.intent in {
+        AgentIntent.TODO_CREATE,
+        AgentIntent.TODO_UPDATE,
+        AgentIntent.TODO_DELETE,
+        AgentIntent.SCHEDULE_MUTATION,
+    }
+    # Normal LLM output carries date semantics in a typed DateSpec. The local
+    # resolver performs only calendar arithmetic and validation; it never reads
+    # the original natural-language sentence to guess a different date.
+    date_spec = plan.date_spec or _date_spec_from_slots(slots)
+    if date_spec is None and plan.source == "llm":
+        # Compatibility for an older schema that put only "내일" or
+        # ``period=this_week`` in slots. New prompts should always emit
+        # DateSpec; this guardrail prevents those legacy values reaching Java.
+        date_spec = _date_spec_from_llm_slot_values(slots)
+    if date_spec is not None:
+        try:
+            resolved_dates = resolve_date_spec(date_spec, now=now)
+            if planner_read:
+                for key in ("from", "to"):
+                    if resolved_dates.get(key):
+                        slots[key] = resolved_dates[key]
+            elif mutation:
+                for key in ("date", "dueDate", "start"):
+                    if resolved_dates.get(key):
+                        slots[key] = resolved_dates[key]
+            slots.pop("dateSpec", None)
+            slots.pop("date_spec", None)
+            logger.info(
+                "agent-date stage=resolve result=success source=%s kind=%s values=%s",
+                plan.source,
+                date_spec.kind,
+                {
+                    key: resolved_dates[key]
+                    for key in ("date", "from", "to", "start")
+                    if key in resolved_dates
+                },
+            )
+        except DateResolutionError as exc:
+            # Never silently move an invalid date to a nearby valid date. Leaving
+            # required slots absent lets Tool-CRAG ask for clarification.
+            logger.warning(
+                "agent-date stage=resolve result=invalid source=%s kind=%s error=%s",
+                plan.source,
+                date_spec.kind,
+                str(exc),
+            )
+    if mutation:
+        # DateSpec resolves the day, while some providers return only ``10:00``
+        # in slots.start. Compose that objective clock value with the resolved
+        # day before the schedule tool contract reaches the Java API.
+        _canonicalize_mutation_start(slots)
     if planner_read:
-        if _has_explicit_planner_range(question):
+        if date_spec is None and _has_explicit_planner_range(question):
             # Date boundaries are objective values, so canonicalize them even
             # when a provider echoed the current week for an explicit range.
             explicit_range = resolve_planner_range(question)
@@ -399,12 +565,6 @@ def supplement_intent_plan(plan: IntentPlan, question: str) -> IntentPlan:
             elif "todoQuery" in slots and not _has_meaningful_planner_query(slots["todoQuery"]):
                 slots.pop("todoQuery", None)
 
-    mutation = plan.intent in {
-        AgentIntent.TODO_CREATE,
-        AgentIntent.TODO_UPDATE,
-        AgentIntent.TODO_DELETE,
-        AgentIntent.SCHEDULE_MUTATION,
-    }
     # A provider plan is authoritative for title/target/date/time semantics.
     # Only fallback-sourced plans receive parser-derived field recovery.
     if mutation and plan.source != "llm" and inferred is not None:
@@ -431,6 +591,15 @@ def supplement_intent_plan(plan: IntentPlan, question: str) -> IntentPlan:
     # A scheduled Todo uses the same date for its due date unless the model
     # explicitly supplied a different one.
     if plan.intent is AgentIntent.TODO_CREATE:
+        if slots.get("title") is not None:
+            # LLM과 fallback이 공백·따옴표 표현만 다르게 반환해도 같은 Todo
+            # 제목으로 저장되도록 공통 canonicalization을 적용한다. 의미 있는
+            # 제목을 원문에서 다시 추출하거나 바꾸지는 않는다.
+            normalized_title = _normalize_todo_title(slots.get("title"))
+            if normalized_title:
+                slots["title"] = normalized_title
+            else:
+                slots.pop("title", None)
         if slots.get("date") and not slots.get("dueDate"):
             slots["dueDate"] = slots["date"]
         if slots.get("dueDate") and not slots.get("date") and ToolName.SCHEDULE_MUTATION.value in candidates:
@@ -441,11 +610,123 @@ def supplement_intent_plan(plan: IntentPlan, question: str) -> IntentPlan:
     return plan.model_copy(update={"slots": slots})
 
 
+def _date_spec_from_slots(slots: dict[str, Any]) -> DateSpec | None:
+    """하위 호환 fake router가 slots 안에 넣은 dateSpec도 읽는다."""
+
+    raw = slots.get("dateSpec") or slots.get("date_spec")
+    if raw is None:
+        return None
+    try:
+        return raw if isinstance(raw, DateSpec) else DateSpec.model_validate(raw)
+    except Exception:
+        return None
+
+
+def _canonicalize_mutation_start(slots: dict[str, Any]) -> None:
+    """날짜가 있는 mutation의 시간 slot을 서울 시간대 ISO로 정리한다."""
+
+    raw_start = slots.get("start")
+    raw_date = slots.get("date") or slots.get("dueDate")
+    if raw_start in (None, "") or raw_date in (None, ""):
+        return
+    start_text = str(raw_start).strip()
+    date_text = str(raw_date).strip()[:10]
+    try:
+        target_date = date.fromisoformat(date_text)
+    except ValueError:
+        return
+
+    # Already-canonical values remain unchanged, with a timezone added only
+    # when the provider omitted one.
+    try:
+        parsed = datetime.fromisoformat(start_text.replace("Z", "+00:00"))
+    except ValueError:
+        parsed = None
+    if parsed is not None and "T" in start_text:
+        if parsed.tzinfo is None or parsed.utcoffset() is None:
+            parsed = parsed.replace(tzinfo=SEOUL)
+        slots["start"] = parsed.astimezone(SEOUL).isoformat()
+        return
+
+    # A provider may emit a bare clock even though the DateSpec already
+    # resolved the day. This conversion is formatting, not semantic parsing.
+    clock = re.fullmatch(
+        r"(?:(오전|오후|am|pm)\s*)?(\d{1,2})(?::|시\s*)(\d{1,2})?분?",
+        start_text.casefold(),
+        flags=re.IGNORECASE,
+    )
+    if not clock:
+        return
+    ampm, hour_text, minute_text = clock.groups()
+    hour = int(hour_text)
+    minute = int(minute_text or 0)
+    if ampm in {"오후", "pm"} and hour < 12:
+        hour += 12
+    if ampm in {"오전", "am"} and hour == 12:
+        hour = 0
+    if not (0 <= hour <= 23 and 0 <= minute <= 59):
+        return
+    slots["start"] = datetime.combine(target_date, time(hour, minute), tzinfo=SEOUL).isoformat()
+
+
+def _date_spec_from_llm_slot_values(slots: dict[str, Any]) -> DateSpec | None:
+    """구형 provider가 date slot에 상대 표현을 직접 넣은 경우의 최소 guardrail."""
+
+    period = str(slots.get("period") or "").strip().casefold()
+    period_offsets = {
+        "this_week": 0,
+        "이번 주": 0,
+        "이번주": 0,
+        "next_week": 1,
+        "다음 주": 1,
+        "다음주": 1,
+        "last_week": -1,
+        "지난 주": -1,
+        "지난주": -1,
+    }
+    if period in period_offsets:
+        return DateSpec(kind="week", weekOffset=period_offsets[period])
+
+    candidates = [slots.get("date"), slots.get("dueDate")]
+    for value in candidates:
+        text = str(value or "").strip().casefold()
+        if text == "오늘":
+            return DateSpec(kind="relative_day", dayOffset=0)
+        if text == "내일":
+            return DateSpec(kind="relative_day", dayOffset=1)
+        if text == "모레":
+            return DateSpec(kind="relative_day", dayOffset=2)
+        match = re.fullmatch(r"(?:다음\s*주\s*)?([월화수목금토일])요일", text)
+        if match:
+            weekday = {
+                "월": 0,
+                "화": 1,
+                "수": 2,
+                "목": 3,
+                "금": 4,
+                "토": 5,
+                "일": 6,
+            }[match.group(1)]
+            return DateSpec(
+                kind="relative_weekday",
+                weekday=weekday,
+                weekOffset=1 if text.startswith("다음") else 0,
+            )
+    return None
+
+
 def _is_generic_todo_title(value: Any) -> bool:
     """일정 하나처럼 정보가 부족한 Todo 제목인지 확인한다."""
 
     compact = re.sub(r"[^\w가-힣]+", "", str(value or "")).casefold()
     return compact in {"일정", "일정하나", "일정한개", "하나", "한개", "todo", "할일"}
+
+
+def _normalize_todo_title(value: Any) -> str | None:
+    """LLM·fallback이 반환한 Todo 제목의 표기만 공통 정리한다."""
+
+    normalized = re.sub(r"\s+", " ", str(value or "")).strip(" .,!?\"'")
+    return normalized or None
 
 
 def _has_meaningful_planner_query(value: Any) -> bool:
@@ -516,13 +797,21 @@ class LLMQuestionRouter:
         # separate runnable so HITL replies cannot be parsed as route plans.
         self._reinterpret_model = reinterpret_model or model
 
-    async def plan(self, question: str) -> IntentPlan:
-        """최초 질문을 route schema로 구조화하고 출처를 기록한다."""
+    async def plan(
+        self,
+        question: str,
+        *,
+        history: list[Any] | None = None,
+        now: datetime | None = None,
+    ) -> IntentPlan:
+        """질문과 최근 대화를 route schema로 구조화하고 출처를 기록한다."""
 
         try:
+            context = _router_context_messages(history or [], now=now)
             raw = await self._model.ainvoke(
                 [
-                    SystemMessage(content=ROUTER_SYSTEM_PROMPT),
+                    SystemMessage(content=_router_system_message(now)),
+                    *context,
                     HumanMessage(content=question),
                 ]
             )

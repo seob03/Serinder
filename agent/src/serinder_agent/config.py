@@ -24,6 +24,8 @@ class Settings(BaseSettings):
     # Override with OPENAI_AGENT_MODEL when a different model is needed.
     openai_agent_model: str = "gpt-5.6-luna"
     cors_origins: str = "http://localhost:5173,http://127.0.0.1:5173"
+    # SQLite chat history path. Relative paths are resolved from the Agent dir.
+    agent_chat_db_path: str = "data/agent-chat.sqlite3"
 
     model_config = SettingsConfigDict(
         env_file=(".env", "../.env"),

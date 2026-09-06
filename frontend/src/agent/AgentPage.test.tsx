@@ -30,6 +30,8 @@ it('keeps the AI workspace focused on the chat', () => {
   expect(screen.queryByText('LangGraph Agent')).not.toBeInTheDocument();
   expect(screen.queryByText('실시간 조회')).not.toBeInTheDocument();
   expect(screen.getByLabelText('Serinder AI 질문')).toBeInTheDocument();
+  expect(document.querySelector('#agent-thread-sidebar-mount .agent-thread-sidebar')).toBeInTheDocument();
+  expect(document.querySelector('.agent-chat > .agent-thread-sidebar')).not.toBeInTheDocument();
   expect(screen.queryByRole('button', { name: '자료 질문' })).not.toBeInTheDocument();
   expect(screen.queryByRole('button', { name: '일정 Agent' })).not.toBeInTheDocument();
   expect(screen.queryByText('화면 구성용 목업')).not.toBeInTheDocument();

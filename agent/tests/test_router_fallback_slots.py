@@ -191,3 +191,17 @@ def test_supplement_does_not_extract_llm_todo_title_from_original_sentence():
     supplemented = supplement_intent_plan(provider_plan, "내일 10시에 회의 준비 일정 추가해줘")
 
     assert "title" not in supplemented.slots
+
+
+def test_supplement_normalizes_provider_todo_title_spacing_without_reparsing():
+    provider_plan = IntentPlan(
+        intent=AgentIntent.TODO_CREATE,
+        tool_candidates=[ToolName.TODO_MUTATION.value],
+        operation=ToolOperation.CREATE,
+        slots={"title": "  회의   준비  "},
+        source="llm",
+    )
+
+    supplemented = supplement_intent_plan(provider_plan, "회의 준비 일정 추가해줘")
+
+    assert supplemented.slots["title"] == "회의 준비"
