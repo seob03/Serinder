@@ -1,3 +1,5 @@
+from datetime import datetime
+
 import pytest
 from langgraph.checkpoint.memory import MemorySaver
 
@@ -26,8 +28,9 @@ class PlannerBackend:
 
 
 class RouterWithReinterpretation:
-    def __init__(self):
+    def __init__(self, *, now: datetime):
         self.reinterpret_calls = []
+        self.now = now
 
     async def plan(self, question):
         return IntentPlan(
@@ -41,7 +44,7 @@ class RouterWithReinterpretation:
         self.reinterpret_calls.append(request)
         assert request.original_question == "일정 보여줘"
         assert request.user_reply == "이번 주 기준으로"
-        planner_range = resolve_planner_range("이번 주")
+        planner_range = resolve_planner_range("이번 주", self.now)
         return HITLReinterpretation(
             slots={
                 "from": planner_range.start.isoformat(),
@@ -56,7 +59,8 @@ async def test_graph_reinterprets_hitl_week_answer_before_crag():
     backend = PlannerBackend()
     checkpointer = MemorySaver()
     thread_id = "hitl-week-reinterpret"
-    router = RouterWithReinterpretation()
+    reference_now = datetime.fromisoformat("2026-09-02T10:00:00+09:00")
+    router = RouterWithReinterpretation(now=reference_now)
 
     pending = await run_agent(
         "일정 보여줘",
@@ -82,5 +86,6 @@ async def test_graph_reinterprets_hitl_week_answer_before_crag():
     assert resumed.status == "completed"
     assert len(router.reinterpret_calls) == 1
     assert resumed.metadata["hitlReinterpretSource"] == "llm"
-    assert backend.received_range.start.date().isoformat() == "2026-08-31"
-    assert backend.received_range.end.date().isoformat() == "2026-09-06"
+    expected_range = resolve_planner_range("이번 주", reference_now)
+    assert backend.received_range.start == expected_range.start
+    assert backend.received_range.end == expected_range.end
