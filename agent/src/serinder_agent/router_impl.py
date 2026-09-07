@@ -47,6 +47,29 @@ todo_resolve, todo_mutation, schedule_mutation이다.
 강의계획서 시험 날짜를 읽는 assessment_dates 도구는 사용하지 않는다.
 읽기는 필요한 도구를 여러 개 제안할 수 있지만, 서로 의존하는 호출은 toolCandidates 순서로 표현한다.
 쓰기 요청은 실제 저장하지 말고 todo_mutation 또는 schedule_mutation 초안만 제안한다.
+
+Todo와 시간표는 별도 객체가 아니다. 하나의 Todo가 원본 정보와 배치 정보를 함께 가진다.
+Todo 원본 정보에는 title, subject, Todo 마감일(dueDate), color, important, completed가 있고,
+배치 정보에는 scheduledDate(캘린더·시간표에 표시할 날짜), plannedStartAt,
+plannedEndAt(시간표 블록)이 있다. 새 Todo를 만들면 시간표 블록을 자동으로 만들지 않고
+해당 날짜의 미배치 Todo로 표시한다. 사용자가 시간표에 드래그하는 순간 같은 Todo에
+배치 날짜와 시간 정보가 연결된다. 배치 날짜를 다른 날로 옮겨도 dueDate(마감일)는 유지한다.
+
+도구 책임은 다음처럼 구분한다.
+- todo_mutation은 Todo 원본 정보와 마감 정보만 create/update/delete한다.
+- schedule_mutation은 같은 Todo의 scheduledDate, plannedStartAt, plannedEndAt,
+  duration, folderId, displayOrder 같은 배치 정보만 place/move/resize/remove한다.
+- schedule_mutation은 별도 일정 객체를 만들지 않으며 dueDate, title, subject, color,
+  important, completed를 변경하지 않는다.
+마감일·기한·제출일·언제까지를 변경하면 todo_mutation/update로 dueDate를 수정한다.
+시간표·배치·요일 이동·몇 시에 할지·몇 분 일정인지를 변경하면 schedule_mutation을 사용한다.
+"9월 11일로 미뤄줘", "다음 주로 옮겨줘"처럼 마감 표현이 없으면 마감일·기한·제출일이라는 말 없이
+Todo를 다른 날짜로 미루거나 옮기는 표현은 시간표 시각이 없어도 schedule_mutation/move로
+처리한다. 이 경우 같은 Todo의 scheduledDate만 바꾸고 dueDate는 유지한다. 반대로
+"마감일을 9월 11일로 미뤄줘"처럼 마감 표현이 있으면 todo_mutation/update로 dueDate를
+변경한다.
+"날짜만 바꿔줘"처럼 마감일과 배치 날짜를 구분할 수 없으면 임의로 선택하지 말고
+두 의미 중 무엇인지 사용자에게 먼저 확인한다.
 날짜·Todo ID·제목을 질문에 명시하지 않았으면 slots에 임의 값을 만들지 않는다.
 날짜 표현이 있으면 dateSpec에 날짜의 의미만 반환한다. dateSpec.kind는
 explicit(명시 날짜), relative_day(오늘 기준 일수), relative_weekday(주 기준 요일),
@@ -88,6 +111,9 @@ HITL_REINTERPRET_SYSTEM_PROMPT = """
   기준으로 계산·검증한다.
 - 선택된 Todo가 제공되면 그 제목·과목·날짜·시간을 문맥으로 사용한다.
 - "하루 미뤄줘"처럼 상대 변경은 선택된 Todo의 기준 날짜에서 계산한다.
+- pending plan의 mutationDomain이 schedule이거나 사용자가 "마감일·기한·제출일"을 말하지
+  않고 "미뤄줘·옮겨줘·다음 날짜로"라고 답하면 date와 scheduleOperation=move를 반환한다.
+  이때 dueDate를 만들지 않는다. 반대로 마감 표현이 있으면 dueDate만 반환한다.
 - Todo 내부 ID, 인증 정보, 임의의 도구 이름을 만들지 않는다.
 - 답변만으로 아직 확정할 수 없는 필드는 unresolvedFields에 남긴다.
 - Todo 수정 내용은 dueDate, endsAt, title, subject, allDay, color, important, folderId, completed처럼
@@ -129,6 +155,18 @@ ROUTER_FEW_SHOT_EXAMPLES = r'''
 입력: 공지에서 수강신청 일정 찾아줘
 출력: {"intent":"notice_search","toolCandidates":["academic_search"],"operation":null,"slots":{"query":"수강신청"},"dateSpec":null}
 
+입력: 과제 복습 마감일을 9월 8일로 바꿔줘
+출력: {"intent":"todo_update","toolCandidates":["todo_resolve","todo_mutation"],"operation":"update","mutationDomain":"todo","slots":{"targetQuery":"과제 복습","dueDate":"2026-09-08"},"dateSpec":{"kind":"explicit","year":2026,"month":9,"day":8}}
+
+입력: 과제 복습을 시간표에서 9월 8일 오전 10시로 옮겨줘
+출력: {"intent":"schedule_mutation","toolCandidates":["todo_resolve","schedule_mutation"],"operation":"move","mutationDomain":"schedule","slots":{"targetQuery":"과제 복습","scheduleOperation":"move"},"dateSpec":{"kind":"explicit","year":2026,"month":9,"day":8,"time":"10:00"}}
+
+입력: 과제 복습을 9월 11일로 미뤄줘
+출력: {"intent":"schedule_mutation","toolCandidates":["todo_resolve","schedule_mutation"],"operation":"move","mutationDomain":"schedule","slots":{"targetQuery":"과제 복습","scheduleOperation":"move"},"dateSpec":{"kind":"explicit","year":2026,"month":9,"day":11}}
+
+입력: 과제 복습 날짜만 바꿔줘
+출력: 마감일인지 시간표 배치 날짜인지 확인하기 전에는 도구와 operation을 임의로 선택하지 않는다.
+
 입력: 공지 본문 자세히 읽어줘
 출력: {"intent":"notice_detail","toolCandidates":["academic_search","academic_detail"],"operation":null,"slots":{"query":null,"needsDetail":true},"dateSpec":null}
 
@@ -149,7 +187,8 @@ ROUTER_FEW_SHOT_EXAMPLES = r'''
 
 금지 예시: "이번 주 시간표와 Todo"의 todoQuery는 "시간표와"가 아니다. "미배치 Todo"의 "배치"는 schedule_analysis 의도가 아니다.
 금지 예시: "공지 본문 자세히 읽어줘"처럼 식별자가 없으면 academic_detail을 바로 실행하지 말고 query 누락으로 clarify한다.
-금지 예시: 날짜·시각·duration 변경은 todo_mutation/update가 아니라 schedule_mutation의 move/resize다.
+금지 예시: "마감일을 9월 8일로"를 schedule_mutation으로 보내지 않는다. 마감일은 dueDate이고 todo_mutation/update 대상이다.
+금지 예시: "시간표에서 9월 8일로 옮겨"를 todo_mutation/update로 보내지 않는다. 배치 날짜는 schedule_mutation/move 대상이다.
 '''.strip()
 
 ROUTER_REPAIR_SYSTEM_PROMPT = """
@@ -162,9 +201,14 @@ intent, toolCandidates, operation, mutationDomain, slots, dateSpec를 모두 반
 - 미배치 필터는 slots.unplacedOnly=true로만 표현한다.
 - 공지 요약은 academic_search, 특정 공지의 기한·방법·원문은 academic_search 후 academic_detail이다.
 - 공지 식별자가 없는 detail 요청은 query=null과 needsDetail=true로 두고 CRAG가 clarify하게 한다.
-- 제목·설명·색상 변경은 mutationDomain=todo, operation=update다.
-- 날짜·요일 이동은 mutationDomain=schedule, operation=move다.
+- 제목·설명·마감일·색상 변경은 mutationDomain=todo, operation=update다.
+- 시간표 배치 날짜·요일 이동은 mutationDomain=schedule, operation=move다.
+- "마감일·기한·제출일"이 없는 "N월 N일로 미뤄줘·옮겨줘"는 시간표 시각이 없어도
+  mutationDomain=schedule, operation=move다. date만 채우고 dueDate는 만들지 않는다.
+- "마감일을 N월 N일로 미뤄줘"는 mutationDomain=todo, operation=update이며 dueDate만 바꾼다.
 - 시작 시각·소요 시간 변경은 mutationDomain=schedule, operation=resize다.
+- "날짜만 바꿔줘"처럼 마감일과 시간표 배치 날짜가 모호하면 임의로 도메인을 고르지 말고
+  mutationDomain과 operation을 비워 CRAG가 확인 질문을 만들게 한다.
 - delete/update/move/resize operation을 create로 바꾸지 않는다.
 - 의미를 추측할 수 없으면 값을 만들지 말고 null 또는 빈 슬롯으로 둔다.
 
@@ -249,7 +293,7 @@ def fallback_intent_plan(question: str) -> IntentPlan:
     has_notice = any(word in text for word in ("공지", "공지사항", "안내", "게시글"))
     has_planner = any(word in text for word in ("시간표", "일정", "todo", "할 일", "캘린더", "수업"))
     is_create = any(word in text for word in ("추가", "생성", "등록", "만들어", "넣어"))
-    is_update = any(word in text for word in ("수정", "변경", "바꿔", "옮겨", "이동"))
+    is_update = any(word in text for word in ("수정", "변경", "바꿔", "옮겨", "이동", "미뤄", "늦춰", "연기"))
     is_delete = any(word in text for word in ("삭제", "지워", "제거"))
     wants_search = any(word in text for word in ("내용", "요약", "설명", "왜", "찾아"))
     wants_detail = any(word in text for word in ("자세히", "본문", "원문", "상세"))
@@ -262,7 +306,7 @@ def fallback_intent_plan(question: str) -> IntentPlan:
 
     # planner 관련 표현이 있으면 기본 기간을 만들되, LLM 경로와 달리 이 값은
     # fallback의 안전한 주간 기본값이다.
-    if has_planner or wants_deadline or wants_analysis or is_create or is_update or is_delete:
+    if not (is_update or is_delete) and (has_planner or wants_deadline or wants_analysis or is_create):
         planner_range = resolve_planner_range(question)
         slots.update(
             {
@@ -299,18 +343,25 @@ def fallback_intent_plan(question: str) -> IntentPlan:
         changed_title = _extract_title(question)
         if changed_title:
             slots["title"] = changed_title
-        if any(word in text for word in ("시간표", "배치", "옮겨", "이동")):
+        is_schedule_move = any(
+            word in text for word in ("시간표", "배치", "옮겨", "이동", "미뤄", "늦춰", "연기")
+        ) and not wants_deadline
+        if is_schedule_move:
+            schedule_slots = _extract_schedule_slots(question, resolve_planner_range(question))
+            slots.update(schedule_slots)
             return IntentPlan(
                 intent=AgentIntent.SCHEDULE_MUTATION,
-                tool_candidates=[
-                    ToolName.PLANNER_QUERY.value,
-                    ToolName.SCHEDULE_ANALYSIS.value,
-                    ToolName.SCHEDULE_MUTATION.value,
-                ],
+                tool_candidates=[ToolName.TODO_RESOLVE.value, ToolName.SCHEDULE_MUTATION.value],
                 operation=ToolOperation.MOVE,
+                mutation_domain="schedule",
                 slots=slots,
                 source="fallback",
             )
+        # Fallback Todo updates still canonicalize an explicit deadline, but
+        # never copy it into the timetable placement date.
+        due_slots = _extract_schedule_slots(question, resolve_planner_range(question))
+        if due_slots.get("date"):
+            slots["dueDate"] = due_slots["date"]
         return IntentPlan(
             intent=AgentIntent.TODO_UPDATE,
             tool_candidates=[ToolName.TODO_RESOLVE.value, ToolName.TODO_MUTATION.value],
@@ -1041,9 +1092,21 @@ def _extract_target_query(question: str) -> str | None:
         text,
         flags=re.IGNORECASE,
     )
+    text = re.sub(r"\s*(?:마감일|기한|제출일)\s*(?:을|를)?\s*$", "", text)
+    # 날짜 이동 문장에서 대상 제목과 변경 값을 분리한다. 예를 들어
+    # ``과제 복습을 9월 11일로 미뤄줘``의 resolver 단서는 ``과제 복습``이다.
+    text = re.sub(
+        r"(?:20\d{2}\s*년\s*)?\d{1,2}\s*월\s*\d{1,2}\s*일?(?:로|에)?",
+        " ",
+        text,
+    )
+    text = re.sub(r"(?:오늘|내일|모레)(?:로|에)?", " ", text)
+    text = re.sub(r"(?:다음|이번|지난|저번)\s*주\s*[월화수목금토일]요일?(?:로|에)?", " ", text)
     # Remove an optional leading Todo marker, but leave the human title intact.
     text = re.sub(r"^(?:todo|할\s*일)\s*", "", text, flags=re.IGNORECASE)
     text = clean_target_query(text)
+    text = re.sub(r"\s*(?:마감일|기한|제출일)\s*(?:을|를)?\s*$", "", text)
+    text = re.sub(r"\s*(?:을|를)\s*$", "", text).strip()
     return text or None
 
 

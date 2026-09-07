@@ -50,6 +50,18 @@ def test_schedule_place_requires_todo_id_date_start_and_duration():
     assert result.missing_fields == ["start", "duration"]
 
 
+def test_schedule_move_allows_date_only_relocation():
+    result = validate_tool_call(
+        ToolCallSpec(
+            tool=ToolName.SCHEDULE_MUTATION,
+            operation="move",
+            args={"todoId": "todo-1", "date": "2026-09-11"},
+        )
+    )
+
+    assert result.allowed is True
+
+
 def test_read_tools_allow_current_week_defaults_without_user_range():
     result = validate_tool_call(
         ToolCallSpec(tool=ToolName.PLANNER_QUERY, operation="query", args={"from": "2026-09-07", "to": "2026-09-13"})

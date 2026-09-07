@@ -66,7 +66,10 @@ TOOL_CONTRACTS: dict[ToolName, ToolContract] = {
     ToolName.SCHEDULE_MUTATION: ToolContract(
         required_fields_by_operation={
             ToolOperation.PLACE: ("todoId", "date", "start", "duration"),
-            ToolOperation.MOVE: ("todoId", "date", "start", "duration"),
+            # 날짜만 옮기는 미배치 Todo도 허용한다. 시작 시각이 함께 있으면
+            # backend client가 schedule endpoint를 사용하고, 없으면 placement
+            # endpoint가 같은 Todo의 scheduledDate만 갱신한다.
+            ToolOperation.MOVE: ("todoId", "date"),
             ToolOperation.RESIZE: ("todoId", "duration"),
             ToolOperation.REMOVE: ("todoId",),
         },

@@ -202,7 +202,14 @@ def create_agent_tools(client: BackendClient, cookie: str) -> AgentTools:
             top_k=topK,
         )
 
-    @tool("todo_mutation", description="사용자 Todo 생성·수정·삭제 초안을 승인 후 적용합니다.")
+    @tool(
+        "todo_mutation",
+        description=(
+            "Todo 원본 정보와 마감 정보를 생성·수정·삭제합니다. 제목·과목·마감일·설명·색상·"
+            "중요 여부·완료 상태를 변경합니다. 시간표에 Todo를 배치하거나 배치 날짜·시각·소요 시간을 "
+            "변경하지 않습니다. 허용 작업은 create, update, delete입니다."
+        ),
+    )
     async def todo_mutation(
         operation: str,
         title: str | None = None,
@@ -243,7 +250,16 @@ def create_agent_tools(client: BackendClient, cookie: str) -> AgentTools:
             return await client.delete_todo(cookie, itemId or "")
         raise BackendError("INVALID_OPERATION", "지원하지 않는 Todo 작업입니다.")
 
-    @tool("schedule_mutation", description="Todo의 날짜·시간표 배치와 해제를 승인 후 적용합니다.")
+    @tool(
+        "schedule_mutation",
+        description=(
+            "기존 Todo의 시간표 배치 정보를 변경합니다. 미배치 Todo를 시간표에 배치하거나 배치 날짜·"
+            "요일·시작 시각·종료 시각·소요 시간을 변경합니다. 별도 일정 객체를 만들지 않고 같은 Todo의 "
+            "배치 정보만 수정하며, Todo의 마감일을 변경하지 않습니다. 제목·과목·색상·중요 여부도 "
+            "변경하지 않습니다. "
+            "허용 작업은 place, move, resize, remove입니다."
+        ),
+    )
     async def schedule_mutation(
         operation: str,
         todoId: str,

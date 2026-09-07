@@ -19,7 +19,7 @@ _VAGUE_COUNT_PATTERN = re.compile(
     re.IGNORECASE,
 )
 _ACTION_PATTERN = re.compile(
-    r"(?:삭제|지워|제거|수정|변경|바꿔|바꾸|옮겨|이동|해줘|해주세요|할래|줘)$",
+    r"(?:삭제|지워|제거|수정|변경|바꿔|바꾸|옮겨|이동|미뤄|늦춰|연기|해줘|해주세요|할래|줘)$",
     re.IGNORECASE,
 )
 

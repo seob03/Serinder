@@ -220,6 +220,27 @@ def test_crag_uses_top_level_operation_for_schedule_mutation():
     assert decision.tool_plan.calls[0].operation is ToolOperation.MOVE
 
 
+def test_crag_allows_date_only_schedule_move_without_inventing_time():
+    plan = IntentPlan(
+        intent=AgentIntent.SCHEDULE_MUTATION,
+        tool_candidates=["todo_resolve", "schedule_mutation"],
+        operation=ToolOperation.MOVE,
+        mutation_domain="schedule",
+        slots={"targetQuery": "과제 복습", "date": "2026-09-11"},
+    )
+
+    decision = select_tools(plan)
+
+    assert decision.status == "allow"
+    assert [call.tool for call in decision.tool_plan.calls] == [
+        ToolName.TODO_RESOLVE,
+        ToolName.SCHEDULE_MUTATION,
+    ]
+    assert decision.tool_plan.calls[1].args["date"] == "2026-09-11"
+    assert "start" not in decision.tool_plan.calls[1].args
+    assert "duration" not in decision.tool_plan.calls[1].args
+
+
 def test_crag_treats_new_scheduled_title_as_create_before_schedule_place():
     plan = IntentPlan(
         intent=AgentIntent.SCHEDULE_MUTATION,
