@@ -257,6 +257,11 @@ def build_graph(
                     args["itemId"] = selected_id
                     args["_selectedTodoTitle"] = selected.get("title")
                     calls.append(call.model_copy(update={"args": args}))
+                elif call.tool is ToolName.SCHEDULE_MUTATION:
+                    args = dict(call.args)
+                    args["todoId"] = selected_id
+                    args["_selectedTodoTitle"] = selected.get("title")
+                    calls.append(call.model_copy(update={"args": args}))
                 else:
                     calls.append(call)
             plan = state.get("intent_plan")
@@ -989,7 +994,16 @@ def _requires_todo_selection(state: AgentState | dict[str, Any]) -> bool:
         and call.operation in {ToolOperation.UPDATE, ToolOperation.DELETE}
         for call in calls
     )
-    return has_resolver and has_mutation
+    has_schedule_mutation = any(
+        call.tool is ToolName.SCHEDULE_MUTATION
+        and call.operation in {
+            ToolOperation.MOVE,
+            ToolOperation.RESIZE,
+            ToolOperation.REMOVE,
+        }
+        for call in calls
+    )
+    return has_resolver and (has_mutation or has_schedule_mutation)
 
 
 def _has_todo_changes(args: dict[str, Any]) -> bool:

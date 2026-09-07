@@ -162,6 +162,11 @@ class IntentPlan(BaseModel):
         validation_alias=AliasChoices("toolCandidates", "tool_candidates"), # 입력으로는 2가지 이름 모두 허용
     )
     operation: ToolOperation | None = None # 작업(도구) 종류, 위에서 정의한 ENUM 사용
+    mutation_domain: Literal["todo", "schedule"] | None = Field(
+        default=None,
+        alias="mutationDomain",
+        validation_alias=AliasChoices("mutationDomain", "mutation_domain"),
+    )
     slots: dict[str, Any] = Field(default_factory=dict) # 도구 사용에 필요한 단서들
     date_spec: DateSpec | None = Field(
         default=None,
@@ -249,6 +254,12 @@ class LLMRouteDecision(BaseModel):
     # For mutation intents this is the concrete action (create/update/delete).
     # Read intents leave it null; Tool-CRAG only consumes it for write tools.
     operation: ToolOperation | None = None
+    # Todo CRUD와 시간표 이동·리사이즈를 구분하는 명시적 의미 축이다.
+    mutation_domain: Literal["todo", "schedule"] | None = Field(
+        default=None,
+        alias="mutationDomain",
+        validation_alias=AliasChoices("mutationDomain", "mutation_domain"),
+    )
     slots: dict[str, Any] = Field(default_factory=dict)
     date_spec: DateSpec | None = Field(
         default=None,
@@ -289,6 +300,7 @@ class LLMRouteDecision(BaseModel):
             intent=self.intent,
             tool_candidates=tool_candidates,
             operation=self.operation,
+            mutation_domain=self.mutation_domain,
             slots=slots,
             date_spec=self.date_spec,
             constraints=self.constraints,
@@ -313,12 +325,21 @@ def _canonicalize_route_slots(raw_slots: dict[str, Any]) -> dict[str, Any]:
         "target_query": "targetQuery",
         "todoOperation": "operation",
         "schedule_operation": "scheduleOperation",
+        "unassignedOnly": "unplacedOnly",
+        "unassigned_only": "unplacedOnly",
     }
     for alias, canonical in aliases.items():
         if canonical not in slots and slots.get(alias) not in (None, ""):
             slots[canonical] = slots[alias]
         if alias != canonical:
             slots.pop(alias, None)
+    # Some providers model the filter as a placement enum. This is a schema
+    # alias, not a semantic guess: only the known unplaced values map to True.
+    if "unplacedOnly" not in slots:
+        placement = str(slots.get("placement") or "").strip().casefold()
+        if placement in {"unplaced", "unassigned", "unplaced_only", "unassigned_only"}:
+            slots["unplacedOnly"] = True
+    slots.pop("placement", None)
     return slots
 
 

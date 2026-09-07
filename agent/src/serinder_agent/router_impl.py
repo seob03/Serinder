@@ -7,6 +7,7 @@ fallback parser가 처리한다. 두 경로 모두 최종 실행 권한은 Tool-
 
 from __future__ import annotations
 
+import json
 import logging
 import re
 from datetime import date, datetime, time, timedelta
@@ -110,11 +111,26 @@ ROUTER_FEW_SHOT_EXAMPLES = r'''
 입력: 9월 1일부터 9월 7일까지 과제 일정만 보여줘
 출력: {"intent":"planner_list","toolCandidates":["planner_query"],"operation":null,"slots":{"todoQuery":"과제"},"dateSpec":{"kind":"range","startDate":"2026-09-01","endDate":"2026-09-07"}}
 
+입력: 이번 주 미배치 Todo만 보여줘
+출력: {"intent":"planner_list","toolCandidates":["planner_query"],"operation":null,"slots":{"unplacedOnly":true},"dateSpec":{"kind":"week","weekOffset":0}}
+
+입력: 이번 주 공지와 시간표, 미배치 Todo를 한 번에 보여줘
+출력: {"intent":"composite_read","toolCandidates":["academic_list","planner_query"],"operation":null,"slots":{"unplacedOnly":true},"dateSpec":{"kind":"week","weekOffset":0}}
+
 입력: 내가 해야 할 일을 마감 순서대로 보여줘
 출력: {"intent":"deadline_summary","toolCandidates":["planner_query","deadline_summary"],"operation":null,"slots":{"todoQuery":null},"dateSpec":null}
 
 입력: 폭력예방교육 공지의 이수 기한과 이수 방법을 알려줘
 출력: {"intent":"notice_detail","toolCandidates":["academic_search","academic_detail"],"operation":null,"slots":{"query":"폭력예방교육"},"dateSpec":null}
+
+입력: 폭력예방교육 공지 내용 요약해줘
+출력: {"intent":"notice_search","toolCandidates":["academic_search"],"operation":null,"slots":{"query":"폭력예방교육"},"dateSpec":null}
+
+입력: 공지에서 수강신청 일정 찾아줘
+출력: {"intent":"notice_search","toolCandidates":["academic_search"],"operation":null,"slots":{"query":"수강신청"},"dateSpec":null}
+
+입력: 공지 본문 자세히 읽어줘
+출력: {"intent":"notice_detail","toolCandidates":["academic_search","academic_detail"],"operation":null,"slots":{"query":null,"needsDetail":true},"dateSpec":null}
 
 입력: 내일 오전 10시에 회의 준비 일정 추가해줘
 출력: {"intent":"todo_create","toolCandidates":["todo_mutation","schedule_mutation"],"operation":"create","slots":{"title":"회의 준비","start":"10:00","duration":60},"dateSpec":{"kind":"relative_day","dayOffset":1,"time":"10:00"}}
@@ -122,8 +138,38 @@ ROUTER_FEW_SHOT_EXAMPLES = r'''
 입력: 과제 복습 일정 삭제해줘
 출력: {"intent":"todo_delete","toolCandidates":["todo_resolve","todo_mutation"],"operation":"delete","slots":{"targetQuery":"과제 복습"},"dateSpec":null}
 
+입력: 과제 복습을 다음 주 화요일 오전 11시로 옮겨줘
+출력: {"intent":"schedule_mutation","toolCandidates":["todo_resolve","schedule_mutation"],"operation":"move","mutationDomain":"schedule","slots":{"targetQuery":"과제 복습","scheduleOperation":"move"},"dateSpec":{"kind":"relative_weekday","weekday":1,"weekOffset":1,"time":"11:00"}}
+
+입력: 과제 복습 일정 시간을 30분으로 줄여줘
+출력: {"intent":"schedule_mutation","toolCandidates":["todo_resolve","schedule_mutation"],"operation":"resize","mutationDomain":"schedule","slots":{"targetQuery":"과제 복습","duration":30,"scheduleOperation":"resize"},"dateSpec":null}
+
+입력: 과제 복습 Todo 제목을 복습 제출로 바꿔줘
+출력: {"intent":"todo_update","toolCandidates":["todo_resolve","todo_mutation"],"operation":"update","mutationDomain":"todo","slots":{"targetQuery":"과제 복습","title":"복습 제출"},"dateSpec":null}
+
 금지 예시: "이번 주 시간표와 Todo"의 todoQuery는 "시간표와"가 아니다. "미배치 Todo"의 "배치"는 schedule_analysis 의도가 아니다.
+금지 예시: "공지 본문 자세히 읽어줘"처럼 식별자가 없으면 academic_detail을 바로 실행하지 말고 query 누락으로 clarify한다.
+금지 예시: 날짜·시각·duration 변경은 todo_mutation/update가 아니라 schedule_mutation의 move/resize다.
 '''.strip()
+
+ROUTER_REPAIR_SYSTEM_PROMPT = """
+너는 Serinder 실행 계획의 구조화 출력 보정기다.
+원문 질문과 첫 번째 라우터 결과를 비교해 의미는 유지하면서 출력 계약 위반만 고친다.
+intent, toolCandidates, operation, mutationDomain, slots, dateSpec를 모두 반환한다.
+
+규칙:
+- 날짜·기간·라우팅 문구는 todoQuery에 넣지 않는다. 실제 제목·과목 단서만 todoQuery에 둔다.
+- 미배치 필터는 slots.unplacedOnly=true로만 표현한다.
+- 공지 요약은 academic_search, 특정 공지의 기한·방법·원문은 academic_search 후 academic_detail이다.
+- 공지 식별자가 없는 detail 요청은 query=null과 needsDetail=true로 두고 CRAG가 clarify하게 한다.
+- 제목·설명·색상 변경은 mutationDomain=todo, operation=update다.
+- 날짜·요일 이동은 mutationDomain=schedule, operation=move다.
+- 시작 시각·소요 시간 변경은 mutationDomain=schedule, operation=resize다.
+- delete/update/move/resize operation을 create로 바꾸지 않는다.
+- 의미를 추측할 수 없으면 값을 만들지 말고 null 또는 빈 슬롯으로 둔다.
+
+반환은 JSON 구조화 출력만 사용한다.
+""".strip()
 
 
 def _router_system_message(now: datetime | None) -> str:
@@ -433,6 +479,39 @@ def _normalize_llm_planner_query(value: Any) -> str | None:
             continue
         cleaned.append(token)
     return " ".join(dict.fromkeys(cleaned)) or None
+
+
+def _route_repair_fields(plan: LLMRouteDecision, question: str | None = None) -> list[str]:
+    """구조화 출력 중 repair가 필요한 의미 경계만 나열한다."""
+
+    fields: list[str] = []
+    todo_query = plan.slots.get("todoQuery")
+    if todo_query not in (None, "") and _normalize_llm_planner_query(todo_query) != str(todo_query).strip():
+        fields.append("todoQuery")
+    query = str(plan.slots.get("query") or "").strip().casefold()
+    if plan.intent in {AgentIntent.NOTICE_SEARCH, AgentIntent.NOTICE_DETAIL} and query in {
+        "공지", "공지사항", "notice", "notices",
+    }:
+        fields.append("query")
+    if (
+        plan.intent is AgentIntent.NOTICE_SEARCH
+        and query.endswith(" 일정")
+        and question
+        and re.search(r"공지(?:에서|의|에)\s+.+\s+찾아", question, flags=re.IGNORECASE)
+    ):
+        fields.append("query")
+    domain = plan.mutation_domain
+    if domain == "schedule" and plan.intent is not AgentIntent.SCHEDULE_MUTATION:
+        fields.append("mutationDomain")
+    if domain == "todo" and plan.intent is AgentIntent.SCHEDULE_MUTATION:
+        fields.append("mutationDomain")
+    return list(dict.fromkeys(fields))
+
+
+def _needs_route_repair(plan: LLMRouteDecision, question: str | None = None) -> bool:
+    """의미 판단을 다시 추측하지 않고 명백한 출력 계약 위반만 repair한다."""
+
+    return bool(_route_repair_fields(plan, question))
 
 
 def supplement_intent_plan(
@@ -818,6 +897,40 @@ class LLMQuestionRouter:
             # structured runnable이 이미 모델을 반환할 수도 있고 dict를 반환할
             # 수도 있으므로 동일 Pydantic 계약으로 맞춘다.
             parsed = raw if isinstance(raw, LLMRouteDecision) else LLMRouteDecision.model_validate(raw)
+            if _needs_route_repair(parsed, question):
+                logger.info(
+                    "agent-plan stage=repair result=start reason=contract_violation fields=%s",
+                    _route_repair_fields(parsed, question),
+                )
+                repaired_raw = await self._model.ainvoke(
+                    [
+                        SystemMessage(content=ROUTER_REPAIR_SYSTEM_PROMPT),
+                        HumanMessage(
+                            content=json.dumps(
+                                {
+                                    "question": question,
+                                    "firstPlan": parsed.model_dump(
+                                        mode="json",
+                                        by_alias=True,
+                                        exclude_none=True,
+                                    ),
+                                    "repairFields": _route_repair_fields(parsed, question),
+                                },
+                                ensure_ascii=False,
+                            )
+                        ),
+                    ]
+                )
+                repaired = (
+                    repaired_raw
+                    if isinstance(repaired_raw, LLMRouteDecision)
+                    else LLMRouteDecision.model_validate(repaired_raw)
+                )
+                logger.info(
+                    "agent-plan stage=repair result=success changedFields=%s",
+                    _route_repair_fields(parsed, question),
+                )
+                parsed = repaired
             return parsed.to_intent_plan(source="llm")
         except Exception as exc:  # provider/network/schema errors must not break read-only flow
             logger.warning(

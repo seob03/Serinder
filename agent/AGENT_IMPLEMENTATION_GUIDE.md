@@ -36,9 +36,13 @@ flowchart LR
 
 1. `POST /v1/agent/query`가 Cookie에서 owner를 계산하고 thread를 확보한다.
 2. SQLite에서 직전 메시지를 읽어 최근 대화(최대 12개)를 LLM 문맥에 넣는다.
-3. LLM은 `intent`, `toolCandidates`, `operation`, `slots`, `dateSpec`을
+3. LLM은 `intent`, `toolCandidates`, `operation`, `mutationDomain`, `slots`, `dateSpec`을
    `LLMRouteDecision` 구조로 반환한다. API 키나 schema 오류가 있으면 fallback으로
    내려간다.
+   `ROUTER_FEW_SHOT_EXAMPLES`는 복합 조회, 미배치 필터, 공지 검색·상세 경계,
+   Todo CRUD와 시간표 move/resize를 대비 예시로 고정한다. `todoQuery` 오염이나
+   generic 공지 단서처럼 계약 위반이 감지되면 최대 한 번
+   `ROUTER_REPAIR_SYSTEM_PROMPT`로 원문과 첫 결과를 함께 재해석한다.
 4. Tool-CRAG는 LLM 후보를 고정 catalog와 계약으로 재검증한다. LLM이 말한 도구를
    그대로 실행하지 않으며, 누락 필드는 HITL로 보낸다.
 5. 독립 read는 한 wave에서 병렬 실행하고, `academic_search → academic_detail`나
@@ -175,7 +179,11 @@ agent-response      최종 상태·intent·tool·evidence 개수
 | --- | --- | --- |
 | `agent/src/serinder_agent/models.py` | 라우팅 계약에 날짜 의미·채팅 모델 없음 | `DateSpec`, thread/message, HITL dateSpec 계약 추가 |
 | `agent/src/serinder_agent/date_resolution.py` | 상대 날짜 계산 경로 없음 | DateSpec만 받아 서울 ISO로 계산·검증 |
-| `agent/src/serinder_agent/router_impl.py` | 원문 parser/fallback 중심 날짜 보정 | `ROUTER_FEW_SHOT_EXAMPLES` 기반 LLM DateSpec·최근 대화 문맥·HITL 구조화, parser는 제한 fallback |
+| `agent/src/serinder_agent/router_impl.py` | 원문 parser/fallback 중심 날짜 보정 | 실패 유형별 few-shot·1회 LLM repair·DateSpec·최근 대화 문맥, parser는 계약 보조 fallback |
+| `agent/src/serinder_agent/models.py` | Todo와 시간표 mutation 경계가 operation에만 의존 | `mutationDomain`과 unplaced 슬롯 alias canonicalization 추가 |
+| `agent/src/serinder_agent/crag.py` | Todo update와 시간표 변경 후보가 섞일 수 있음 | generic 공지 clarify, schedule move/resize 정규화, resolver ID 주입 계약 추가 |
+| `agent/src/serinder_agent/graph_impl.py` | Todo mutation만 후보 선택 후 ID 주입 | 시간표 move/resize도 resolver 후보 선택 후 `todoId` 주입 |
+| `agent/tests/test_router_quality_regressions.py` | 60회 평가 실패 유형의 직접 회귀 테스트 없음 | alias·repair·공지 경계·schedule mutation 회귀 테스트 추가 |
 | `agent/src/serinder_agent/crag.py` | detail ID가 사전에 없으면 즉시 필드 누락 | search dependency와 pending ID로 후보 선택 후 주입 |
 | `agent/src/serinder_agent/graph_impl.py` | 검색과 detail을 독립 호출, typed trace 부족 | 의존 wave·공지 선택 HITL·Human/Tool trace·DateSpec 검증 |
 | `agent/src/serinder_agent/graph.py` | 모든 resume을 기존 interrupt에 전달 | 명확히 다른 새 질문이면 stale HITL 취소, 메시지 sink 지원 |

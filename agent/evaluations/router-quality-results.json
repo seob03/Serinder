@@ -1,132 +1,24 @@
 {
-  "generatedAt": "2026-09-07T17:07:17.173641+09:00",
+  "generatedAt": "2026-09-07T18:19:35.179676+09:00",
   "referenceNow": "2026-09-07T10:00:00+09:00",
   "caseCount": 30,
   "repeat": 2,
   "summaries": {
     "llm": {
       "total": 60,
-      "success": 48,
-      "successRate": 80.0,
-      "route": 55,
-      "routeRate": 91.7,
-      "fields": 52,
-      "fieldsRate": 86.7,
-      "operation": 13,
+      "success": 60,
+      "successRate": 100.0,
+      "route": 60,
+      "routeRate": 100.0,
+      "fields": 60,
+      "fieldsRate": 100.0,
+      "operation": 16,
       "operationTotal": 16,
-      "operationSchema": 40,
-      "operationSchemaRate": 66.7,
-      "crag": 59,
-      "cragRate": 98.3,
-      "failures": [
-        {
-          "caseId": "Q08",
-          "run": 1,
-          "mode": "llm",
-          "failures": [
-            "slot:unplacedOnly=None!=True"
-          ]
-        },
-        {
-          "caseId": "Q15",
-          "run": 1,
-          "mode": "llm",
-          "failures": [
-            "slot:unplacedOnly=None!=True"
-          ]
-        },
-        {
-          "caseId": "Q19",
-          "run": 1,
-          "mode": "llm",
-          "failures": [
-            "intent:notice_detail!=notice_search",
-            "tools:['academic_search', 'academic_detail']!=['academic_search']"
-          ]
-        },
-        {
-          "caseId": "Q20",
-          "run": 1,
-          "mode": "llm",
-          "failures": [
-            "slot:query='수강신청 일정'!='수강신청'"
-          ]
-        },
-        {
-          "caseId": "Q21",
-          "run": 1,
-          "mode": "llm",
-          "failures": [
-            "cragStatus:allow!=clarify",
-            "cragMissing:[]"
-          ]
-        },
-        {
-          "caseId": "Q29",
-          "run": 1,
-          "mode": "llm",
-          "failures": [
-            "intent:todo_update!=schedule_mutation",
-            "tools:['todo_resolve', 'todo_mutation']!=['todo_resolve', 'schedule_mutation']",
-            "slot:targetQuery='과제 복습 일정'!='과제 복습'",
-            "operation:update!=resize"
-          ]
-        },
-        {
-          "caseId": "Q03",
-          "run": 2,
-          "mode": "llm",
-          "failures": [
-            "slot:todoQuery='9월 1일부터 9월 7일까지 과제'!='과제'"
-          ]
-        },
-        {
-          "caseId": "Q15",
-          "run": 2,
-          "mode": "llm",
-          "failures": [
-            "slot:unplacedOnly=None!=True"
-          ]
-        },
-        {
-          "caseId": "Q19",
-          "run": 2,
-          "mode": "llm",
-          "failures": [
-            "intent:notice_detail!=notice_search",
-            "tools:['academic_search', 'academic_detail']!=['academic_search']"
-          ]
-        },
-        {
-          "caseId": "Q20",
-          "run": 2,
-          "mode": "llm",
-          "failures": [
-            "slot:query='수강신청 일정'!='수강신청'"
-          ]
-        },
-        {
-          "caseId": "Q28",
-          "run": 2,
-          "mode": "llm",
-          "failures": [
-            "intent:todo_update!=schedule_mutation",
-            "tools:['todo_resolve', 'todo_mutation']!=['todo_resolve', 'schedule_mutation']",
-            "operation:update!=move"
-          ]
-        },
-        {
-          "caseId": "Q29",
-          "run": 2,
-          "mode": "llm",
-          "failures": [
-            "intent:todo_update!=schedule_mutation",
-            "tools:['todo_resolve', 'todo_mutation']!=['todo_resolve', 'schedule_mutation']",
-            "slot:targetQuery='과제 복습 일정'!='과제 복습'",
-            "operation:update!=resize"
-          ]
-        }
-      ]
+      "operationSchema": 53,
+      "operationSchemaRate": 88.3,
+      "crag": 60,
+      "cragRate": 100.0,
+      "failures": []
     },
     "fallback": {
       "total": 60,
@@ -498,14 +390,11 @@
   },
   "repeatability": {
     "llm": {
-      "stable": 25,
+      "stable": 28,
       "total": 30,
-      "rate": 83.3,
+      "rate": 93.3,
       "unstableCases": [
-        "Q03",
-        "Q15",
-        "Q21",
-        "Q28",
+        "Q16",
         "Q30"
       ]
     },
@@ -518,11 +407,11 @@
   },
   "historicalComparison": {
     "previous": 1,
-    "current": 7,
+    "current": 9,
     "total": 9,
     "previousRate": 11.1,
-    "currentRate": 77.8,
-    "deltaPoints": 66.7,
+    "currentRate": 100.0,
+    "deltaPoints": 88.9,
     "caseResults": {
       "Q01": {
         "previous": {
@@ -570,7 +459,7 @@
           "label": "부분 성공",
           "evidence": "범위 밖 미배치 Todo가 섞이거나 필터가 불안정함"
         },
-        "currentSuccess": false,
+        "currentSuccess": true,
         "currentRuns": [
           {
             "run": 1,
@@ -579,10 +468,8 @@
           },
           {
             "run": 2,
-            "success": false,
-            "failures": [
-              "slot:todoQuery='9월 1일부터 9월 7일까지 과제'!='과제'"
-            ]
+            "success": true,
+            "failures": []
           }
         ]
       },
@@ -672,14 +559,12 @@
           "label": "부분 성공",
           "evidence": "공지·일정 수량 요약만 반환되고 복합 결과가 누락됨"
         },
-        "currentSuccess": false,
+        "currentSuccess": true,
         "currentRuns": [
           {
             "run": 1,
-            "success": false,
-            "failures": [
-              "slot:unplacedOnly=None!=True"
-            ]
+            "success": true,
+            "failures": []
           },
           {
             "run": 2,
@@ -749,7 +634,7 @@
         "planner_query",
         "deadline_summary"
       ],
-      "operation": "summarize",
+      "operation": null,
       "expected_operation": null,
       "slots": {},
       "crag_status": "clarify",
@@ -760,7 +645,7 @@
       "route_ok": true,
       "fields_ok": true,
       "operation_ok": true,
-      "operation_schema_ok": false,
+      "operation_schema_ok": true,
       "crag_ok": true,
       "success": true,
       "failures": [],
@@ -891,7 +776,7 @@
         "planner_query",
         "schedule_analysis"
       ],
-      "operation": "analyze",
+      "operation": null,
       "expected_operation": null,
       "slots": {
         "from": "2026-09-07T00:00:00+09:00",
@@ -902,7 +787,7 @@
       "route_ok": true,
       "fields_ok": true,
       "operation_ok": true,
-      "operation_schema_ok": false,
+      "operation_schema_ok": true,
       "crag_ok": true,
       "success": true,
       "failures": [],
@@ -922,21 +807,19 @@
       "operation": null,
       "expected_operation": null,
       "slots": {
-        "unassignedOnly": true,
+        "unplacedOnly": true,
         "from": "2026-09-07T00:00:00+09:00",
         "to": "2026-09-13T23:59:59.999999+09:00"
       },
       "crag_status": "allow",
       "crag_missing": [],
       "route_ok": true,
-      "fields_ok": false,
+      "fields_ok": true,
       "operation_ok": true,
       "operation_schema_ok": true,
       "crag_ok": true,
-      "success": false,
-      "failures": [
-        "slot:unplacedOnly=None!=True"
-      ],
+      "success": true,
+      "failures": [],
       "notes": ""
     },
     {
@@ -1116,20 +999,19 @@
       "operation": null,
       "expected_operation": null,
       "slots": {
+        "unplacedOnly": true,
         "from": "2026-09-07T00:00:00+09:00",
         "to": "2026-09-13T23:59:59.999999+09:00"
       },
       "crag_status": "allow",
       "crag_missing": [],
       "route_ok": true,
-      "fields_ok": false,
+      "fields_ok": true,
       "operation_ok": true,
       "operation_schema_ok": true,
       "crag_ok": true,
-      "success": false,
-      "failures": [
-        "slot:unplacedOnly=None!=True"
-      ],
+      "success": true,
+      "failures": [],
       "notes": ""
     },
     {
@@ -1145,6 +1027,7 @@
       "operation": null,
       "expected_operation": null,
       "slots": {
+        "remainingOnly": true,
         "from": "2026-09-07T00:00:00+09:00",
         "to": "2026-09-13T23:59:59.999999+09:00"
       },
@@ -1213,28 +1096,24 @@
       "case_id": "Q19",
       "category": "notice-search",
       "query": "폭력예방교육 공지 내용 요약해줘",
-      "intent": "notice_detail",
+      "intent": "notice_search",
       "tools": [
-        "academic_search",
-        "academic_detail"
+        "academic_search"
       ],
-      "operation": "detail",
+      "operation": "search",
       "expected_operation": null,
       "slots": {
         "query": "폭력예방교육"
       },
       "crag_status": "allow",
       "crag_missing": [],
-      "route_ok": false,
+      "route_ok": true,
       "fields_ok": true,
       "operation_ok": true,
       "operation_schema_ok": false,
       "crag_ok": true,
-      "success": false,
-      "failures": [
-        "intent:notice_detail!=notice_search",
-        "tools:['academic_search', 'academic_detail']!=['academic_search']"
-      ],
+      "success": true,
+      "failures": [],
       "notes": ""
     },
     {
@@ -1250,19 +1129,17 @@
       "operation": "search",
       "expected_operation": null,
       "slots": {
-        "query": "수강신청 일정"
+        "query": "수강신청"
       },
       "crag_status": "allow",
       "crag_missing": [],
       "route_ok": true,
-      "fields_ok": false,
+      "fields_ok": true,
       "operation_ok": true,
       "operation_schema_ok": false,
       "crag_ok": true,
-      "success": false,
-      "failures": [
-        "slot:query='수강신청 일정'!='수강신청'"
-      ],
+      "success": true,
+      "failures": [],
       "notes": ""
     },
     {
@@ -1276,23 +1153,23 @@
         "academic_search",
         "academic_detail"
       ],
-      "operation": "detail",
+      "operation": null,
       "expected_operation": null,
       "slots": {
-        "query": "공지"
+        "query": null,
+        "needsDetail": true
       },
-      "crag_status": "allow",
-      "crag_missing": [],
+      "crag_status": "clarify",
+      "crag_missing": [
+        "query"
+      ],
       "route_ok": true,
       "fields_ok": true,
       "operation_ok": true,
-      "operation_schema_ok": false,
-      "crag_ok": false,
-      "success": false,
-      "failures": [
-        "cragStatus:allow!=clarify",
-        "cragMissing:[]"
-      ],
+      "operation_schema_ok": true,
+      "crag_ok": true,
+      "success": true,
+      "failures": [],
       "notes": "공지 식별자가 없을 때 검색어를 추가로 요청해야 하는 케이스"
     },
     {
@@ -1306,7 +1183,7 @@
         "planner_query",
         "schedule_analysis"
       ],
-      "operation": "analyze",
+      "operation": null,
       "expected_operation": null,
       "slots": {
         "from": "2026-09-14T00:00:00+09:00",
@@ -1317,7 +1194,7 @@
       "route_ok": true,
       "fields_ok": true,
       "operation_ok": true,
-      "operation_schema_ok": false,
+      "operation_schema_ok": true,
       "crag_ok": true,
       "success": true,
       "failures": [],
@@ -1334,7 +1211,7 @@
         "planner_query",
         "schedule_analysis"
       ],
-      "operation": "analyze",
+      "operation": null,
       "expected_operation": null,
       "slots": {
         "from": "2026-09-07T00:00:00+09:00",
@@ -1345,7 +1222,7 @@
       "route_ok": true,
       "fields_ok": true,
       "operation_ok": true,
-      "operation_schema_ok": false,
+      "operation_schema_ok": true,
       "crag_ok": true,
       "success": true,
       "failures": [],
@@ -1486,13 +1363,13 @@
       "expected_operation": "move",
       "slots": {
         "targetQuery": "과제 복습",
-        "start": "2026-09-15T11:00:00+09:00",
+        "scheduleOperation": "move",
         "date": "2026-09-15",
-        "dueDate": "2026-09-15"
+        "dueDate": "2026-09-15",
+        "start": "2026-09-15T11:00:00+09:00"
       },
       "crag_status": "clarify",
       "crag_missing": [
-        "todoId",
         "duration"
       ],
       "route_ok": true,
@@ -1510,31 +1387,27 @@
       "case_id": "Q29",
       "category": "schedule-mutation",
       "query": "과제 복습 일정 시간을 30분으로 줄여줘",
-      "intent": "todo_update",
+      "intent": "schedule_mutation",
       "tools": [
         "todo_resolve",
-        "todo_mutation"
+        "schedule_mutation"
       ],
-      "operation": "update",
+      "operation": "resize",
       "expected_operation": "resize",
       "slots": {
-        "targetQuery": "과제 복습 일정",
-        "duration": 30
+        "targetQuery": "과제 복습",
+        "duration": 30,
+        "scheduleOperation": "resize"
       },
       "crag_status": "allow",
       "crag_missing": [],
-      "route_ok": false,
-      "fields_ok": false,
-      "operation_ok": false,
-      "operation_schema_ok": false,
+      "route_ok": true,
+      "fields_ok": true,
+      "operation_ok": true,
+      "operation_schema_ok": true,
       "crag_ok": true,
-      "success": false,
-      "failures": [
-        "intent:todo_update!=schedule_mutation",
-        "tools:['todo_resolve', 'todo_mutation']!=['todo_resolve', 'schedule_mutation']",
-        "slot:targetQuery='과제 복습 일정'!='과제 복습'",
-        "operation:update!=resize"
-      ],
+      "success": true,
+      "failures": [],
       "notes": ""
     },
     {
@@ -1547,7 +1420,9 @@
       "tools": [],
       "operation": null,
       "expected_operation": null,
-      "slots": {},
+      "slots": {
+        "query": "오늘 날씨"
+      },
       "crag_status": "deny",
       "crag_missing": [],
       "route_ok": true,
@@ -1627,21 +1502,19 @@
       "operation": null,
       "expected_operation": null,
       "slots": {
+        "todoQuery": "과제",
         "from": "2026-09-01T00:00:00+09:00",
-        "to": "2026-09-07T23:59:59.999999+09:00",
-        "todoQuery": "9월 1일부터 9월 7일까지 과제"
+        "to": "2026-09-07T23:59:59.999999+09:00"
       },
       "crag_status": "allow",
       "crag_missing": [],
       "route_ok": true,
-      "fields_ok": false,
+      "fields_ok": true,
       "operation_ok": true,
       "operation_schema_ok": true,
       "crag_ok": true,
-      "success": false,
-      "failures": [
-        "slot:todoQuery='9월 1일부터 9월 7일까지 과제'!='과제'"
-      ],
+      "success": true,
+      "failures": [],
       "notes": ""
     },
     {
@@ -1741,7 +1614,7 @@
         "planner_query",
         "schedule_analysis"
       ],
-      "operation": "analyze",
+      "operation": null,
       "expected_operation": null,
       "slots": {
         "from": "2026-09-07T00:00:00+09:00",
@@ -1752,7 +1625,7 @@
       "route_ok": true,
       "fields_ok": true,
       "operation_ok": true,
-      "operation_schema_ok": false,
+      "operation_schema_ok": true,
       "crag_ok": true,
       "success": true,
       "failures": [],
@@ -1772,7 +1645,7 @@
       "operation": null,
       "expected_operation": null,
       "slots": {
-        "todoStatus": "unplaced",
+        "unplacedOnly": true,
         "from": "2026-09-07T00:00:00+09:00",
         "to": "2026-09-13T23:59:59.999999+09:00"
       },
@@ -1964,21 +1837,19 @@
       "operation": null,
       "expected_operation": null,
       "slots": {
-        "placement": "unplaced",
+        "unplacedOnly": true,
         "from": "2026-09-07T00:00:00+09:00",
         "to": "2026-09-13T23:59:59.999999+09:00"
       },
       "crag_status": "allow",
       "crag_missing": [],
       "route_ok": true,
-      "fields_ok": false,
+      "fields_ok": true,
       "operation_ok": true,
       "operation_schema_ok": true,
       "crag_ok": true,
-      "success": false,
-      "failures": [
-        "slot:unplacedOnly=None!=True"
-      ],
+      "success": true,
+      "failures": [],
       "notes": ""
     },
     {
@@ -2062,28 +1933,24 @@
       "case_id": "Q19",
       "category": "notice-search",
       "query": "폭력예방교육 공지 내용 요약해줘",
-      "intent": "notice_detail",
+      "intent": "notice_search",
       "tools": [
-        "academic_search",
-        "academic_detail"
+        "academic_search"
       ],
-      "operation": "detail",
+      "operation": null,
       "expected_operation": null,
       "slots": {
         "query": "폭력예방교육"
       },
       "crag_status": "allow",
       "crag_missing": [],
-      "route_ok": false,
+      "route_ok": true,
       "fields_ok": true,
       "operation_ok": true,
-      "operation_schema_ok": false,
+      "operation_schema_ok": true,
       "crag_ok": true,
-      "success": false,
-      "failures": [
-        "intent:notice_detail!=notice_search",
-        "tools:['academic_search', 'academic_detail']!=['academic_search']"
-      ],
+      "success": true,
+      "failures": [],
       "notes": ""
     },
     {
@@ -2099,19 +1966,17 @@
       "operation": "search",
       "expected_operation": null,
       "slots": {
-        "query": "수강신청 일정"
+        "query": "수강신청"
       },
       "crag_status": "allow",
       "crag_missing": [],
       "route_ok": true,
-      "fields_ok": false,
+      "fields_ok": true,
       "operation_ok": true,
       "operation_schema_ok": false,
       "crag_ok": true,
-      "success": false,
-      "failures": [
-        "slot:query='수강신청 일정'!='수강신청'"
-      ],
+      "success": true,
+      "failures": [],
       "notes": ""
     },
     {
@@ -2125,9 +1990,12 @@
         "academic_search",
         "academic_detail"
       ],
-      "operation": "detail",
+      "operation": null,
       "expected_operation": null,
-      "slots": {},
+      "slots": {
+        "query": null,
+        "needsDetail": true
+      },
       "crag_status": "clarify",
       "crag_missing": [
         "query"
@@ -2135,7 +2003,7 @@
       "route_ok": true,
       "fields_ok": true,
       "operation_ok": true,
-      "operation_schema_ok": false,
+      "operation_schema_ok": true,
       "crag_ok": true,
       "success": true,
       "failures": [],
@@ -2152,7 +2020,7 @@
         "planner_query",
         "schedule_analysis"
       ],
-      "operation": "analyze",
+      "operation": null,
       "expected_operation": null,
       "slots": {
         "from": "2026-09-14T00:00:00+09:00",
@@ -2163,7 +2031,7 @@
       "route_ok": true,
       "fields_ok": true,
       "operation_ok": true,
-      "operation_schema_ok": false,
+      "operation_schema_ok": true,
       "crag_ok": true,
       "success": true,
       "failures": [],
@@ -2180,7 +2048,7 @@
         "planner_query",
         "schedule_analysis"
       ],
-      "operation": "analyze",
+      "operation": null,
       "expected_operation": null,
       "slots": {
         "from": "2026-09-07T00:00:00+09:00",
@@ -2191,7 +2059,7 @@
       "route_ok": true,
       "fields_ok": true,
       "operation_ok": true,
-      "operation_schema_ok": false,
+      "operation_schema_ok": true,
       "crag_ok": true,
       "success": true,
       "failures": [],
@@ -2323,32 +2191,31 @@
       "case_id": "Q28",
       "category": "schedule-mutation",
       "query": "과제 복습을 다음 주 화요일 오전 11시로 옮겨줘",
-      "intent": "todo_update",
+      "intent": "schedule_mutation",
       "tools": [
         "todo_resolve",
-        "todo_mutation"
+        "schedule_mutation"
       ],
-      "operation": "update",
+      "operation": "move",
       "expected_operation": "move",
       "slots": {
         "targetQuery": "과제 복습",
-        "start": "2026-09-15T11:00:00+09:00",
+        "scheduleOperation": "move",
         "date": "2026-09-15",
-        "dueDate": "2026-09-15"
+        "dueDate": "2026-09-15",
+        "start": "2026-09-15T11:00:00+09:00"
       },
-      "crag_status": "allow",
-      "crag_missing": [],
-      "route_ok": false,
-      "fields_ok": true,
-      "operation_ok": false,
-      "operation_schema_ok": false,
-      "crag_ok": true,
-      "success": false,
-      "failures": [
-        "intent:todo_update!=schedule_mutation",
-        "tools:['todo_resolve', 'todo_mutation']!=['todo_resolve', 'schedule_mutation']",
-        "operation:update!=move"
+      "crag_status": "clarify",
+      "crag_missing": [
+        "duration"
       ],
+      "route_ok": true,
+      "fields_ok": true,
+      "operation_ok": true,
+      "operation_schema_ok": true,
+      "crag_ok": true,
+      "success": true,
+      "failures": [],
       "notes": ""
     },
     {
@@ -2357,31 +2224,27 @@
       "case_id": "Q29",
       "category": "schedule-mutation",
       "query": "과제 복습 일정 시간을 30분으로 줄여줘",
-      "intent": "todo_update",
+      "intent": "schedule_mutation",
       "tools": [
         "todo_resolve",
-        "todo_mutation"
+        "schedule_mutation"
       ],
-      "operation": "update",
+      "operation": "resize",
       "expected_operation": "resize",
       "slots": {
-        "targetQuery": "과제 복습 일정",
-        "duration": 30
+        "targetQuery": "과제 복습",
+        "duration": 30,
+        "scheduleOperation": "resize"
       },
       "crag_status": "allow",
       "crag_missing": [],
-      "route_ok": false,
-      "fields_ok": false,
-      "operation_ok": false,
-      "operation_schema_ok": false,
+      "route_ok": true,
+      "fields_ok": true,
+      "operation_ok": true,
+      "operation_schema_ok": true,
       "crag_ok": true,
-      "success": false,
-      "failures": [
-        "intent:todo_update!=schedule_mutation",
-        "tools:['todo_resolve', 'todo_mutation']!=['todo_resolve', 'schedule_mutation']",
-        "slot:targetQuery='과제 복습 일정'!='과제 복습'",
-        "operation:update!=resize"
-      ],
+      "success": true,
+      "failures": [],
       "notes": ""
     },
     {
@@ -2394,9 +2257,7 @@
       "tools": [],
       "operation": null,
       "expected_operation": null,
-      "slots": {
-        "query": "오늘 날씨"
-      },
+      "slots": {},
       "crag_status": "deny",
       "crag_missing": [],
       "route_ok": true,

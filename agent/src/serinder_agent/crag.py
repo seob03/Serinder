@@ -33,6 +33,9 @@ class ToolPlanDecision(BaseModel):
 def select_tools(plan: IntentPlan, state: dict[str, Any] | None = None) -> ToolPlanDecision:
     """intent 계획을 검증된 의존성 포함 도구 계획으로 변환한다."""
 
+    # LLM이 Todo 변경과 시간표 변경을 섞어 반환해도 명시적인 domain과
+    # operation을 기준으로 한 번만 canonicalize한다.
+    plan = _normalize_mutation_domain(plan)
     # Some provider routers describe a new scheduled Todo as ``schedule_mutation``
     # with a PLACE action. Normalize that shape before contract validation so a
     # missing Todo id never turns a creation request into an identifier prompt.
@@ -55,6 +58,15 @@ def select_tools(plan: IntentPlan, state: dict[str, Any] | None = None) -> ToolP
         return ToolPlanDecision(
             status="deny",
             reason="assessment_dates는 강의계획서 범위 제외 도구입니다.",
+        )
+    if (
+        any(candidate == ToolName.ACADEMIC_SEARCH.value for candidate in tool_candidates)
+        and _is_generic_notice_query(plan.slots.get("query"))
+    ):
+        return ToolPlanDecision(
+            status="clarify",
+            missing_fields=["query"],
+            reason="공지 검색·상세 조회에 사용할 식별 단서가 필요합니다.",
         )
     if not tool_candidates:
         return ToolPlanDecision(status="deny", reason="실행할 도구가 없습니다.")
@@ -123,6 +135,65 @@ _READ_TOOL_DEPENDENCIES: dict[str, tuple[str, ...]] = {
 }
 
 
+def _is_generic_notice_query(value: Any) -> bool:
+    """공지·notice 자체처럼 검색 결과를 좁히지 못하는 단서를 판별한다."""
+
+    normalized = "".join(str(value or "").casefold().split())
+    return normalized in {"공지", "공지사항", "notice", "notices", "게시글"}
+
+
+def _normalize_mutation_domain(plan: IntentPlan) -> IntentPlan:
+    """Todo CRUD와 시간표 이동·리사이즈 경계를 명시 필드로 통일한다."""
+
+    slots = dict(plan.slots)
+    domain = plan.mutation_domain or slots.get("mutationDomain") or slots.get("mutation_domain")
+    if domain != "schedule" or plan.intent not in {
+        AgentIntent.TODO_UPDATE,
+        AgentIntent.TODO_CREATE,
+    }:
+        return plan
+    slots.pop("mutationDomain", None)
+    slots.pop("mutation_domain", None)
+    raw_action = slots.get("scheduleOperation")
+    if raw_action is None and plan.operation in {
+        ToolOperation.MOVE,
+        ToolOperation.RESIZE,
+        ToolOperation.PLACE,
+        ToolOperation.REMOVE,
+    }:
+        raw_action = plan.operation.value
+    if raw_action is None:
+        # A duration-only change is a resize; a date/start change is a move.
+        raw_action = "resize" if slots.get("duration") is not None and not any(
+            slots.get(key) for key in ("date", "start")
+        ) else "move"
+    try:
+        action = ToolOperation(str(raw_action))
+    except ValueError:
+        return plan
+    if action not in {
+        ToolOperation.MOVE,
+        ToolOperation.RESIZE,
+        ToolOperation.PLACE,
+        ToolOperation.REMOVE,
+    }:
+        return plan
+    slots["scheduleOperation"] = action.value
+    candidates = [candidate for candidate in plan.tool_candidates if candidate != ToolName.TODO_MUTATION.value]
+    if ToolName.TODO_RESOLVE.value not in candidates:
+        candidates.insert(0, ToolName.TODO_RESOLVE.value)
+    if ToolName.SCHEDULE_MUTATION.value not in candidates:
+        candidates.append(ToolName.SCHEDULE_MUTATION.value)
+    return plan.model_copy(
+        update={
+            "intent": AgentIntent.SCHEDULE_MUTATION,
+            "tool_candidates": candidates,
+            "operation": action,
+            "slots": slots,
+        }
+    )
+
+
 def _normalize_tool_candidates(plan: IntentPlan, candidates: list[str]) -> list[str]:
     """후보 중복·의도 밖 resolver를 제거하고 공지 상세 의존성을 닫는다."""
 
@@ -133,7 +204,11 @@ def _normalize_tool_candidates(plan: IntentPlan, candidates: list[str]) -> list[
 
     # todo_resolve는 변경 대상 선택 전용이다. 단순 planner 조회에 붙은
     # provider 후보는 실제 데이터 조회와 중복되므로 CRAG에서 걸러낸다.
-    if plan.intent not in {AgentIntent.TODO_UPDATE, AgentIntent.TODO_DELETE}:
+    if plan.intent not in {
+        AgentIntent.TODO_UPDATE,
+        AgentIntent.TODO_DELETE,
+        AgentIntent.SCHEDULE_MUTATION,
+    }:
         ordered = [candidate for candidate in ordered if candidate != ToolName.TODO_RESOLVE.value]
 
     slots = plan.slots or {}
@@ -378,6 +453,18 @@ def _selection_args(spec: ToolCallSpec, slots: dict[str, Any]) -> ToolCallSpec:
         and slots.get("_todo_operation") == "create"
     ):
         # The original spec remains empty so graph._tool_args can inject the new ID.
+        args["todoId"] = "__pending_todo_id__"
+    if (
+        spec.tool is ToolName.SCHEDULE_MUTATION
+        and spec.operation in {
+            ToolOperation.MOVE,
+            ToolOperation.RESIZE,
+            ToolOperation.REMOVE,
+        }
+        and not args.get("todoId")
+        and "todo_resolve" in slots.get("_tool_candidates", [])
+    ):
+        # Existing scheduled Todo IDs are injected after the resolver/HITL step.
         args["todoId"] = "__pending_todo_id__"
     if (
         spec.tool is ToolName.TODO_MUTATION

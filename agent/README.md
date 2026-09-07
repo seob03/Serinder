@@ -17,7 +17,10 @@ Serinder의 Python Agent 오케스트레이터다. LLM은 질문을 `intent`·`t
 
 라우터의 `toolCandidates`는 LLM이 제안한 도구 이름 목록이고, `operation`은 Todo의
 `create`·`update`·`delete` 또는 시간표의 `place`·`move`·`resize`·`remove` 작업이다.
-Tool-CRAG는 후보를 검증해 실행 가능한 `toolPlan`으로 바꾼다. `todo_delete` 의도에서
+`mutationDomain`은 Todo 메타데이터 변경과 시간표 위치·길이 변경을 구분한다.
+few-shot 출력이 날짜·라우팅 문구를 `todoQuery`에 섞거나 generic 공지 단서를 반환하면
+최대 한 번 LLM repair를 거친 뒤 Tool-CRAG가 후보를 검증한다. Tool-CRAG는 후보를
+실행 가능한 `toolPlan`으로 바꾼다. `todo_delete` 의도에서
 작업 유형이 누락돼도 `create`로 추정하지 않고, `delete`로 보정하거나 필드 확인을 요청한다.
 Todo 수정·삭제는 단서가 없어도 `todo_resolve`가 후보 첫 페이지를 반환한 뒤 선택을 요청하며,
 선택 전에는 `todo_mutation`을 호출하지 않는다.
