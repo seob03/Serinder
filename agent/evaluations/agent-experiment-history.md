@@ -54,6 +54,7 @@
 | T18 | 2026-09-07 19:52:04+09<br>`core-robust-ab-report.md` | CORE-60·ROBUST-60 각각 30개 × 2회; 라우터 A/B(repair off/on), 실제 Java·mutation 없음 | repair가 구조화 plan 품질을 실제로 올리는지 분리 근거 부족 | 한 번의 조건부 route repair를 A/B로 비교; fallback은 참고선 | CORE A 59/60, B 59/60; ROBUST A 58/60, B 58/60; fallback CORE 22/60 (36.7%), ROBUST 6/60 (10.0%) | repair 효과 +0. 핵심 잔여는 unsupported operation·날짜 범위 등이며 E2E 저장 검증은 아님 |
 | T19 | 2026-09-07 20:14:28+09<br>`hard-robust-ab-report.md` | 부정·한정·상대 날짜·복합 mutation 경계를 강화한 HARD-ROBUST; A/B route repair | CORE/ROBUST가 너무 쉬워 repair 차이를 보기 어려움 | 더 어려운 30개 × 2회와 동일 A/B | A 57/60 (95.0%), B 57/60; fallback 0/60 | H06 날짜 범위 from/to, H29 unsupported archive가 남음. 역시 Java/DB 없는 라우터 평가 |
 | T20 | 기준 시각 2026-09-07 09:00<br>`robust-dynamic-challenge-60-report.md` | robust fixture: 공지 9개·Todo 9개, 중복 제목·배치/미배치·다음 주·공지 연계; 실제 LLM plan replay, Judge off | T17 core 결과가 높아 복합 의존성·후보 선택·HITL 한계를 가리지 못함 | 사전 검증된 expectedOutcome·mutation ID와 outcome-first 기준으로 난도 상승 | 생성 60/60; 단계·binding 39/60; Validator 39/60. v1 결과 11/60 (18.3%), 안정성 27/60 (45.0%), 경로 16/60 (26.7%); v2 결과 15/60 (25.0%), 안정성 28/60 (46.7%), 경로 25/60 (41.7%) | v2가 v1보다 +4건이지만 절대 성공률은 낮음. notice HITL, multi-write/recovery, resolver·schedule mutation, 승인 경계가 핵심 병목 |
+| T21 | 기준 시각 2026-09-07 09:00<br>`t21-fresh-v2-robust-dynamic-challenge-60-report.md` | T20과 동일한 robust fixture·HITL·모델·Judge off 조건에서 새 LLM 계획을 생성하고 v2만 재생 | T20 이후 strict discriminated TaskPlan 계약을 적용했으므로 실제 LLM 출력이 새 입력 schema와 맞는지 확인 필요 | `gpt-5.6-luna`, reasoning none, 60건 fresh generation, Graph v2-only replay | 생성 0/60; contract 0/60; v2 replay 0/60. 전체 60건이 fixture 실행 전에 `ValidationError`로 종료되어 outcome/stability 비교 불가 | LLM이 legacy `outputKeys`·`operation`을 계속 반환하지만 strict typed step이 extra field로 거부. `outputKeys` extra 285건, required arg 누락 14건. TaskPlanner prompt/schema 정합성 수정 후 재실험 필요 |
 
 ## 2. 단계별 상세 기록
 
@@ -146,6 +147,16 @@ T20은 현재까지 가장 어려운 fixture outcome-first 실험이다.
 - v1: `mutation_call_missing` 43건, `planner_ids_missing` 22건, `status_mismatch` 18건, approval boundary 25건.
 - v2: `mutation_call_missing` 37건, `status_mismatch` 32건, `hitl_turn_limit_exceeded` 19건, `repeated_hitl_prompt` 19건, approval boundary 28건.
 - v2는 경로 보조지표가 16→25로 좋아졌지만, 최종 결과는 11→15에 그쳤다. 즉 계획을 더 유연하게 만들었어도 후보 식별·HITL·실제 mutation payload가 여전히 병목이다.
+
+### 2.6 T21 Fresh Graph v2-only 결과
+
+T21은 T20과 동일한 robust fixture와 Judge OFF 조건에서 새 LLM 계획을 생성하고 Graph v2만 재생한 실험이다. v1은 재실행하지 않았다.
+
+- 실제 OpenAI 응답은 60건 모두 도착했지만, `LLMTaskPlanDecision` strict discriminated union 검증에서 60/60이 거부됐다.
+- 공통 오류는 typed step 계약에 없는 legacy `outputKeys`와 `operation` 필드였다. `outputKeys` extra-forbidden이 285건, required argument 누락이 14건 관찰됐다.
+- 생성 성공 0/60, contract 통과 0/60, 단계·binding 통과 0/60, v2 fixture replay 0/60이었다.
+- replay는 계획이 생성되지 않은 60건을 `missing_generated_plan`으로 기록했으며, 실제 fixture 도구·HITL·mutation 결과까지 도달하지 않았다.
+- 따라서 T21의 0/60은 T20 대비 Graph v2 실행 성능 하락으로 해석하지 않는다. 먼저 TaskPlanner prompt가 typed TaskPlan schema를 출력하도록 정합성을 수정한 뒤 동일 조건으로 재실험해야 한다.
 
 ## 3. 실험 결과 흐름을 지표별로 분리
 
