@@ -247,8 +247,13 @@ def _candidate(
         "courseName": item.get("courseName") or item.get("subject") or item.get("course"),
         "folderName": item.get("folderName"),
         "scheduledDate": scheduled_date,
-        "startsAt": item.get("startsAt") or item.get("plannedStartAt"),
-        "endsAt": item.get("endsAt") or item.get("plannedEndAt"),
+        # ``startsAt``/``endsAt`` are Todo deadline anchors for all-day items;
+        # keep timetable ranges separate so resize never mistakes the deadline
+        # for the block's start.
+        "startsAt": item.get("startsAt"),
+        "endsAt": item.get("endsAt"),
+        "plannedStartAt": item.get("plannedStartAt"),
+        "plannedEndAt": item.get("plannedEndAt"),
         "location": location,
         "completed": bool(item.get("completed")),
         "important": bool(item.get("important")),

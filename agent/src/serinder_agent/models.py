@@ -26,6 +26,7 @@ class AgentIntent(StrEnum):
     TODO_DELETE = "todo_delete"
     SCHEDULE_MUTATION = "schedule_mutation"
     COMPOSITE_READ = "composite_read"
+    SYNC_STATUS = "sync_status"
     UNSUPPORTED = "unsupported"
 
 
@@ -114,6 +115,9 @@ class AgentThreadCreateRequest(BaseModel):
     """채팅방 생성 요청."""
 
     title: str | None = None
+    graph_version: Literal["v1", "v2"] = Field(default="v1", alias="graphVersion")
+
+    model_config = ConfigDict(populate_by_name=True)
 
     @field_validator("title")
     @classmethod
@@ -134,6 +138,7 @@ class AgentThread(BaseModel):
     created_at: datetime = Field(alias="createdAt")
     updated_at: datetime = Field(alias="updatedAt")
     message_count: int = Field(default=0, alias="messageCount")
+    graph_version: Literal["v1", "v2"] = Field(default="v1", alias="graphVersion")
 
     model_config = ConfigDict(populate_by_name=True)
 

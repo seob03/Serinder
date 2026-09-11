@@ -101,7 +101,7 @@ def test_clarification_question_includes_actionable_examples():
 
     assert "예: 9월 4일" in question
     assert "예: 오전 10시" in question
-    assert "예: 60" in question
+    assert "예: 30, 60, 90" in question
 
 
 def test_change_slots_parse_explicit_date_and_relative_day_shift():

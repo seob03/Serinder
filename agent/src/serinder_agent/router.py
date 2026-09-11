@@ -13,6 +13,9 @@ from .router_impl import *  # noqa: F401,F403 - preserve the existing public rou
 from .config import Settings
 from .date_range import resolve_planner_range
 from .models import AgentIntent, HITLReinterpretation, IntentPlan, LLMRouteDecision, ToolName
+from .plan_judge import PlanJudgeDecision
+from .plan_observer import PlanObservationDecision
+from .task_plan import LLMTaskPlanDecision
 
 
 # Keep the implementation function before patching the compatibility module.
@@ -73,7 +76,35 @@ def create_question_router(settings: Settings):
         HITLReinterpretation,
         method="function_calling",
     )
-    return LLMQuestionRouter(model, reinterpret_model=reinterpret_model)
+    judge_model = ChatOpenAI(**model_kwargs).with_structured_output(
+        PlanJudgeDecision,
+        method="function_calling",
+    )
+    observation_model = ChatOpenAI(**model_kwargs).with_structured_output(
+        PlanObservationDecision,
+        method="function_calling",
+    )
+    task_kwargs = dict(model_kwargs)
+    if settings.openai_agent_model.lower().startswith("gpt-5.6"):
+        task_kwargs["reasoning_effort"] = settings.openai_task_planner_reasoning_effort
+        # GPT-5.6 rejects function tools with non-none reasoning on
+        # Chat Completions; route the reasoning-enabled planner through
+        # Responses API instead.
+        if settings.openai_task_planner_reasoning_effort != "none":
+            task_kwargs["use_responses_api"] = True
+    _impl.logger.info("agent-model role=task_planner model=%s reasoningEffort=%s",
+                      settings.openai_agent_model, task_kwargs.get("reasoning_effort", "default"))
+    task_plan_model = ChatOpenAI(**task_kwargs).with_structured_output(
+        LLMTaskPlanDecision,
+        method="function_calling",
+    )
+    return LLMQuestionRouter(
+        model,
+        reinterpret_model=reinterpret_model,
+        judge_model=judge_model,
+        task_plan_model=task_plan_model,
+        observation_model=observation_model,
+    )
 
 
 # 구현 모듈의 기존 함수가 이 facade의 보완 fallback을 바라보도록 연결한다.

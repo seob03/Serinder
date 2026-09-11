@@ -326,9 +326,17 @@ class BackendClient:
                 cookie,
                 {"scheduledDate": None, "folderId": None, "displayOrder": int(payload.get("displayOrder", 0))},
             )
+        elif operation in {"place", "resize"} and not payload.get("start"):
+            # A resize must preserve the existing start. Falling through to the
+            # placement endpoint would silently clear a scheduled Todo.
+            raise BackendError(
+                "SCHEDULE_START_REQUIRED",
+                "시간표 시간을 조정하려면 기존 시작 시각이 필요합니다.",
+            )
         elif payload.get("start"):
             start = _parse_datetime(payload["start"])
             duration = int(payload.get("duration") or 60)
+            _validate_schedule_duration(duration)
             end = start + timedelta(minutes=duration)
             result = await self._mutate_json(
                 "PATCH",
@@ -396,6 +404,16 @@ def _iso_utc(value: datetime) -> str:
     """쓰기 payload용 datetime을 UTC ISO 문자열로 직렬화한다."""
 
     return value.astimezone(UTC).isoformat().replace("+00:00", "Z")
+
+
+def _validate_schedule_duration(duration: int) -> None:
+    """Java 시간표 API와 같은 30분 단위 duration만 전송한다."""
+
+    if duration < 30 or duration % 30 != 0:
+        raise BackendError(
+            "INVALID_DURATION",
+            "시간표 소요 시간은 30분 단위로 입력해 주세요. 예: 30, 60, 90",
+        )
 
 
 def _in_date_range(value: Any, date_from: str | None, date_to: str | None) -> bool:
