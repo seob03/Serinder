@@ -62,6 +62,27 @@ def test_schedule_move_allows_date_only_relocation():
     assert result.allowed is True
 
 
+@pytest.mark.parametrize("operation", ["place", "resize"])
+def test_schedule_duration_must_use_thirty_minute_steps(operation):
+    args = {
+        "todoId": "todo-1",
+        "duration": 45,
+    }
+    if operation == "place":
+        args.update({
+            "date": "2026-09-08",
+            "start": "2026-09-08T10:00:00+09:00",
+        })
+
+    result = validate_tool_call(
+        ToolCallSpec(tool=ToolName.SCHEDULE_MUTATION, operation=operation, args=args)
+    )
+
+    assert result.allowed is False
+    assert result.missing_fields == ["duration"]
+    assert "30분" in (result.reason or "")
+
+
 def test_read_tools_allow_current_week_defaults_without_user_range():
     result = validate_tool_call(
         ToolCallSpec(tool=ToolName.PLANNER_QUERY, operation="query", args={"from": "2026-09-07", "to": "2026-09-13"})

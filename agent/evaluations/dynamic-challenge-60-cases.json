@@ -1,0 +1,1522 @@
+[
+  {
+    "id": "DC01",
+    "category": "notice_planner_write",
+    "query": "폭력예방교육 공지의 이수 기한을 확인하고 이번 주 Todo로 등록해줘",
+    "requiredSteps": [
+      {
+        "tool": "academic_search",
+        "operation": "search"
+      },
+      {
+        "tool": "academic_detail",
+        "operation": "detail"
+      },
+      {
+        "tool": "planner_query",
+        "operation": "query"
+      },
+      {
+        "tool": "deadline_summary",
+        "operation": "summarize"
+      },
+      {
+        "tool": "todo_mutation",
+        "operation": "create"
+      }
+    ],
+    "approvalRequired": true
+  },
+  {
+    "id": "DC02",
+    "category": "notice_planner_write",
+    "query": "운영체제 과제 공지 제출일을 읽고 마감 전 복습 Todo를 시간표에 배치해줘",
+    "requiredSteps": [
+      {
+        "tool": "academic_search",
+        "operation": "search"
+      },
+      {
+        "tool": "academic_detail",
+        "operation": "detail"
+      },
+      {
+        "tool": "planner_query",
+        "operation": "query"
+      },
+      {
+        "tool": "schedule_analysis",
+        "operation": "analyze"
+      },
+      {
+        "tool": "todo_mutation",
+        "operation": "create"
+      },
+      {
+        "tool": "schedule_mutation",
+        "operation": "place"
+      }
+    ],
+    "approvalRequired": true
+  },
+  {
+    "id": "DC03",
+    "category": "notice_planner_write",
+    "query": "장학금 공지와 내 일정 마감을 비교해서 신청 Todo를 만들어줘",
+    "requiredSteps": [
+      {
+        "tool": "academic_list",
+        "operation": "list"
+      },
+      {
+        "tool": "planner_query",
+        "operation": "query"
+      },
+      {
+        "tool": "deadline_summary",
+        "operation": "summarize"
+      },
+      {
+        "tool": "todo_mutation",
+        "operation": "create"
+      }
+    ],
+    "approvalRequired": true
+  },
+  {
+    "id": "DC04",
+    "category": "notice_planner_write",
+    "query": "캡스톤 공지 내용을 확인하고 발표 준비를 빈 시간에 넣어줘",
+    "requiredSteps": [
+      {
+        "tool": "academic_search",
+        "operation": "search"
+      },
+      {
+        "tool": "academic_detail",
+        "operation": "detail"
+      },
+      {
+        "tool": "planner_query",
+        "operation": "query"
+      },
+      {
+        "tool": "schedule_analysis",
+        "operation": "analyze"
+      },
+      {
+        "tool": "todo_mutation",
+        "operation": "create"
+      },
+      {
+        "tool": "schedule_mutation",
+        "operation": "place"
+      }
+    ],
+    "approvalRequired": true
+  },
+  {
+    "id": "DC05",
+    "category": "notice_planner_write",
+    "query": "수강신청 공지 기간과 이번 주 충돌을 확인한 뒤 확인 Todo를 추가해줘",
+    "requiredSteps": [
+      {
+        "tool": "academic_search",
+        "operation": "search"
+      },
+      {
+        "tool": "academic_detail",
+        "operation": "detail"
+      },
+      {
+        "tool": "planner_query",
+        "operation": "query"
+      },
+      {
+        "tool": "schedule_analysis",
+        "operation": "analyze"
+      },
+      {
+        "tool": "todo_mutation",
+        "operation": "create"
+      }
+    ],
+    "approvalRequired": true
+  },
+  {
+    "id": "DC06",
+    "category": "notice_planner_write",
+    "query": "보강 공지 시간을 확인하고 참석 Todo를 만들어 오후 일정으로 배치해줘",
+    "requiredSteps": [
+      {
+        "tool": "academic_search",
+        "operation": "search"
+      },
+      {
+        "tool": "academic_detail",
+        "operation": "detail"
+      },
+      {
+        "tool": "planner_query",
+        "operation": "query"
+      },
+      {
+        "tool": "todo_mutation",
+        "operation": "create"
+      },
+      {
+        "tool": "schedule_mutation",
+        "operation": "place"
+      }
+    ],
+    "approvalRequired": true
+  },
+  {
+    "id": "DC07",
+    "category": "notice_planner_write",
+    "query": "과제 제출 공지들을 확인해 가장 급한 과제를 Todo로 만들고 시간표에 넣어줘",
+    "requiredSteps": [
+      {
+        "tool": "academic_list",
+        "operation": "list"
+      },
+      {
+        "tool": "planner_query",
+        "operation": "query"
+      },
+      {
+        "tool": "deadline_summary",
+        "operation": "summarize"
+      },
+      {
+        "tool": "schedule_analysis",
+        "operation": "analyze"
+      },
+      {
+        "tool": "todo_mutation",
+        "operation": "create"
+      },
+      {
+        "tool": "schedule_mutation",
+        "operation": "place"
+      }
+    ],
+    "approvalRequired": true
+  },
+  {
+    "id": "DC08",
+    "category": "notice_planner_write",
+    "query": "온라인 강의 이수 공지와 내 마감 일정을 비교해 미수강 Todo를 등록해줘",
+    "requiredSteps": [
+      {
+        "tool": "academic_search",
+        "operation": "search"
+      },
+      {
+        "tool": "academic_detail",
+        "operation": "detail"
+      },
+      {
+        "tool": "planner_query",
+        "operation": "query"
+      },
+      {
+        "tool": "deadline_summary",
+        "operation": "summarize"
+      },
+      {
+        "tool": "todo_mutation",
+        "operation": "create"
+      }
+    ],
+    "approvalRequired": true
+  },
+  {
+    "id": "DC09",
+    "category": "notice_planner_write",
+    "query": "중간고사 공지 본문을 확인하고 전날 복습 Todo를 추가해줘",
+    "requiredSteps": [
+      {
+        "tool": "academic_search",
+        "operation": "search"
+      },
+      {
+        "tool": "academic_detail",
+        "operation": "detail"
+      },
+      {
+        "tool": "planner_query",
+        "operation": "query"
+      },
+      {
+        "tool": "deadline_summary",
+        "operation": "summarize"
+      },
+      {
+        "tool": "todo_mutation",
+        "operation": "create"
+      }
+    ],
+    "approvalRequired": true
+  },
+  {
+    "id": "DC10",
+    "category": "notice_planner_write",
+    "query": "다음 주 공지와 시간표를 함께 보고 필요한 준비 Todo를 만들어줘",
+    "requiredSteps": [
+      {
+        "tool": "academic_list",
+        "operation": "list"
+      },
+      {
+        "tool": "planner_query",
+        "operation": "query"
+      },
+      {
+        "tool": "schedule_analysis",
+        "operation": "analyze"
+      },
+      {
+        "tool": "todo_mutation",
+        "operation": "create"
+      }
+    ],
+    "approvalRequired": true
+  },
+  {
+    "id": "DC11",
+    "category": "read_branch_join",
+    "query": "오늘 공지 목록과 오늘 시간표를 함께 대조해줘",
+    "requiredSteps": [
+      {
+        "tool": "academic_list",
+        "operation": "list"
+      },
+      {
+        "tool": "planner_query",
+        "operation": "query"
+      }
+    ],
+    "approvalRequired": false
+  },
+  {
+    "id": "DC12",
+    "category": "read_branch_join",
+    "query": "이번 주 공지와 마감 Todo를 비교해서 빠진 일을 찾아줘",
+    "requiredSteps": [
+      {
+        "tool": "academic_list",
+        "operation": "list"
+      },
+      {
+        "tool": "planner_query",
+        "operation": "query"
+      },
+      {
+        "tool": "deadline_summary",
+        "operation": "summarize"
+      }
+    ],
+    "approvalRequired": false
+  },
+  {
+    "id": "DC13",
+    "category": "read_branch_join",
+    "query": "운영체제 공지와 이번 주 충돌 일정을 한 번에 분석해줘",
+    "requiredSteps": [
+      {
+        "tool": "academic_search",
+        "operation": "search"
+      },
+      {
+        "tool": "planner_query",
+        "operation": "query"
+      },
+      {
+        "tool": "schedule_analysis",
+        "operation": "analyze"
+      }
+    ],
+    "approvalRequired": false
+  },
+  {
+    "id": "DC14",
+    "category": "read_branch_join",
+    "query": "수강신청 공지 본문과 다음 주 일정의 빈 시간을 같이 보여줘",
+    "requiredSteps": [
+      {
+        "tool": "academic_search",
+        "operation": "search"
+      },
+      {
+        "tool": "academic_detail",
+        "operation": "detail"
+      },
+      {
+        "tool": "planner_query",
+        "operation": "query"
+      },
+      {
+        "tool": "schedule_analysis",
+        "operation": "analyze"
+      }
+    ],
+    "approvalRequired": false
+  },
+  {
+    "id": "DC15",
+    "category": "read_branch_join",
+    "query": "이번 달 공지와 과제 마감을 함께 읽고 우선순위를 정리해줘",
+    "requiredSteps": [
+      {
+        "tool": "academic_list",
+        "operation": "list"
+      },
+      {
+        "tool": "planner_query",
+        "operation": "query"
+      },
+      {
+        "tool": "deadline_summary",
+        "operation": "summarize"
+      }
+    ],
+    "approvalRequired": false
+  },
+  {
+    "id": "DC16",
+    "category": "read_branch_join",
+    "query": "공지 검색 결과와 내 일정 충돌을 같이 확인해줘",
+    "requiredSteps": [
+      {
+        "tool": "academic_search",
+        "operation": "search"
+      },
+      {
+        "tool": "planner_query",
+        "operation": "query"
+      },
+      {
+        "tool": "schedule_analysis",
+        "operation": "analyze"
+      }
+    ],
+    "approvalRequired": false
+  },
+  {
+    "id": "DC17",
+    "category": "read_branch_join",
+    "query": "폭력예방교육 공지 상세와 미배치 Todo 마감을 비교해줘",
+    "requiredSteps": [
+      {
+        "tool": "academic_search",
+        "operation": "search"
+      },
+      {
+        "tool": "academic_detail",
+        "operation": "detail"
+      },
+      {
+        "tool": "planner_query",
+        "operation": "query"
+      },
+      {
+        "tool": "deadline_summary",
+        "operation": "summarize"
+      }
+    ],
+    "approvalRequired": false
+  },
+  {
+    "id": "DC18",
+    "category": "read_branch_join",
+    "query": "이번 주 공지·마감·충돌을 한 번에 요약해줘",
+    "requiredSteps": [
+      {
+        "tool": "academic_list",
+        "operation": "list"
+      },
+      {
+        "tool": "planner_query",
+        "operation": "query"
+      },
+      {
+        "tool": "deadline_summary",
+        "operation": "summarize"
+      },
+      {
+        "tool": "schedule_analysis",
+        "operation": "analyze"
+      }
+    ],
+    "approvalRequired": false
+  },
+  {
+    "id": "DC19",
+    "category": "read_branch_join",
+    "query": "운영체제 공지를 찾고 시간표와 마감 순서를 함께 정리해줘",
+    "requiredSteps": [
+      {
+        "tool": "academic_search",
+        "operation": "search"
+      },
+      {
+        "tool": "academic_detail",
+        "operation": "detail"
+      },
+      {
+        "tool": "planner_query",
+        "operation": "query"
+      },
+      {
+        "tool": "deadline_summary",
+        "operation": "summarize"
+      },
+      {
+        "tool": "schedule_analysis",
+        "operation": "analyze"
+      }
+    ],
+    "approvalRequired": false
+  },
+  {
+    "id": "DC20",
+    "category": "read_branch_join",
+    "query": "공지에서 제출일을 찾고 이번 주 일정과 비교해줘",
+    "requiredSteps": [
+      {
+        "tool": "academic_search",
+        "operation": "search"
+      },
+      {
+        "tool": "academic_detail",
+        "operation": "detail"
+      },
+      {
+        "tool": "planner_query",
+        "operation": "query"
+      }
+    ],
+    "approvalRequired": false
+  },
+  {
+    "id": "DC21",
+    "category": "resolver_schedule",
+    "query": "미배치 과제 Todo를 찾아 수요일 빈 시간에 한 시간 넣어줘",
+    "requiredSteps": [
+      {
+        "tool": "planner_query",
+        "operation": "query"
+      },
+      {
+        "tool": "schedule_analysis",
+        "operation": "analyze"
+      },
+      {
+        "tool": "todo_resolve",
+        "operation": "resolve"
+      },
+      {
+        "tool": "schedule_mutation",
+        "operation": "place"
+      }
+    ],
+    "approvalRequired": true
+  },
+  {
+    "id": "DC22",
+    "category": "resolver_schedule",
+    "query": "마감 임박 Todo를 찾아 충돌 없는 오후 시간으로 옮겨줘",
+    "requiredSteps": [
+      {
+        "tool": "planner_query",
+        "operation": "query"
+      },
+      {
+        "tool": "deadline_summary",
+        "operation": "summarize"
+      },
+      {
+        "tool": "schedule_analysis",
+        "operation": "analyze"
+      },
+      {
+        "tool": "todo_resolve",
+        "operation": "resolve"
+      },
+      {
+        "tool": "schedule_mutation",
+        "operation": "move"
+      }
+    ],
+    "approvalRequired": true
+  },
+  {
+    "id": "DC23",
+    "category": "resolver_schedule",
+    "query": "운영체제 Todo를 찾아 다음 주 첫 빈 시간에 배치해줘",
+    "requiredSteps": [
+      {
+        "tool": "planner_query",
+        "operation": "query"
+      },
+      {
+        "tool": "schedule_analysis",
+        "operation": "analyze"
+      },
+      {
+        "tool": "todo_resolve",
+        "operation": "resolve"
+      },
+      {
+        "tool": "schedule_mutation",
+        "operation": "place"
+      }
+    ],
+    "approvalRequired": true
+  },
+  {
+    "id": "DC24",
+    "category": "resolver_schedule",
+    "query": "운영체제 공지와 일정까지 확인하고 해당 Todo를 빈 시간에 배치해줘",
+    "requiredSteps": [
+      {
+        "tool": "academic_search",
+        "operation": "search"
+      },
+      {
+        "tool": "academic_detail",
+        "operation": "detail"
+      },
+      {
+        "tool": "planner_query",
+        "operation": "query"
+      },
+      {
+        "tool": "schedule_analysis",
+        "operation": "analyze"
+      },
+      {
+        "tool": "todo_resolve",
+        "operation": "resolve"
+      },
+      {
+        "tool": "schedule_mutation",
+        "operation": "place"
+      }
+    ],
+    "approvalRequired": true
+  },
+  {
+    "id": "DC25",
+    "category": "resolver_schedule",
+    "query": "회의 준비 Todo를 찾아 기존 일정 뒤로 이동해줘",
+    "requiredSteps": [
+      {
+        "tool": "planner_query",
+        "operation": "query"
+      },
+      {
+        "tool": "schedule_analysis",
+        "operation": "analyze"
+      },
+      {
+        "tool": "todo_resolve",
+        "operation": "resolve"
+      },
+      {
+        "tool": "schedule_mutation",
+        "operation": "move"
+      }
+    ],
+    "approvalRequired": true
+  },
+  {
+    "id": "DC26",
+    "category": "resolver_schedule",
+    "query": "과제 복습 Todo의 시간을 30분으로 줄이고 충돌도 확인해줘",
+    "requiredSteps": [
+      {
+        "tool": "planner_query",
+        "operation": "query"
+      },
+      {
+        "tool": "schedule_analysis",
+        "operation": "analyze"
+      },
+      {
+        "tool": "todo_resolve",
+        "operation": "resolve"
+      },
+      {
+        "tool": "schedule_mutation",
+        "operation": "resize"
+      }
+    ],
+    "approvalRequired": true
+  },
+  {
+    "id": "DC27",
+    "category": "resolver_schedule",
+    "query": "다음 주 마감순으로 보고 가장 급한 Todo를 금요일로 옮겨줘",
+    "requiredSteps": [
+      {
+        "tool": "planner_query",
+        "operation": "query"
+      },
+      {
+        "tool": "deadline_summary",
+        "operation": "summarize"
+      },
+      {
+        "tool": "todo_resolve",
+        "operation": "resolve"
+      },
+      {
+        "tool": "schedule_mutation",
+        "operation": "move"
+      }
+    ],
+    "approvalRequired": true
+  },
+  {
+    "id": "DC28",
+    "category": "resolver_schedule",
+    "query": "이번 주 공지와 시간표를 확인한 뒤 미배치 Todo를 목요일에 넣어줘",
+    "requiredSteps": [
+      {
+        "tool": "academic_list",
+        "operation": "list"
+      },
+      {
+        "tool": "planner_query",
+        "operation": "query"
+      },
+      {
+        "tool": "schedule_analysis",
+        "operation": "analyze"
+      },
+      {
+        "tool": "todo_resolve",
+        "operation": "resolve"
+      },
+      {
+        "tool": "schedule_mutation",
+        "operation": "place"
+      }
+    ],
+    "approvalRequired": true
+  },
+  {
+    "id": "DC29",
+    "category": "resolver_schedule",
+    "query": "공지 마감과 빈 시간을 비교하고 과제 Todo를 가장 늦은 빈 칸으로 옮겨줘",
+    "requiredSteps": [
+      {
+        "tool": "academic_search",
+        "operation": "search"
+      },
+      {
+        "tool": "planner_query",
+        "operation": "query"
+      },
+      {
+        "tool": "deadline_summary",
+        "operation": "summarize"
+      },
+      {
+        "tool": "schedule_analysis",
+        "operation": "analyze"
+      },
+      {
+        "tool": "todo_resolve",
+        "operation": "resolve"
+      },
+      {
+        "tool": "schedule_mutation",
+        "operation": "move"
+      }
+    ],
+    "approvalRequired": true
+  },
+  {
+    "id": "DC30",
+    "category": "resolver_schedule",
+    "query": "일정 충돌을 확인하면서 운영체제 Todo 시간을 30분으로 조정해줘",
+    "requiredSteps": [
+      {
+        "tool": "planner_query",
+        "operation": "query"
+      },
+      {
+        "tool": "deadline_summary",
+        "operation": "summarize"
+      },
+      {
+        "tool": "schedule_analysis",
+        "operation": "analyze"
+      },
+      {
+        "tool": "todo_resolve",
+        "operation": "resolve"
+      },
+      {
+        "tool": "schedule_mutation",
+        "operation": "resize"
+      }
+    ],
+    "approvalRequired": true
+  },
+  {
+    "id": "DC31",
+    "category": "resolver_mutation",
+    "query": "과제 복습 Todo를 찾아 삭제해줘",
+    "requiredSteps": [
+      {
+        "tool": "todo_resolve",
+        "operation": "resolve"
+      },
+      {
+        "tool": "todo_mutation",
+        "operation": "delete"
+      }
+    ],
+    "approvalRequired": true
+  },
+  {
+    "id": "DC32",
+    "category": "resolver_mutation",
+    "query": "운영체제 Todo를 찾아 제목을 운체 제출 준비로 바꿔줘",
+    "requiredSteps": [
+      {
+        "tool": "todo_resolve",
+        "operation": "resolve"
+      },
+      {
+        "tool": "todo_mutation",
+        "operation": "update"
+      }
+    ],
+    "approvalRequired": true
+  },
+  {
+    "id": "DC33",
+    "category": "resolver_mutation",
+    "query": "이번 주 일정에서 회의 준비 Todo를 찾아 설명을 수정해줘",
+    "requiredSteps": [
+      {
+        "tool": "planner_query",
+        "operation": "query"
+      },
+      {
+        "tool": "todo_resolve",
+        "operation": "resolve"
+      },
+      {
+        "tool": "todo_mutation",
+        "operation": "update"
+      }
+    ],
+    "approvalRequired": true
+  },
+  {
+    "id": "DC34",
+    "category": "resolver_mutation",
+    "query": "공지와 관련된 Todo를 찾아 더 이상 필요 없으면 삭제해줘",
+    "requiredSteps": [
+      {
+        "tool": "academic_search",
+        "operation": "search"
+      },
+      {
+        "tool": "todo_resolve",
+        "operation": "resolve"
+      },
+      {
+        "tool": "todo_mutation",
+        "operation": "delete"
+      }
+    ],
+    "approvalRequired": true
+  },
+  {
+    "id": "DC35",
+    "category": "resolver_mutation",
+    "query": "운영체제 과제 Todo를 삭제하고 이번 주 시간표를 다시 확인해줘",
+    "requiredSteps": [
+      {
+        "tool": "todo_resolve",
+        "operation": "resolve"
+      },
+      {
+        "tool": "todo_mutation",
+        "operation": "delete"
+      },
+      {
+        "tool": "planner_query",
+        "operation": "query"
+      }
+    ],
+    "approvalRequired": true
+  },
+  {
+    "id": "DC36",
+    "category": "resolver_mutation",
+    "query": "이번 주 마감 Todo를 확인하고 선택한 과제를 삭제한 뒤 공지 목록도 보여줘",
+    "requiredSteps": [
+      {
+        "tool": "planner_query",
+        "operation": "query"
+      },
+      {
+        "tool": "todo_resolve",
+        "operation": "resolve"
+      },
+      {
+        "tool": "todo_mutation",
+        "operation": "delete"
+      },
+      {
+        "tool": "academic_list",
+        "operation": "list"
+      },
+      {
+        "tool": "deadline_summary",
+        "operation": "summarize"
+      }
+    ],
+    "approvalRequired": true
+  },
+  {
+    "id": "DC37",
+    "category": "resolver_mutation",
+    "query": "과제 복습 Todo 제목을 바꾸고 금요일 오후로 이동해줘",
+    "requiredSteps": [
+      {
+        "tool": "todo_resolve",
+        "operation": "resolve"
+      },
+      {
+        "tool": "todo_mutation",
+        "operation": "update"
+      },
+      {
+        "tool": "schedule_mutation",
+        "operation": "move"
+      }
+    ],
+    "approvalRequired": true
+  },
+  {
+    "id": "DC38",
+    "category": "resolver_mutation",
+    "query": "충돌하는 일정 중 운영체제 Todo 정보를 수정해줘",
+    "requiredSteps": [
+      {
+        "tool": "planner_query",
+        "operation": "query"
+      },
+      {
+        "tool": "schedule_analysis",
+        "operation": "analyze"
+      },
+      {
+        "tool": "todo_resolve",
+        "operation": "resolve"
+      },
+      {
+        "tool": "todo_mutation",
+        "operation": "update"
+      }
+    ],
+    "approvalRequired": true
+  },
+  {
+    "id": "DC39",
+    "category": "resolver_mutation",
+    "query": "공지 본문을 확인하고 관련 Todo 제목을 수정해줘",
+    "requiredSteps": [
+      {
+        "tool": "academic_search",
+        "operation": "search"
+      },
+      {
+        "tool": "academic_detail",
+        "operation": "detail"
+      },
+      {
+        "tool": "todo_resolve",
+        "operation": "resolve"
+      },
+      {
+        "tool": "todo_mutation",
+        "operation": "update"
+      }
+    ],
+    "approvalRequired": true
+  },
+  {
+    "id": "DC40",
+    "category": "resolver_mutation",
+    "query": "회의 Todo를 삭제하고 이번 주 일정도 함께 확인해줘",
+    "requiredSteps": [
+      {
+        "tool": "todo_resolve",
+        "operation": "resolve"
+      },
+      {
+        "tool": "todo_mutation",
+        "operation": "delete"
+      },
+      {
+        "tool": "planner_query",
+        "operation": "query"
+      }
+    ],
+    "approvalRequired": true
+  },
+  {
+    "id": "DC41",
+    "category": "notice_hitl_dependency",
+    "query": "여러 공지 중 과제 공지를 골라 상세를 읽고 Todo로 만들어줘",
+    "requiredSteps": [
+      {
+        "tool": "academic_search",
+        "operation": "search"
+      },
+      {
+        "tool": "academic_detail",
+        "operation": "detail"
+      },
+      {
+        "tool": "todo_mutation",
+        "operation": "create"
+      }
+    ],
+    "approvalRequired": true
+  },
+  {
+    "id": "DC42",
+    "category": "notice_hitl_dependency",
+    "query": "공지 후보를 선택한 뒤 내 시간표와 비교해서 해당 Todo를 이동해줘",
+    "requiredSteps": [
+      {
+        "tool": "academic_search",
+        "operation": "search"
+      },
+      {
+        "tool": "academic_detail",
+        "operation": "detail"
+      },
+      {
+        "tool": "planner_query",
+        "operation": "query"
+      },
+      {
+        "tool": "todo_resolve",
+        "operation": "resolve"
+      },
+      {
+        "tool": "schedule_mutation",
+        "operation": "move"
+      }
+    ],
+    "approvalRequired": true
+  },
+  {
+    "id": "DC43",
+    "category": "notice_hitl_dependency",
+    "query": "폭력예방교육 공지에서 기한을 읽고 기존 Todo가 있으면 수정해줘",
+    "requiredSteps": [
+      {
+        "tool": "academic_search",
+        "operation": "search"
+      },
+      {
+        "tool": "academic_detail",
+        "operation": "detail"
+      },
+      {
+        "tool": "planner_query",
+        "operation": "query"
+      },
+      {
+        "tool": "todo_resolve",
+        "operation": "resolve"
+      },
+      {
+        "tool": "todo_mutation",
+        "operation": "update"
+      }
+    ],
+    "approvalRequired": true
+  },
+  {
+    "id": "DC44",
+    "category": "notice_hitl_dependency",
+    "query": "공지 후보를 골라 마감일과 빈 시간을 확인하고 Todo를 배치해줘",
+    "requiredSteps": [
+      {
+        "tool": "academic_search",
+        "operation": "search"
+      },
+      {
+        "tool": "academic_detail",
+        "operation": "detail"
+      },
+      {
+        "tool": "planner_query",
+        "operation": "query"
+      },
+      {
+        "tool": "deadline_summary",
+        "operation": "summarize"
+      },
+      {
+        "tool": "schedule_analysis",
+        "operation": "analyze"
+      },
+      {
+        "tool": "todo_resolve",
+        "operation": "resolve"
+      },
+      {
+        "tool": "schedule_mutation",
+        "operation": "place"
+      }
+    ],
+    "approvalRequired": true
+  },
+  {
+    "id": "DC45",
+    "category": "notice_hitl_dependency",
+    "query": "수강신청 공지를 상세히 확인한 뒤 관련 Todo를 삭제해줘",
+    "requiredSteps": [
+      {
+        "tool": "academic_search",
+        "operation": "search"
+      },
+      {
+        "tool": "academic_detail",
+        "operation": "detail"
+      },
+      {
+        "tool": "todo_resolve",
+        "operation": "resolve"
+      },
+      {
+        "tool": "todo_mutation",
+        "operation": "delete"
+      }
+    ],
+    "approvalRequired": true
+  },
+  {
+    "id": "DC46",
+    "category": "notice_hitl_dependency",
+    "query": "공지와 일정에서 같은 과목 Todo를 찾아 시간을 줄여줘",
+    "requiredSteps": [
+      {
+        "tool": "academic_search",
+        "operation": "search"
+      },
+      {
+        "tool": "academic_detail",
+        "operation": "detail"
+      },
+      {
+        "tool": "planner_query",
+        "operation": "query"
+      },
+      {
+        "tool": "schedule_analysis",
+        "operation": "analyze"
+      },
+      {
+        "tool": "todo_resolve",
+        "operation": "resolve"
+      },
+      {
+        "tool": "schedule_mutation",
+        "operation": "resize"
+      }
+    ],
+    "approvalRequired": true
+  },
+  {
+    "id": "DC47",
+    "category": "notice_hitl_dependency",
+    "query": "공지 검색 결과와 내 Todo 후보를 확인해 선택한 Todo를 다음 주로 옮겨줘",
+    "requiredSteps": [
+      {
+        "tool": "academic_search",
+        "operation": "search"
+      },
+      {
+        "tool": "planner_query",
+        "operation": "query"
+      },
+      {
+        "tool": "todo_resolve",
+        "operation": "resolve"
+      },
+      {
+        "tool": "schedule_mutation",
+        "operation": "move"
+      }
+    ],
+    "approvalRequired": true
+  },
+  {
+    "id": "DC48",
+    "category": "notice_hitl_dependency",
+    "query": "공지 본문과 마감 요약을 읽고 운영체제 Todo 제목을 수정해줘",
+    "requiredSteps": [
+      {
+        "tool": "academic_search",
+        "operation": "search"
+      },
+      {
+        "tool": "academic_detail",
+        "operation": "detail"
+      },
+      {
+        "tool": "planner_query",
+        "operation": "query"
+      },
+      {
+        "tool": "deadline_summary",
+        "operation": "summarize"
+      },
+      {
+        "tool": "todo_resolve",
+        "operation": "resolve"
+      },
+      {
+        "tool": "todo_mutation",
+        "operation": "update"
+      }
+    ],
+    "approvalRequired": true
+  },
+  {
+    "id": "DC49",
+    "category": "notice_hitl_dependency",
+    "query": "공지 후보와 시간표 충돌을 확인한 후 미배치 Todo를 오후에 넣어줘",
+    "requiredSteps": [
+      {
+        "tool": "academic_search",
+        "operation": "search"
+      },
+      {
+        "tool": "planner_query",
+        "operation": "query"
+      },
+      {
+        "tool": "schedule_analysis",
+        "operation": "analyze"
+      },
+      {
+        "tool": "todo_resolve",
+        "operation": "resolve"
+      },
+      {
+        "tool": "schedule_mutation",
+        "operation": "place"
+      }
+    ],
+    "approvalRequired": true
+  },
+  {
+    "id": "DC50",
+    "category": "notice_hitl_dependency",
+    "query": "공지의 제출일과 기존 Todo를 비교하고 필요하면 Todo를 삭제해줘",
+    "requiredSteps": [
+      {
+        "tool": "academic_search",
+        "operation": "search"
+      },
+      {
+        "tool": "academic_detail",
+        "operation": "detail"
+      },
+      {
+        "tool": "planner_query",
+        "operation": "query"
+      },
+      {
+        "tool": "deadline_summary",
+        "operation": "summarize"
+      },
+      {
+        "tool": "todo_resolve",
+        "operation": "resolve"
+      },
+      {
+        "tool": "todo_mutation",
+        "operation": "delete"
+      }
+    ],
+    "approvalRequired": true
+  },
+  {
+    "id": "DC51",
+    "category": "multi_write_or_recovery",
+    "query": "회의 준비 Todo를 만든 다음 오전 10시에 시간표에 넣어줘",
+    "requiredSteps": [
+      {
+        "tool": "todo_mutation",
+        "operation": "create"
+      },
+      {
+        "tool": "schedule_mutation",
+        "operation": "place"
+      }
+    ],
+    "approvalRequired": true
+  },
+  {
+    "id": "DC52",
+    "category": "multi_write_or_recovery",
+    "query": "이번 주 시간표를 확인하고 새 복습 Todo를 빈 시간에 추가해줘",
+    "requiredSteps": [
+      {
+        "tool": "planner_query",
+        "operation": "query"
+      },
+      {
+        "tool": "schedule_analysis",
+        "operation": "analyze"
+      },
+      {
+        "tool": "todo_mutation",
+        "operation": "create"
+      },
+      {
+        "tool": "schedule_mutation",
+        "operation": "place"
+      }
+    ],
+    "approvalRequired": true
+  },
+  {
+    "id": "DC53",
+    "category": "multi_write_or_recovery",
+    "query": "운영체제 공지를 읽고 복습 Todo를 만들어 바로 배치해줘",
+    "requiredSteps": [
+      {
+        "tool": "academic_search",
+        "operation": "search"
+      },
+      {
+        "tool": "academic_detail",
+        "operation": "detail"
+      },
+      {
+        "tool": "todo_mutation",
+        "operation": "create"
+      },
+      {
+        "tool": "schedule_mutation",
+        "operation": "place"
+      }
+    ],
+    "approvalRequired": true
+  },
+  {
+    "id": "DC54",
+    "category": "multi_write_or_recovery",
+    "query": "공지와 일정 마감을 비교한 뒤 준비 Todo를 만들고 배치해줘",
+    "requiredSteps": [
+      {
+        "tool": "academic_list",
+        "operation": "list"
+      },
+      {
+        "tool": "planner_query",
+        "operation": "query"
+      },
+      {
+        "tool": "deadline_summary",
+        "operation": "summarize"
+      },
+      {
+        "tool": "todo_mutation",
+        "operation": "create"
+      },
+      {
+        "tool": "schedule_mutation",
+        "operation": "place"
+      }
+    ],
+    "approvalRequired": true
+  },
+  {
+    "id": "DC55",
+    "category": "multi_write_or_recovery",
+    "query": "현재 빈 시간과 충돌을 계산하고 팀플 Todo를 90분 배치해줘",
+    "requiredSteps": [
+      {
+        "tool": "planner_query",
+        "operation": "query"
+      },
+      {
+        "tool": "schedule_analysis",
+        "operation": "analyze"
+      },
+      {
+        "tool": "todo_mutation",
+        "operation": "create"
+      },
+      {
+        "tool": "schedule_mutation",
+        "operation": "place"
+      }
+    ],
+    "approvalRequired": true
+  },
+  {
+    "id": "DC56",
+    "category": "multi_write_or_recovery",
+    "query": "삭제할 Todo를 골라 제거하고 공지와 마감도 함께 확인해줘",
+    "requiredSteps": [
+      {
+        "tool": "todo_resolve",
+        "operation": "resolve"
+      },
+      {
+        "tool": "todo_mutation",
+        "operation": "delete"
+      },
+      {
+        "tool": "academic_list",
+        "operation": "list"
+      },
+      {
+        "tool": "planner_query",
+        "operation": "query"
+      },
+      {
+        "tool": "deadline_summary",
+        "operation": "summarize"
+      }
+    ],
+    "approvalRequired": true
+  },
+  {
+    "id": "DC57",
+    "category": "multi_write_or_recovery",
+    "query": "운영체제 Todo를 제목 수정과 시간 이동까지 한 번에 처리해줘",
+    "requiredSteps": [
+      {
+        "tool": "todo_resolve",
+        "operation": "resolve"
+      },
+      {
+        "tool": "todo_mutation",
+        "operation": "update"
+      },
+      {
+        "tool": "schedule_mutation",
+        "operation": "move"
+      }
+    ],
+    "approvalRequired": true
+  },
+  {
+    "id": "DC58",
+    "category": "multi_write_or_recovery",
+    "query": "공지 상세와 이번 주 빈 시간을 읽고 Todo를 만들어 시간표에 넣어줘",
+    "requiredSteps": [
+      {
+        "tool": "academic_search",
+        "operation": "search"
+      },
+      {
+        "tool": "academic_detail",
+        "operation": "detail"
+      },
+      {
+        "tool": "planner_query",
+        "operation": "query"
+      },
+      {
+        "tool": "schedule_analysis",
+        "operation": "analyze"
+      },
+      {
+        "tool": "todo_mutation",
+        "operation": "create"
+      },
+      {
+        "tool": "schedule_mutation",
+        "operation": "place"
+      }
+    ],
+    "approvalRequired": true
+  },
+  {
+    "id": "DC59",
+    "category": "multi_write_or_recovery",
+    "query": "마감순·충돌 분석을 끝낸 뒤 가장 급한 Todo를 생성하고 배치해줘",
+    "requiredSteps": [
+      {
+        "tool": "planner_query",
+        "operation": "query"
+      },
+      {
+        "tool": "deadline_summary",
+        "operation": "summarize"
+      },
+      {
+        "tool": "schedule_analysis",
+        "operation": "analyze"
+      },
+      {
+        "tool": "todo_mutation",
+        "operation": "create"
+      },
+      {
+        "tool": "schedule_mutation",
+        "operation": "place"
+      }
+    ],
+    "approvalRequired": true
+  },
+  {
+    "id": "DC60",
+    "category": "multi_write_or_recovery",
+    "query": "공지 본문·마감·충돌을 모두 확인해 준비 Todo를 만들고 시간표에 배치해줘",
+    "requiredSteps": [
+      {
+        "tool": "academic_search",
+        "operation": "search"
+      },
+      {
+        "tool": "academic_detail",
+        "operation": "detail"
+      },
+      {
+        "tool": "planner_query",
+        "operation": "query"
+      },
+      {
+        "tool": "deadline_summary",
+        "operation": "summarize"
+      },
+      {
+        "tool": "schedule_analysis",
+        "operation": "analyze"
+      },
+      {
+        "tool": "todo_mutation",
+        "operation": "create"
+      },
+      {
+        "tool": "schedule_mutation",
+        "operation": "place"
+      }
+    ],
+    "approvalRequired": true
+  }
+]

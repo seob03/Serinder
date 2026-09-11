@@ -7,7 +7,7 @@
 
 from typing import Any, Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 from .contracts import validate_tool_call
 from .models import (
@@ -28,6 +28,98 @@ class ToolPlanDecision(BaseModel):
     missing_fields: list[str] = Field(default_factory=list)
     ambiguous_fields: list[str] = Field(default_factory=list)
     reason: str | None = None
+
+
+class ToolCandidateValidation(BaseModel):
+    """Graph v2에서 후보 도구 allowlist만 검사한 결과."""
+
+    status: Literal["allow", "clarify", "deny"]
+    allowed_tools: list[str] = Field(default_factory=list, alias="allowedTools")
+    rejected_tools: list[str] = Field(default_factory=list, alias="rejectedTools")
+    reason: str | None = None
+
+    model_config = ConfigDict(populate_by_name=True)
+
+
+def validate_tool_candidates(plan: IntentPlan) -> ToolCandidateValidation:
+    """LLM 후보를 허용 도구 목록과 대조한다.
+
+    이 함수는 Graph v2의 경계 검증 전용이다. v1 ``select_tools``처럼 후보를
+    재정렬하거나 선행 도구·binding을 추가하지 않는다.
+    """
+
+    allowed: list[str] = []
+    rejected: list[str] = []
+    for raw_candidate in plan.tool_candidates:
+        candidate = str(raw_candidate).strip()
+        if not candidate:
+            continue
+        if candidate == "assessment_dates":
+            rejected.append(candidate)
+            continue
+        try:
+            ToolName(candidate)
+        except ValueError:
+            rejected.append(candidate)
+            continue
+        if candidate not in allowed:
+            allowed.append(candidate)
+
+    if rejected:
+        return ToolCandidateValidation(
+            status="deny",
+            allowed_tools=allowed,
+            rejected_tools=rejected,
+            reason="허용되지 않은 도구 후보가 포함되어 있습니다.",
+        )
+    if not allowed:
+        return ToolCandidateValidation(
+            status="deny",
+            reason="LLM이 실행할 도구 후보를 제안하지 않았습니다.",
+        )
+    return ToolCandidateValidation(status="allow", allowed_tools=allowed)
+
+
+def infer_tool_candidates(plan: IntentPlan, question: str = "") -> list[str]:
+    """빈 후보 목록을 지원 의도와 slot 근거로 보수적으로 복구한다."""
+
+    slots = dict(plan.slots or {})
+    if plan.intent is AgentIntent.NOTICE_LIST:
+        return [ToolName.ACADEMIC_LIST.value]
+    if plan.intent is AgentIntent.NOTICE_SEARCH:
+        return [ToolName.ACADEMIC_SEARCH.value]
+    if plan.intent is AgentIntent.NOTICE_DETAIL:
+        if slots.get("noticeId") or slots.get("externalId"):
+            return [ToolName.ACADEMIC_DETAIL.value]
+        return [ToolName.ACADEMIC_SEARCH.value, ToolName.ACADEMIC_DETAIL.value]
+    if plan.intent is AgentIntent.PLANNER_LIST:
+        return [ToolName.PLANNER_QUERY.value]
+    if plan.intent is AgentIntent.DEADLINE_SUMMARY:
+        return [ToolName.PLANNER_QUERY.value, ToolName.DEADLINE_SUMMARY.value]
+    if plan.intent is AgentIntent.SCHEDULE_ANALYSIS:
+        return [ToolName.PLANNER_QUERY.value, ToolName.SCHEDULE_ANALYSIS.value]
+    if plan.intent is AgentIntent.COMPOSITE_READ:
+        lowered = question.casefold()
+        candidates: list[str] = []
+        if any(token in lowered for token in ("공지", "공지사항", "게시글")):
+            candidates.append(ToolName.ACADEMIC_LIST.value)
+        if any(token in lowered for token in ("시간표", "일정", "todo", "할 일", "캘린더")):
+            candidates.append(ToolName.PLANNER_QUERY.value)
+        return candidates
+    if plan.intent is AgentIntent.SYNC_STATUS:
+        return [ToolName.SYNC_STATUS.value]
+    if plan.intent in {AgentIntent.TODO_UPDATE, AgentIntent.TODO_DELETE}:
+        return [ToolName.TODO_RESOLVE.value, ToolName.TODO_MUTATION.value]
+    if plan.intent is AgentIntent.TODO_CREATE:
+        candidates = [ToolName.TODO_MUTATION.value]
+        if any(slots.get(field) for field in ("date", "start", "duration", "scheduleOperation")):
+            candidates.append(ToolName.SCHEDULE_MUTATION.value)
+        return candidates
+    if plan.intent is AgentIntent.SCHEDULE_MUTATION:
+        if slots.get("todoId") or slots.get("itemId"):
+            return [ToolName.SCHEDULE_MUTATION.value]
+        return [ToolName.TODO_RESOLVE.value, ToolName.SCHEDULE_MUTATION.value]
+    return []
 
 
 def select_tools(plan: IntentPlan, state: dict[str, Any] | None = None) -> ToolPlanDecision:
@@ -335,14 +427,18 @@ def _spec_for_tool(
         elif tool_candidate in {"deadline_summary", "schedule_analysis"}:
             dependencies = ["planner_query"]
         elif tool_candidate == "todo_resolve":
-            args = {
-                key: slots[key]
-                for key in (
-                    "query", "targetQuery", "titleHint", "subjectHint", "dateHint",
-                    "folderHint", "itemId", "topK",
-                )
-                if key in slots
-            }
+            # Composite plans may carry ``query`` for academic_search and
+            # ``targetQuery`` for this resolver. They are different semantic
+            # fields; never pass the notice query as the Todo search query.
+            resolver_keys = (
+                "targetQuery", "titleHint", "subjectHint", "dateHint",
+                "folderHint", "itemId", "topK",
+            )
+            args = {key: slots[key] for key in resolver_keys if key in slots}
+            if not args.get("targetQuery") and slots.get("query"):
+                # Backward compatibility for single-domain resolver plans
+                # that still use the older generic ``query`` slot.
+                args["query"] = slots["query"]
         return ToolCallSpec(tool=tool_name, operation=tool_operation, args=args, depends_on=dependencies)
 
     if tool_candidate == "todo_mutation":
@@ -350,7 +446,17 @@ def _spec_for_tool(
         # reaching this point. Never fall back to create for an absent action.
         if todo_action is None:
             return None
-        return ToolCallSpec(tool=ToolName.TODO_MUTATION, operation=todo_action, args=dict(slots))
+        dependencies = ["todo_resolve"] if (
+            todo_action in {ToolOperation.UPDATE, ToolOperation.DELETE}
+            and "todo_resolve" in slots.get("_tool_candidates", [])
+            and not slots.get("itemId")
+        ) else []
+        return ToolCallSpec(
+            tool=ToolName.TODO_MUTATION,
+            operation=todo_action,
+            args=dict(slots),
+            depends_on=dependencies,
+        )
     if tool_candidate == "schedule_mutation":
         value = slots.get("scheduleOperation", slots.get("operation"))
         if value is None and plan_operation in {
@@ -370,6 +476,11 @@ def _spec_for_tool(
         if action in {ToolOperation.PLACE, ToolOperation.MOVE} and not slots.get("todoId"):
             if "todo_mutation" in slots.get("_tool_candidates", []) and slots.get("_todo_operation") == "create":
                 dependencies = ["todo_mutation"]
+            elif "todo_resolve" in slots.get("_tool_candidates", []):
+                dependencies = ["todo_resolve"]
+        if action in {ToolOperation.RESIZE, ToolOperation.REMOVE} and not slots.get("todoId"):
+            if "todo_resolve" in slots.get("_tool_candidates", []):
+                dependencies = ["todo_resolve"]
         args = dict(slots)
         # Keep the preview and trace operation aligned with the schedule tool call.
         args["operation"] = action.value

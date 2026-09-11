@@ -1,4 +1,4 @@
-from serinder_agent.crag import select_tools
+from serinder_agent.crag import select_tools, validate_tool_candidates
 from serinder_agent.models import AgentIntent, IntentPlan, LLMRouteDecision, ToolName, ToolOperation
 
 
@@ -144,6 +144,36 @@ def test_crag_maps_todo_query_hitl_field_to_resolver_target_query():
     assert resolver.tool is ToolName.TODO_RESOLVE
     assert resolver.args["targetQuery"] == "운영체제 과제"
     assert "itemId" not in decision.tool_plan.calls[1].args
+
+
+def test_crag_keeps_notice_query_separate_from_todo_target_query():
+    """복합 요청에서 공지 검색어가 Todo resolver 검색어로 새지 않는다."""
+
+    plan = IntentPlan(
+        intent=AgentIntent.TODO_UPDATE,
+        tool_candidates=[
+            "academic_search",
+            "academic_detail",
+            "todo_resolve",
+            "todo_mutation",
+        ],
+        operation=ToolOperation.UPDATE,
+        slots={
+            "query": "폭력예방교육",
+            "needsDetail": True,
+            "targetQuery": "과제 복습",
+            "title": "복습 제출",
+        },
+    )
+
+    decision = select_tools(plan)
+
+    assert decision.status == "allow"
+    search = next(call for call in decision.tool_plan.calls if call.tool is ToolName.ACADEMIC_SEARCH)
+    resolver = next(call for call in decision.tool_plan.calls if call.tool is ToolName.TODO_RESOLVE)
+    assert search.args["query"] == "폭력예방교육"
+    assert resolver.args["targetQuery"] == "과제 복습"
+    assert resolver.args.get("query") is None
 
 
 def test_crag_allows_todo_selection_without_an_initial_query():
@@ -324,3 +354,30 @@ def test_llm_route_decision_exposes_tool_candidates_and_operation():
 
     assert plan.tool_candidates == ["todo_mutation"]
     assert plan.operation is ToolOperation.DELETE
+
+
+def test_validate_tool_candidates_does_not_insert_notice_search():
+    plan = IntentPlan(
+        intent=AgentIntent.NOTICE_DETAIL,
+        tool_candidates=["academic_detail"],
+        slots={"noticeId": "notice-1"},
+        source="llm",
+    )
+
+    result = validate_tool_candidates(plan)
+
+    assert result.status == "allow"
+    assert result.allowed_tools == ["academic_detail"]
+
+
+def test_validate_tool_candidates_rejects_unknown_tool():
+    plan = IntentPlan(
+        intent=AgentIntent.COMPOSITE_READ,
+        tool_candidates=["made_up_tool"],
+        source="llm",
+    )
+
+    result = validate_tool_candidates(plan)
+
+    assert result.status == "deny"
+    assert result.rejected_tools == ["made_up_tool"]

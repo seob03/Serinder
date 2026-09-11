@@ -5,6 +5,8 @@
 경로로 주입하며 이 모듈은 키를 로그나 그래프 상태에 복사하지 않는다.
 """
 
+from typing import Literal
+
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -23,6 +25,8 @@ class Settings(BaseSettings):
     # Luna is the cost-sensitive model used for high-volume intent routing.
     # Override with OPENAI_AGENT_MODEL when a different model is needed.
     openai_agent_model: str = "gpt-5.6-luna"
+    # 복합 계획만 별도 추론 예산으로 비교한다. 다른 역할 설정은 유지한다.
+    openai_task_planner_reasoning_effort: Literal["none", "low", "medium", "high", "xhigh", "max"] = "none"
     cors_origins: str = "http://localhost:5173,http://127.0.0.1:5173"
     # SQLite chat history path. Relative paths are resolved from the Agent dir.
     agent_chat_db_path: str = "data/agent-chat.sqlite3"

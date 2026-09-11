@@ -20,7 +20,7 @@ from langgraph.checkpoint.memory import MemorySaver
 from .backend_client import BackendClient
 from .config import Settings
 from .chat_store import ChatStore, owner_key_from_cookie
-from .graph import run_agent
+from .graph_versions import run_agent_version
 from .models import AgentMessage, AgentQueryRequest, AgentResponse, AgentThread, AgentThreadCreateRequest
 from .router import create_question_router
 
@@ -141,7 +141,8 @@ def create_app(
                 message_id=record.get("id"),
             )
 
-        response = await run_agent(
+        response = await run_agent_version(
+            thread.graph_version,
             payload.question,
             cookie,
             app.state.backend_client,
@@ -189,7 +190,11 @@ def create_app(
         """새 독립 thread_id를 가진 채팅방을 만든다."""
 
         _, owner_key = _request_owner(request)
-        return active_chat_store.create_thread(owner_key, title=payload.title)
+        return active_chat_store.create_thread(
+            owner_key,
+            title=payload.title,
+            graph_version=payload.graph_version,
+        )
 
     @app.get("/v1/agent/threads/{thread_id}/messages", response_model=list[AgentMessage])
     async def list_agent_messages(thread_id: str, request: Request) -> list[AgentMessage]:

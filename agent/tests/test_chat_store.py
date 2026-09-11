@@ -33,6 +33,16 @@ def test_chat_store_rejects_cross_owner_access(tmp_path):
     assert store.list_messages("owner-b", created.thread_id) == []
 
 
+def test_chat_store_persists_graph_version_per_thread(tmp_path):
+    store = ChatStore(tmp_path / "agent.sqlite3")
+
+    created = store.create_thread("owner-a", title="동적 계획", graph_version="v2")
+    loaded = store.get_thread("owner-a", created.thread_id)
+
+    assert loaded is not None
+    assert loaded.graph_version == "v2"
+
+
 def test_chat_store_enriches_idempotent_message_payload(tmp_path):
     store = ChatStore(tmp_path / "agent.sqlite3")
     created = store.create_thread("owner-a")

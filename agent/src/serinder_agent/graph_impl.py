@@ -251,6 +251,7 @@ def build_graph(
         if selected is not None:
             selected_id = str(selected.get("id") or selected.get("itemId"))
             calls = []
+            needs_schedule_start = False
             for call in state.get("tool_plan", ToolPlan()).calls:
                 if call.tool is ToolName.TODO_MUTATION:
                     args = dict(call.args)
@@ -261,6 +262,17 @@ def build_graph(
                     args = dict(call.args)
                     args["todoId"] = selected_id
                     args["_selectedTodoTitle"] = selected.get("title")
+                    if call.operation is ToolOperation.RESIZE:
+                        # ``startsAt`` is the Todo deadline/all-day anchor in the
+                        # Java response. Only ``plannedStartAt`` represents the
+                        # actual timetable block to resize.
+                        selected_start = selected.get("plannedStartAt")
+                        if selected_start:
+                            # Resize changes only the end; keep the existing
+                            # start so the backend can calculate a valid range.
+                            args["start"] = selected_start
+                        else:
+                            needs_schedule_start = True
                     calls.append(call.model_copy(update={"args": args}))
                 else:
                     calls.append(call)
@@ -270,6 +282,10 @@ def build_graph(
             if plan is not None:
                 slots = dict(plan.slots)
                 slots["itemId"] = selected_id
+                if any(call.tool is ToolName.SCHEDULE_MUTATION for call in calls):
+                    # Preserve the selected target across a follow-up start
+                    # HITL round when the Todo has not been placed yet.
+                    slots["todoId"] = selected_id
                 slots["_selectedTodoId"] = selected_id
                 # Keep the selected Todo context while the user describes a
                 # change in natural language (for example, "하루 미뤄줘").
@@ -283,10 +299,10 @@ def build_graph(
                             break
                 if selected_date:
                     slots["_selectedTodoDate"] = str(selected_date)[:10]
-                if selected.get("startsAt") or selected.get("plannedStartAt"):
-                    slots["_selectedTodoStartsAt"] = selected.get("startsAt") or selected.get("plannedStartAt")
-                if selected.get("endsAt") or selected.get("plannedEndAt"):
-                    slots["_selectedTodoEndsAt"] = selected.get("endsAt") or selected.get("plannedEndAt")
+                if selected.get("plannedStartAt"):
+                    slots["_selectedTodoStartsAt"] = selected.get("plannedStartAt")
+                if selected.get("plannedEndAt"):
+                    slots["_selectedTodoEndsAt"] = selected.get("plannedEndAt")
                 if selected.get("title"):
                     slots["_selectedTodoTitle"] = selected.get("title")
                 selected_subject = selected.get("subject") or selected.get("courseName")
@@ -298,6 +314,22 @@ def build_graph(
                 selected.get("choice"),
                 _safe_log_value(selected.get("title")),
             )
+            if needs_schedule_start:
+                question = "아직 시간표에 배치되지 않은 Todo예요. 시작 시각을 알려주세요. 예: 오전 10시"
+                return {
+                    "tool_plan": ToolPlan(calls=calls),
+                    "intent_plan": updated_plan,
+                    "extracted_slots": slots,
+                    "todo_selection_status": "selected",
+                    "crag_status": "clarify",
+                    "missing_fields": ["start"],
+                    "pending_action": PendingAction(
+                        kind="fields",
+                        question=question,
+                        tool_plan=ToolPlan(calls=calls),
+                        payload={"fields": ["start"]},
+                    ),
+                }
             if any(
                 call.tool is ToolName.TODO_MUTATION
                 and call.operation is ToolOperation.UPDATE
@@ -975,6 +1007,10 @@ def _tool_args(
         return args
     if call.tool is ToolName.SCHEDULE_MUTATION:
         args = {key: source[key] for key in ("todoId", "date", "start", "duration", "folderId", "displayOrder") if key in source}
+        if call.operation is ToolOperation.RESIZE and not args.get("start"):
+            selected_start = source.get("_selectedTodoStartsAt")
+            if selected_start:
+                args["start"] = selected_start
         if not args.get("todoId") and created_id:
             args["todoId"] = created_id
         args["operation"] = call.operation.value
@@ -1251,7 +1287,7 @@ _FIELD_HINTS: dict[str, dict[str, Any]] = {
     "duration": {
         "label": "소요 시간(분)",
         "type": "number",
-        "placeholder": "예: 60",
+        "placeholder": "30분 단위 (예: 30, 60, 90)",
         "defaultValue": 60,
         "min": 30,
         "step": 30,
@@ -1667,7 +1703,10 @@ def _parse_natural_slots(text: str, fields: list[str], existing: dict[str, Any])
         if date_value:
             parsed["date"] = date_value
     if "start" in fields:
-        start_value = _parse_start_value(text, parsed.get("date") or existing.get("date"))
+        start_value = _parse_start_value(
+            text,
+            parsed.get("date") or existing.get("date") or existing.get("_selectedTodoDate"),
+        )
         if start_value:
             parsed["start"] = start_value
     if "duration" in fields:
@@ -1696,7 +1735,10 @@ def _normalize_resume_values(
     if "start" in normalized:
         start_value = _parse_start_value(
             normalized["start"],
-            normalized.get("date") or existing.get("date") or existing.get("dueDate"),
+            normalized.get("date")
+            or existing.get("date")
+            or existing.get("dueDate")
+            or existing.get("_selectedTodoDate"),
         )
         if start_value:
             normalized["start"] = start_value
