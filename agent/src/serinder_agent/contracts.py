@@ -6,12 +6,11 @@ LLM은 실행할 action을 제안할 뿐 실행 권한을 갖지 않는다. 이 
 """
 
 from dataclasses import dataclass
-import re
 from typing import Any, Literal
 
 from pydantic import AliasChoices, BaseModel, ConfigDict, Field, StrictBool, StrictInt, StrictStr
 
-from .models import ToolCallSpec, ToolName, ToolOperation, ValidationResult
+from .models import ToolName, ToolOperation
 
 
 class ContractInputModel(BaseModel):
@@ -602,95 +601,3 @@ def _add_derived_output_paths(
             output["schedule.id"] = schedule.get("id") or schedule.get("itemId")
         if isinstance(todo, dict):
             output["todo.id"] = todo.get("id") or todo.get("itemId")
-
-
-def validate_tool_call(spec: ToolCallSpec) -> ValidationResult:
-    """모델·백엔드를 호출하지 않고 계획 한 건의 필수 필드와 작업을 검증한다."""
-
-    contract = TOOL_CONTRACTS.get(spec.tool)
-    if contract is None:
-        return ValidationResult(allowed=False, reason=f"unknown tool: {spec.tool.value}")
-    required = contract.required_fields_by_operation.get(spec.operation)
-    if required is None:
-        return ValidationResult(
-            allowed=False,
-            reason=f"unsupported operation: {spec.tool.value}.{spec.operation.value}",
-        )
-
-    missing = [field for field in required if _missing(spec.args.get(field))]
-    invalid_reason: str | None = None
-    if spec.tool is ToolName.SCHEDULE_MUTATION and _present(spec.args.get("duration")):
-        duration = _coerce_duration(spec.args.get("duration"))
-        if duration is None or duration < 30 or duration % 30 != 0:
-            # Java 시간표 API와 화면 격자는 모두 30분 단위만 저장할 수 있다.
-            # 잘못된 값은 승인 단계나 백엔드까지 보내지 않고 다시 입력받는다.
-            missing.append("duration")
-            invalid_reason = "시간표 소요 시간은 30분 단위로 입력해 주세요. 예: 30, 60, 90"
-    if spec.tool is ToolName.ACADEMIC_DETAIL and not (
-        _present(spec.args.get("noticeId")) or _present(spec.args.get("externalId"))
-    ):
-        missing.append("noticeId or externalId")
-    # A resolver without a clue intentionally returns the first candidate page.
-    # This lets every update/delete request enter the same explicit selection
-    # step instead of asking the user for an internal identifier first.
-    if spec.tool is ToolName.TODO_MUTATION and spec.operation is ToolOperation.UPDATE:
-        changed_fields = {
-            key for key in spec.args if key in {
-                "title", "subject", "dueDate", "endsAt", "allDay", "color", "important", "folderId", "completed"
-            } and spec.args[key] is not None
-        }
-        pending_target = spec.args.get("itemId") == "__pending_todo_id__"
-        if not changed_fields and not pending_target:
-            missing.append("changes")
-
-    if missing:
-        return ValidationResult(
-            allowed=False,
-            missing_fields=list(dict.fromkeys(missing)),
-            reason=invalid_reason or "required fields are missing",
-        )
-    return ValidationResult(allowed=True)
-
-
-_PLACEHOLDER_PATTERN = re.compile(
-    r"^(?:<[^>]+>|\[[^\]]+\]|예\s*[:：].*|예시\s*[:：].*)$",
-    re.IGNORECASE,
-)
-
-
-def _present(value: Any) -> bool:
-    """빈 문자열과 ``None``을 제외한 실제 입력인지 판별한다."""
-
-    if value is None:
-        return False
-    if not isinstance(value, str):
-        return True
-    normalized = value.strip()
-    # 모델이 프롬프트 예시(<검색어>, 예: 60분)를 실제 인자로 복사하면
-    # 백엔드에 의미 없는 값이 전달되므로 누락으로 처리해 HITL로 보낸다.
-    return bool(normalized) and _PLACEHOLDER_PATTERN.fullmatch(normalized) is None
-
-
-def _missing(value: Any) -> bool:
-    """계약 검증 관점에서 값이 누락됐는지 확인하는 반대 조건 helper."""
-
-    return not _present(value)
-
-
-def _coerce_duration(value: Any) -> int | None:
-    """분 단위 입력을 계약 검증용 정수로 변환한다."""
-
-    if isinstance(value, bool):
-        return None
-    if isinstance(value, (int, float)):
-        return int(value)
-    text = str(value or "").strip().lower()
-    if not text:
-        return None
-    minutes = re.fullmatch(r"(\d+)\s*분?", text)
-    if minutes:
-        return int(minutes.group(1))
-    hours = re.fullmatch(r"(\d+(?:\.\d+)?)\s*시간", text)
-    if hours:
-        return int(float(hours.group(1)) * 60)
-    return None
