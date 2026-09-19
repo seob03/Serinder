@@ -17,21 +17,21 @@ afterEach(() => {
 it('resumes an approval in the same thread when the user answers', async () => {
   fetchMock
     .mockResolvedValueOnce(new Response(JSON.stringify({
-      intent: 'todo_create',
-      tool: 'todo_mutation',
+      intent: 'composite_read',
+      tool: null,
       answer: '승인 또는 취소를 입력해 주세요.',
       data: null,
-      metadata: {},
+      metadata: { graphVersion: 'v3', interruptId: 'approval-id', pendingKind: 'approval' },
       status: 'awaiting_approval',
       threadId: 'thread-1',
       pendingQuestion: '승인 또는 취소를 입력해 주세요.',
     }), { status: 200, headers: { 'Content-Type': 'application/json' } }))
     .mockResolvedValueOnce(new Response(JSON.stringify({
-      intent: 'todo_create',
-      tool: 'todo_mutation',
+      intent: 'composite_read',
+      tool: null,
       answer: '변경사항을 적용했어요.',
       data: null,
-      metadata: {},
+      metadata: { graphVersion: 'v3' },
       status: 'completed',
       threadId: 'thread-1',
     }), { status: 200, headers: { 'Content-Type': 'application/json' } }));
@@ -46,20 +46,21 @@ it('resumes an approval in the same thread when the user answers', async () => {
   fireEvent.click(screen.getByRole('button', { name: '질문 보내기' }));
   expect(await screen.findByText('변경사항을 적용했어요.')).toBeInTheDocument();
   expect(fetchMock.mock.calls[1][1]).toMatchObject({
-    body: JSON.stringify({ question: '승인', threadId: 'thread-1', resume: { approved: true } }),
+    body: JSON.stringify({ question: '승인', threadId: 'thread-1', resume: { interruptId: 'approval-id', approved: true } }),
   });
 });
 
 it('renders Todo candidates and resumes with the selected choice', async () => {
   fetchMock
     .mockResolvedValueOnce(new Response(JSON.stringify({
-      intent: 'todo_delete',
+      intent: 'composite_read',
       tool: null,
       answer: '수정하거나 삭제할 Todo를 선택해 주세요.',
       data: null,
       metadata: {
         selectionType: 'todo',
-        candidateOptions: [
+        graphVersion: 'v3', interruptId: 'selection-id', pendingKind: 'selection',
+        candidates: [
           { choice: 1, title: '운영체제 과제1', courseName: '운영체제', scheduledDate: '2026-09-10', location: '보관함' },
           { choice: 2, title: '운영체제 과제2', courseName: '운영체제', scheduledDate: '2026-09-11', location: '시간표' },
         ],
@@ -69,11 +70,11 @@ it('renders Todo candidates and resumes with the selected choice', async () => {
       pendingQuestion: '수정하거나 삭제할 Todo를 선택해 주세요.',
     }), { status: 200, headers: { 'Content-Type': 'application/json' } }))
     .mockResolvedValueOnce(new Response(JSON.stringify({
-      intent: 'todo_delete',
+      intent: 'composite_read',
       tool: null,
       answer: '다음 변경을 적용할까요?',
       data: null,
-      metadata: {},
+      metadata: { graphVersion: 'v3', interruptId: 'approval-id', pendingKind: 'approval' },
       status: 'awaiting_approval',
       threadId: 'thread-selection',
     }), { status: 200, headers: { 'Content-Type': 'application/json' } }));
@@ -86,24 +87,22 @@ it('renders Todo candidates and resumes with the selected choice', async () => {
   expect(await screen.findByRole('button', { name: /운영체제 과제1/ })).toBeInTheDocument();
   fireEvent.click(screen.getByRole('button', { name: /운영체제 과제1/ }));
   expect(await screen.findByText('다음 변경을 적용할까요?')).toBeInTheDocument();
-  expect(fetchMock.mock.calls[1][1]).toMatchObject({
-    body: JSON.stringify({
-      question: '1번',
-      threadId: 'thread-selection',
-      resume: { selection: '1번' },
-    }),
+  expect(JSON.parse(fetchMock.mock.calls[1][1].body)).toEqual({
+    question: '1번',
+    threadId: 'thread-selection',
+    resume: { interruptId: 'selection-id', selection: 1 },
   });
 });
 
 it('renders a guided form for missing fields and resumes with submitted values', async () => {
   fetchMock
     .mockResolvedValueOnce(new Response(JSON.stringify({
-      intent: 'todo_create',
+      intent: 'composite_read',
       tool: null,
       answer: '날짜, 시작 시각, 소요 시간을 입력해 주세요.',
       data: null,
       metadata: {
-        missingFields: ['date', 'start', 'duration'],
+        graphVersion: 'v3', interruptId: 'fields-id', pendingKind: 'fields', missingFields: ['date', 'start', 'duration'],
         inputSchema: {
           type: 'fields',
           fields: [
@@ -118,11 +117,11 @@ it('renders a guided form for missing fields and resumes with submitted values',
       pendingQuestion: '날짜, 시작 시각, 소요 시간을 입력해 주세요.',
     }), { status: 200, headers: { 'Content-Type': 'application/json' } }))
     .mockResolvedValueOnce(new Response(JSON.stringify({
-      intent: 'todo_create',
+      intent: 'composite_read',
       tool: null,
       answer: '다음 변경을 적용할까요?',
       data: null,
-      metadata: {},
+      metadata: { graphVersion: 'v3', interruptId: 'approval-id', pendingKind: 'approval' },
       status: 'awaiting_approval',
       threadId: 'thread-fields',
     }), { status: 200, headers: { 'Content-Type': 'application/json' } }));
@@ -140,12 +139,10 @@ it('renders a guided form for missing fields and resumes with submitted values',
   fireEvent.click(screen.getByRole('button', { name: '입력 완료' }));
 
   expect(await screen.findByText('다음 변경을 적용할까요?')).toBeInTheDocument();
-  expect(fetchMock.mock.calls[1][1]).toMatchObject({
-    body: JSON.stringify({
-      question: '날짜: 2026-09-04, 시작 시각: 10:00, 소요 시간(분): 60',
-      threadId: 'thread-fields',
-      resume: { date: '2026-09-04', start: '10:00', duration: 60 },
-    }),
+  expect(JSON.parse(fetchMock.mock.calls[1][1].body)).toEqual({
+    question: '날짜: 2026-09-04, 시작 시각: 10:00, 소요 시간(분): 60',
+    threadId: 'thread-fields',
+    resume: { interruptId: 'fields-id', text: '날짜: 2026-09-04, 시작 시각: 10:00, 소요 시간(분): 60' },
   });
 });
 
@@ -172,11 +169,11 @@ it('restores a selected room with its persisted human and AI messages', async ()
         role: 'ai',
         content: '공지 1개를 찾았어요.',
         payload: {
-          intent: 'notice_list',
-          tool: 'academic_list',
+          intent: 'composite_read',
+          tool: null,
           answer: '공지 1개를 찾았어요.',
-          data: { notices: [], lastSyncedAt: null },
-          metadata: {},
+          data: { results: [{ tool: 'academic_list', status: 'succeeded', output: { candidates: [] } }] },
+          metadata: { graphVersion: 'v3' },
           status: 'completed',
         },
         createdAt: '2026-09-05T00:00:01Z',
@@ -188,24 +185,21 @@ it('restores a selected room with its persisted human and AI messages', async ()
   expect(await screen.findByText('지난 공지 보여줘')).toBeInTheDocument();
   expect(screen.getByText('공지 1개를 찾았어요.')).toBeInTheDocument();
   expect(screen.getByRole('button', { name: '공지 기록' })).toBeInTheDocument();
-  expect(fetchMock.mock.calls[1][0]).toContain('/v1/agent/threads/thread-history/messages');
+  expect(fetchMock.mock.calls[1][0]).toContain('/agent/threads/thread-history/messages');
 });
 
 it('renders deadline and schedule-analysis result lists returned by the Agent', async () => {
   fetchMock.mockResolvedValueOnce(new Response(JSON.stringify({
-    intent: 'deadline_summary',
-    tool: 'deadline_summary',
+    intent: 'composite_read',
+    tool: null,
     answer: '마감 일정 2개를 정리했어요.',
-    data: {
-      planner: { scheduled: [], library: [], from: '2026-09-01', to: '2026-09-07' },
-      deadlineSummary: {
+    data: { results: [{ tool: 'deadline_summary', status: 'succeeded', output: {
         deadlines: [
           { id: 'todo-1', title: '운영체제 과제', deadline: '2026-09-04T23:59:00+09:00' },
           { id: 'todo-2', title: '과제 복습', deadline: '2026-09-06T23:59:00+09:00' },
         ],
-      },
-    },
-    metadata: {}, status: 'completed', threadId: 'thread-result',
+    } }] },
+    metadata: { graphVersion: 'v3' }, status: 'completed', threadId: 'thread-result',
   }), { status: 200, headers: { 'Content-Type': 'application/json' } }));
 
   render(<LangGraphAgentChat />);
@@ -238,7 +232,7 @@ it('shows room actions in the beige sidebar and renames a room', async () => {
   fireEvent.click(screen.getByRole('button', { name: '저장' }));
 
   expect(await screen.findByRole('button', { name: '시험 계획' })).toBeInTheDocument();
-  expect(fetchMock.mock.calls[2][0]).toContain('/v1/agent/threads/thread-room');
+  expect(fetchMock.mock.calls[2][0]).toContain('/agent/threads/thread-room');
   expect(fetchMock.mock.calls[2][1]).toMatchObject({ method: 'PATCH' });
 });
 
@@ -407,10 +401,9 @@ it.each([
 it.each([
   { graphVersion: 'v3', allowRequery: false },
   { graphVersion: 'v3' },
-  { graphVersion: 'v2', allowRequery: true },
 ])('only exposes requery when the v3 selection allows it: %j', async (metadata) => {
   queueResponses(v3Response('selection', { selectionType: 'todo',
-    candidates: [{ choice: 1, title: '기존 과제' }], candidateOptions: [{ choice: 1, title: '기존 과제' }], ...metadata }));
+    candidates: [{ choice: 1, title: '기존 과제' }], ...metadata }));
   render(<LangGraphAgentChat />);
   sendText('과제 찾아줘');
   expect(await screen.findByRole('button', { name: /기존 과제/ })).toBeInTheDocument();
@@ -536,18 +529,6 @@ it.each([
   expect(JSON.parse(fetchMock.mock.calls[1][1].body).resume).toEqual({
     interruptId: 'fields-id', fields: { period: { kind: 'week', weekOffset: offset }, duration: 60, query: '이번 주' },
   });
-});
-
-it('preserves the legacy period field wire shape', async () => {
-  queueResponses(v3Response('fields', { graphVersion: 'v2', inputSchema: { type: 'fields', fields: [
-    { name: 'period', label: '조회 기간', type: 'text', defaultValue: '이번 주' },
-    { name: 'duration', label: '소요 시간', type: 'number', defaultValue: 60 },
-  ] } }), { intent: 'composite_read', answer: '기간 확인 완료', status: 'completed', metadata: { graphVersion: 'v2' } });
-  render(<LangGraphAgentChat />);
-  sendText('빈 시간 찾아줘');
-  fireEvent.click(await screen.findByRole('button', { name: '입력 완료' }));
-  expect(await screen.findByText('기간 확인 완료')).toBeInTheDocument();
-  expect(JSON.parse(fetchMock.mock.calls[1][1].body).resume).toEqual({ period: '이번 주', duration: 60 });
 });
 
 it.each([

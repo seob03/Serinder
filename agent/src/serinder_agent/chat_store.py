@@ -52,19 +52,17 @@ class ChatStore:
         owner_key: str,
         title: str | None = None,
         thread_id: str | None = None,
-        graph_version: str = "v1",
     ) -> AgentThread:
         """새 채팅방을 만들고 생성 시각을 기록."""
 
         active_owner = _require_owner(owner_key)
         active_id = _normalize_thread_id(thread_id, allow_empty=True) or uuid.uuid4().hex
-        active_graph_version = graph_version if graph_version in {"v1", "v2", "v3"} else "v1"
         now = _utc_now()
         active_title = _normalize_title(title) or "새 채팅"
         with self._lock:
             self._connection.execute(
-                "INSERT INTO chat_threads(thread_id, owner_key, title, created_at, updated_at, graph_version) VALUES (?, ?, ?, ?, ?, ?)",
-                (active_id, active_owner, active_title, now, now, active_graph_version),
+                "INSERT INTO chat_threads(thread_id, owner_key, title, created_at, updated_at) VALUES (?, ?, ?, ?, ?)",
+                (active_id, active_owner, active_title, now, now),
             )
             self._connection.commit()
         return AgentThread(
@@ -73,7 +71,6 @@ class ChatStore:
             createdAt=_parse_timestamp(now),
             updatedAt=_parse_timestamp(now),
             messageCount=0,
-            graphVersion=active_graph_version,
         )
 
     def ensure_thread(
@@ -81,7 +78,6 @@ class ChatStore:
         owner_key: str,
         thread_id: str,
         title: str | None = None,
-        graph_version: str = "v1",
     ) -> AgentThread | None:
         """기존 owner thread를 반환하거나 없으면 지정 id로 생성.
 
@@ -103,7 +99,6 @@ class ChatStore:
                 active_owner,
                 title=title,
                 thread_id=active_id,
-                graph_version=graph_version,
             )
         except sqlite3.IntegrityError:
             # 동시에 생성된 경우 owner를 다시 확인한다.
@@ -249,8 +244,7 @@ class ChatStore:
                     owner_key TEXT NOT NULL,
                     title TEXT NOT NULL,
                     created_at TEXT NOT NULL,
-                    updated_at TEXT NOT NULL,
-                    graph_version TEXT NOT NULL DEFAULT 'v1'
+                    updated_at TEXT NOT NULL
                 );
                 CREATE INDEX IF NOT EXISTS idx_chat_threads_owner_updated
                     ON chat_threads(owner_key, updated_at DESC);
@@ -268,14 +262,6 @@ class ChatStore:
                     ON chat_messages(thread_id, created_at);
                 """
             )
-            columns = {
-                row["name"]
-                for row in self._connection.execute("PRAGMA table_info(chat_threads)").fetchall()
-            }
-            if "graph_version" not in columns:
-                self._connection.execute(
-                    "ALTER TABLE chat_threads ADD COLUMN graph_version TEXT NOT NULL DEFAULT 'v1'"
-                )
             self._connection.commit()
 
     @staticmethod
@@ -286,7 +272,6 @@ class ChatStore:
             createdAt=_parse_timestamp(row["created_at"]),
             updatedAt=_parse_timestamp(row["updated_at"]),
             messageCount=int(row["message_count"] if "message_count" in row.keys() else 0),
-            graphVersion=row["graph_version"] if "graph_version" in row.keys() else "v1",
         )
 
     @staticmethod

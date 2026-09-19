@@ -127,7 +127,7 @@ class V3Planner:
 
 
 def create_v3_planner(settings: Settings) -> V3Planner:
-    """Match router.py's task-planner provider options without legacy routing."""
+    """설정된 모델 옵션으로 v3 planner를 생성한다."""
     if not settings.openai_api_key or not settings.openai_api_key.strip():
         return V3Planner(None)
 

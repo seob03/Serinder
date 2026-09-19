@@ -12,9 +12,8 @@ import pytest
 AGENT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(AGENT / "scripts"))
 
-from evaluate_fixture_e2e import FixtureBackendClient
-from evaluate_graph_v3_e2e import ObservedFixture
-from evaluate_llm_task_plan_e2e import _safe_reply
+from v3_fixture import FixtureBackendClient
+from evaluate_graph_v3_e2e import ObservedFixture, _safe_reply
 from outcome_evaluator import _effective_expected, score_case
 from serinder_agent.models import PlannerRange
 

@@ -79,8 +79,8 @@ def _payloads(replay: dict[str, Any]) -> list[Any]:
     if response is not None:
         payloads.extend([
             _field(response, "data"),
-            # v1 keeps notice references in the evidence envelope while v2
-            # keeps them in stepResults. Both are part of the final result.
+            # Persisted responses may expose public references separately from
+            # step results. Both are part of the final result evidence.
             _field(response, "evidence"),
         ])
     for metadata in _result_metadata(replay):
@@ -127,8 +127,8 @@ def _notice_ids(replay: dict[str, Any]) -> set[str]:
             notice = item.get("notice")
             if isinstance(notice, dict) and notice.get("id"):
                 ids.add(str(notice["id"]))
-            # v1 exposes normalized evidence records as
-            # ``[{type: "notice", id: ...}]`` rather than a notices list.
+            # Normalized evidence may use ``[{type: "notice", id: ...}]``
+            # rather than a notices list.
             if item.get("type") == "notice" and item.get("id"):
                 ids.add(str(item["id"]))
     for metadata in _result_metadata(replay):
@@ -143,8 +143,8 @@ def _notice_ids(replay: dict[str, Any]) -> set[str]:
                     str(item["id"]) for item in result.get("candidates", []) or []
                     if isinstance(item, dict) and item.get("id")
                 )
-    # v3 exposes the actual tool/output provenance on returned results instead
-    # of v2's planSteps. Plans and untyped Todo candidates are still excluded.
+    # Returned results expose actual tool/output provenance. Plans and untyped
+    # Todo candidates are still excluded.
     for response in [replay.get('response'), *(replay.get('transcript') or [])]:
         data = _field(response, 'data', {}) or {}
         for result in data.get('results', []) if isinstance(data, dict) else []:

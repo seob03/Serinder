@@ -39,11 +39,11 @@ it('keeps the AI workspace focused on the chat', () => {
 
 it('sends a question to LangGraph and renders notice results', async () => {
   fetchMock.mockResolvedValueOnce(new Response(JSON.stringify({
-    intent: 'notice_list',
-    tool: 'get_notice_list',
+    intent: 'composite_read',
+    tool: null,
     answer: '저장된 공지 1개를 가져왔어요.',
-    data: {
-      notices: [{
+    status: 'completed',
+    data: { results: [{ tool: 'academic_list', status: 'succeeded', output: { candidates: [{
         id: 'notice-1',
         courseId: 'course-1',
         courseName: '소프트웨어공학',
@@ -53,10 +53,8 @@ it('sends a question to LangGraph and renders notice results', async () => {
         author: '교수자',
         publishedAt: '2026-09-01T01:00:00Z',
         sourceUrl: 'https://example.com/notice-1',
-      }],
-      lastSyncedAt: null,
-    },
-    metadata: { routerSource: 'llm', noticeCount: 1 },
+      }] } }] },
+    metadata: { graphVersion: 'v3' },
   }), { status: 200, headers: { 'Content-Type': 'application/json' } }));
 
   render(<AgentPage />);
@@ -71,16 +69,17 @@ it('sends a question to LangGraph and renders notice results', async () => {
   expect(screen.getByText('중간고사 안내')).toBeInTheDocument();
   expect(screen.getByText('소프트웨어공학')).toBeInTheDocument();
   expect(fetchMock).toHaveBeenCalledTimes(1);
-  expect(fetchMock.mock.calls[0][0]).toBe('http://localhost:8200/v1/agent/query');
+  expect(fetchMock.mock.calls[0][0]).toBe('http://localhost:8200/agent/query');
   expect(fetchMock.mock.calls[0][1]).toMatchObject({ method: 'POST', credentials: 'include' });
 });
 
 it('groups planner results into scheduled items and library todos', async () => {
   fetchMock.mockResolvedValueOnce(new Response(JSON.stringify({
-    intent: 'planner_list',
-    tool: 'get_planner_items',
+    intent: 'composite_read',
+    tool: null,
     answer: '조회 기간 일정 1개와 미배치 항목 1개를 가져왔어요.',
-    data: {
+    status: 'completed',
+    data: { results: [{ tool: 'planner_query', status: 'succeeded', output: { plannerData: {
       scheduled: [{
         type: 'IMPORTED_EVENT',
         id: 'event-1',
@@ -103,8 +102,8 @@ it('groups planner results into scheduled items and library todos', async () => 
       }],
       from: '2026-08-30T15:00:00Z',
       to: '2026-09-06T14:59:59.999999Z',
-    },
-    metadata: { routerSource: 'llm', scheduledCount: 1, libraryCount: 1 },
+    } } }] },
+    metadata: { graphVersion: 'v3' },
   }), { status: 200, headers: { 'Content-Type': 'application/json' } }));
 
   render(<AgentPage />);
@@ -136,11 +135,12 @@ it('shows the submitted question while the Agent response is pending', async () 
   expect(screen.queryByText('저장된 공지 1개를 가져왔어요.')).not.toBeInTheDocument();
 
   pendingResponse.resolve(new Response(JSON.stringify({
-    intent: 'notice_list',
-    tool: 'get_notice_list',
+    intent: 'composite_read',
+    tool: null,
     answer: '저장된 공지 1개를 가져왔어요.',
-    data: { notices: [], lastSyncedAt: null },
-    metadata: {},
+    status: 'completed',
+    data: { results: [{ tool: 'academic_list', status: 'succeeded', output: { candidates: [] } }] },
+    metadata: { graphVersion: 'v3' },
   }), { status: 200, headers: { 'Content-Type': 'application/json' } }));
 
   expect(await screen.findByText('저장된 공지 1개를 가져왔어요.')).toBeInTheDocument();

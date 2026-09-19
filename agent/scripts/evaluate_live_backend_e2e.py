@@ -30,7 +30,7 @@ if str(AGENT_DIR / "scripts") not in sys.path:
 if str(SRC_DIR) not in sys.path:
     sys.path.insert(0, str(SRC_DIR))
 
-from evaluate_fixture_e2e import FIXTURE_CASES, FixtureCase  # noqa: E402
+from v3_fixture import FIXTURE_CASES, FixtureCase  # noqa: E402
 
 
 LOGGER = logging.getLogger("live-backend-e2e")
@@ -241,7 +241,7 @@ async def drive_case(
         if resume is not None:
             payload["resume"] = resume
         response = await agent.post(
-            "/v1/agent/query",
+            "/agent/query",
             headers={"Cookie": cookie},
             json=payload,
         )

@@ -13,7 +13,7 @@ import pytest
 AGENT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(AGENT / "scripts"))
 
-from test_graph_v3_e2e_runner import CreatePlanner, CreateRouter, contract, creation_case
+from test_graph_v3_e2e_runner import CreatePlanner, contract, creation_case
 
 
 @pytest.fixture(autouse=True)
@@ -46,8 +46,6 @@ async def fresh():
     with runner.offline_network_guard():
         runs = []
         # Two independent runs also exercise the same caseId across runIndex.
-        # v2 reads are covered separately; its shared runner's approval path is
-        # currently being repaired by the runner owner.
         for version, actor in (("v3", CreatePlanner), ("v3", CreatePlanner)):
             record = await runner._run_case(case, version, frozen, lambda o: actor(), runner.RunConfig())
             assert record["response"]["status"] == "completed"
@@ -250,55 +248,6 @@ async def test_original_fresh60_with_53_manual_cases_exports_and_finalizes_offli
     assert sum(result["runs"][0]["summary"]["verdictCounts"].values()) == 60
     assert [r["score"] for r in records(result)] == [r["score"] for r in rows]
     assert result["newModelCalls"] == 0
-
-
-async def test_actual_v2_and_v3_notice_outputs_share_public_shape_without_plans():
-    import evaluate_graph_v3_e2e as runner
-    from test_graph_v3_execution import ScriptedPlanner, ref_of
-
-    class NoticeRouter(CreateRouter):
-        async def plan(self, question, **kwargs):
-            from serinder_agent.models import IntentPlan
-            return IntentPlan(intent="notice_list", toolCandidates=["academic_list"], source="llm")
-
-        async def task_plan(self, request):
-            from serinder_agent.task_plan import LLMTaskPlanDecision
-            return LLMTaskPlanDecision(goal="notice_list", summary="공지 조회", confidence=1,
-                                      steps=[{"id": "private-step", "kind": "academic_list", "args": {}}])
-
-    case = {"id": "read", "query": "공지 목록 보여줘", "expectedOutcome": {
-        "status": "completed", "manualReview": [{"id": "notice-display", "criterion": "공지 원문과 표시 결과를 비교한다."}]}}
-    frozen = contract(case)
-    planner = ScriptedPlanner("read", [{"kind": "list_notices", "goal_id": "g1"},
-        lambda context: {"kind": "answer", "goal_id": "g1", "evidence": [{"ref": ref_of(context, "notice")}]}])
-    with runner.offline_network_guard():
-        rows = [await runner._run_case(case, version, frozen, lambda o: actor, runner.RunConfig())
-                for version, actor in (("v2", NoticeRouter()), ("v3", planner))]
-    assert all(row["response"]["status"] == "completed" for row in rows)
-    source = {"schemaVersion": runner.SCHEMA, "contract": frozen,
-              "runs": [{"version": row["version"], "results": [row]} for row in rows]}
-    packet = api().export_blinded_cases(source)
-    for case in packet["cases"]:
-        outputs = case["response"]["data"]
-        assert any("notice-svp" in json.dumps(output) for output in outputs)
-        assert "private-step" not in json.dumps(case)
-        assert "goalId" not in json.dumps(case)
-        assert "planSteps" not in json.dumps(case)
-
-
-async def test_actual_approval_proposals_keep_fields_and_omit_internal_routes(fresh):
-    import evaluate_graph_v3_e2e as runner
-    case = fresh["contract"]["cases"][0]
-    with runner.offline_network_guard():
-        interrupted_v2 = await runner._run_case(case, "v2", fresh["contract"],
-            lambda o: CreateRouter(), runner.RunConfig(max_turns=1))
-    assert interrupted_v2["response"]["status"] == "awaiting_approval"
-    fresh["runs"][0]["results"][0] = interrupted_v2
-    packet = api().export_blinded_cases(fresh)
-    for record in packet["cases"]:
-        proposal = record["transcript"][0]["proposedChanges"]
-        assert proposal == [{"operation": "create", "fields": {"title": "검증 과제"}}]
-        assert "todo_mutation" not in json.dumps(proposal)
 
 
 async def test_public_data_siblings_are_retained_alongside_normalized_outputs(fresh):

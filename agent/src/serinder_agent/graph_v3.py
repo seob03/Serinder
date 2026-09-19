@@ -789,7 +789,7 @@ def _waiting_response(run, thread_id, *, rejection=None):
         pendingQuestion=answer, metadata=meta)
 
 
-async def run_agent_v3(question, cookie, client, *, planner=None, router=None, checkpointer=None,
+async def run_agent_v3(question, cookie, client, *, planner=None, checkpointer=None,
     journal=None, owner=None, thread_id=None, resume=None, history=None, now=None, message_id=None, message_sink=None):
     if planner is None:
         return _error('v3 모델이 설정되지 않았습니다.', thread_id)
