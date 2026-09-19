@@ -23,5 +23,6 @@ def test_agent_router_uses_separate_valid_model_setting(monkeypatch):
     assert settings.openai_agent_model == "gpt-5.6-luna"
     assert captured["model"] == "gpt-5.6-luna"
     assert captured["reasoning_effort"] == "none"
+    assert "use_responses_api" not in captured
     assert "temperature" not in captured
     assert captured["structuredOutputKwargs"] == {"method": "function_calling"}

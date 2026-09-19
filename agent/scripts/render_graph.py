@@ -17,6 +17,7 @@ sys.path.insert(0, str(ROOT / "src"))
 from langgraph.checkpoint.memory import MemorySaver
 
 from serinder_agent.graph import build_graph
+from serinder_agent.graph_v2 import build_graph_v2
 from serinder_agent.router import FallbackQuestionRouter
 
 
@@ -29,33 +30,62 @@ def main() -> int:
 
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
+        "--graph-version",
+        choices=("v1", "v2"),
+        default="v1",
+        help="graph topology to compile",
+    )
+    parser.add_argument(
         "--output",
         type=Path,
-        default=ROOT.parent / "docs" / "agent" / "agent-graph.mmd",
+        default=None,
         help="Mermaid output path",
     )
     args = parser.parse_args()
 
+    output = args.output or ROOT / "docs" / (
+        "agent-graph.mmd" if args.graph_version == "v1" else "agent-graph-v2.mmd"
+    )
+
     # compile 단계에서 실제 도구가 실행되지 않도록 fallback router와 no-op
     # backend를 사용한다.
-    graph = build_graph(
+    builder = build_graph if args.graph_version == "v1" else build_graph_v2
+    graph = builder(
         GraphOnlyBackend(),
         "JSESSIONID=graph-compile-only",
         router=FallbackQuestionRouter(),
         checkpointer=MemorySaver(),
     )
-    expected_nodes = {
-        "extract_plan",
-        "select_tools",
-        "ask_fields",
-        "execute_reads",
-        "select_notice_target",
-        "select_todo_target",
-        "draft_mutation",
-        "apply_mutations",
-        "verify_results",
-        "format_result",
-    }
+    expected_nodes = (
+        {
+            "extract_plan",
+            "select_tools",
+            "ask_fields",
+            "execute_reads",
+            "select_notice_target",
+            "select_todo_target",
+            "draft_mutation",
+            "apply_mutations",
+            "verify_results",
+            "format_result",
+        }
+        if args.graph_version == "v1"
+        else {
+            "build_task_plan",
+            "repair_task_plan",
+            "validate_task_plan",
+            "judge_gate",
+            "judge_task_plan",
+            "ask_plan_input",
+            "ask_step_selection",
+            "find_ready_steps",
+            "execute_ready_steps",
+            "draft_mutations",
+            "apply_mutations",
+            "verify_plan",
+            "format_plan_result",
+        }
+    )
     actual_nodes = set(graph.get_graph().nodes) - {"__start__", "__end__"}
     missing = expected_nodes - actual_nodes
     if missing:
@@ -63,9 +93,9 @@ def main() -> int:
 
     # LangGraph가 그린 결과를 문서·리뷰에서 그대로 붙여 넣을 수 있는 mmd로 보존한다.
     mermaid = graph.get_graph().draw_mermaid()
-    args.output.parent.mkdir(parents=True, exist_ok=True)
-    args.output.write_text(mermaid, encoding="utf-8")
-    print(f"compiled nodes={len(actual_nodes)} output={args.output}")
+    output.parent.mkdir(parents=True, exist_ok=True)
+    output.write_text(mermaid, encoding="utf-8")
+    print(f"compiled graph={args.graph_version} nodes={len(actual_nodes)} output={output}")
     print(mermaid)
     return 0
 

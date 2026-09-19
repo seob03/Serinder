@@ -82,3 +82,13 @@ it('renames a room and accepts an empty 204 delete response', async () => {
   expect(fetchMock.mock.calls[0][1]).toMatchObject({ method: 'PATCH', credentials: 'include' });
   expect(fetchMock.mock.calls[1][1]).toMatchObject({ method: 'DELETE', credentials: 'include' });
 });
+
+it('creates a v3 room with an optional graph version while preserving the default request', async () => {
+  const room = { threadId: 'v3-room', title: 'v3', createdAt: '2026-09-17T00:00:00Z',
+    updatedAt: '2026-09-17T00:00:00Z', messageCount: 0, graphVersion: 'v3' };
+  fetchMock.mockImplementation(() => Promise.resolve(new Response(JSON.stringify(room), { status: 201 })));
+  expect((await createAgentThread(' v3 ', 'v3')).graphVersion).toBe('v3');
+  expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({ title: 'v3', graphVersion: 'v3' });
+  await createAgentThread();
+  expect(JSON.parse(fetchMock.mock.calls[1][1].body)).toEqual({});
+});

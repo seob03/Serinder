@@ -1,0 +1,322 @@
+"""Phoenix tracing stays optional, private by default, and evaluation-scoped."""
+from contextlib import nullcontext
+import builtins
+import os
+import sys
+from types import ModuleType
+
+import pytest
+
+from serinder_agent.observability import (
+    evaluation_case_span,
+    phoenix_tracing,
+    record_evaluation_result,
+    setup_phoenix_from_env,
+)
+
+
+class FakeSpan:
+    def __init__(self):
+        self.attributes = {}
+
+    def set_attribute(self, key, value):
+        self.attributes[key] = value
+
+
+class FakeTracer:
+    def __init__(self, span):
+        self.span = span
+
+    def start_as_current_span(self, name, *, attributes):
+        self.span.name = name
+        self.span.attributes.update(attributes)
+        return nullcontext(self.span)
+
+
+class FakeProvider:
+    def __init__(self, events=None):
+        self.span = FakeSpan()
+        self.events = events if events is not None else []
+
+    def get_tracer(self, name):
+        self.tracer_name = name
+        return FakeTracer(self.span)
+
+    def force_flush(self):
+        self.events.append(("force_flush", self))
+
+    def shutdown(self):
+        self.events.append(("shutdown", self))
+
+
+def install_fake_phoenix(monkeypatch):
+    state = {
+        "events": [],
+        "instrumentors": [],
+        "metadata": [],
+        "providers": [],
+        "register_calls": [],
+    }
+    package = ModuleType("phoenix")
+    package.__path__ = []
+    otel = ModuleType("phoenix.otel")
+    openinference = ModuleType("openinference")
+    openinference.__path__ = []
+    instrumentation = ModuleType("openinference.instrumentation")
+    instrumentation.__path__ = []
+    langchain = ModuleType("openinference.instrumentation.langchain")
+
+    def register(**kwargs):
+        provider = FakeProvider(state["events"])
+        state["register_calls"].append(kwargs)
+        state["providers"].append(provider)
+        return provider
+
+    def using_metadata(value):
+        state["metadata"].append(value)
+        return nullcontext()
+
+    class TraceConfig:
+        def __init__(self, **kwargs):
+            vars(self).update(kwargs)
+
+    class LangChainInstrumentor:
+        def __init__(self):
+            state["instrumentors"].append(self)
+
+        def instrument(self, **kwargs):
+            self.instrument_kwargs = kwargs
+            state["events"].append(("instrument", kwargs["tracer_provider"]))
+
+        def uninstrument(self):
+            state["events"].append(
+                ("uninstrument", self.instrument_kwargs["tracer_provider"])
+            )
+
+    class SpanAttributes:
+        OPENINFERENCE_SPAN_KIND = "openinference.span.kind"
+
+    class ChainValue:
+        value = "CHAIN"
+
+    class OpenInferenceSpanKindValues:
+        CHAIN = ChainValue()
+
+    otel.register = register
+    otel.using_metadata = using_metadata
+    otel.SpanAttributes = SpanAttributes
+    otel.OpenInferenceSpanKindValues = OpenInferenceSpanKindValues
+    instrumentation.TraceConfig = TraceConfig
+    langchain.LangChainInstrumentor = LangChainInstrumentor
+    monkeypatch.setitem(sys.modules, "phoenix", package)
+    monkeypatch.setitem(sys.modules, "phoenix.otel", otel)
+    monkeypatch.setitem(sys.modules, "openinference", openinference)
+    monkeypatch.setitem(sys.modules, "openinference.instrumentation", instrumentation)
+    monkeypatch.setitem(
+        sys.modules,
+        "openinference.instrumentation.langchain",
+        langchain,
+    )
+    return state
+
+
+def test_disabled_setup_does_not_import_optional_dependency(monkeypatch):
+    monkeypatch.delenv("SERINDER_PHOENIX_ENABLED", raising=False)
+    imported = builtins.__import__
+
+    def guarded_import(name, *args, **kwargs):
+        if name.startswith(("phoenix", "openinference")):
+            raise AssertionError("disabled tracing must not import optional dependencies")
+        return imported(name, *args, **kwargs)
+
+    monkeypatch.setattr(builtins, "__import__", guarded_import)
+    assert setup_phoenix_from_env() is None
+
+
+def test_enabled_setup_registers_http_export_and_masks_content_by_default(monkeypatch):
+    state = install_fake_phoenix(monkeypatch)
+    monkeypatch.setenv("SERINDER_PHOENIX_ENABLED", "true")
+    monkeypatch.setenv("PHOENIX_PROJECT_NAME", "serinder-v3-DC01")
+    monkeypatch.setenv("PHOENIX_COLLECTOR_ENDPOINT", "http://127.0.0.1:6006/v1/traces")
+    for key in (
+        "OPENINFERENCE_HIDE_INPUTS",
+        "OPENINFERENCE_HIDE_OUTPUTS",
+        "OPENINFERENCE_HIDE_INPUT_IMAGES",
+        "OPENINFERENCE_HIDE_EMBEDDINGS_VECTORS",
+        "OPENINFERENCE_HIDE_PROMPTS",
+    ):
+        monkeypatch.setenv(key, "false")
+
+    provider = setup_phoenix_from_env()
+
+    assert provider is state["providers"][0]
+    assert len(state["register_calls"]) == 1
+    call = state["register_calls"][0]
+    config = call.pop("config")
+    assert call == {
+        "project_name": "serinder-v3-DC01",
+        "endpoint": "http://127.0.0.1:6006/v1/traces",
+        "protocol": "http/protobuf",
+        "auto_instrument": False,
+        "batch": True,
+        "set_global_tracer_provider": False,
+    }
+    assert config.hide_inputs is True
+    assert config.hide_outputs is True
+    assert config.hide_input_images is True
+    assert config.hide_embeddings_vectors is True
+    assert config.hide_prompts is True
+
+
+def test_explicit_content_capture_disables_private_defaults(monkeypatch):
+    state = install_fake_phoenix(monkeypatch)
+    monkeypatch.setenv("SERINDER_PHOENIX_ENABLED", "1")
+    monkeypatch.setenv("SERINDER_PHOENIX_CAPTURE_CONTENT", "1")
+    monkeypatch.setenv("OPENINFERENCE_HIDE_INPUTS", "true")
+
+    setup_phoenix_from_env()
+
+    config = state["register_calls"][0]["config"]
+    assert config.hide_inputs is False
+    assert config.hide_outputs is False
+    assert config.hide_input_images is False
+    assert config.hide_embeddings_vectors is False
+    assert config.hide_prompts is False
+    assert os.environ["OPENINFERENCE_HIDE_INPUTS"] == "true"
+
+
+def test_enabled_setup_explains_missing_optional_dependency(monkeypatch):
+    monkeypatch.setenv("SERINDER_PHOENIX_ENABLED", "1")
+    imported = builtins.__import__
+
+    def missing_phoenix(name, *args, **kwargs):
+        if name.startswith(("phoenix", "openinference")):
+            raise ModuleNotFoundError(f"No module named '{name}'")
+        return imported(name, *args, **kwargs)
+
+    monkeypatch.delitem(sys.modules, "phoenix", raising=False)
+    monkeypatch.delitem(sys.modules, "phoenix.otel", raising=False)
+    monkeypatch.setattr(builtins, "__import__", missing_phoenix)
+
+    with pytest.raises(RuntimeError, match=r"\[observability\]"):
+        setup_phoenix_from_env()
+
+
+def test_phoenix_tracing_owns_instrumentation_and_provider_for_each_suite(monkeypatch):
+    state = install_fake_phoenix(monkeypatch)
+    monkeypatch.setenv("SERINDER_PHOENIX_ENABLED", "1")
+
+    active_providers = []
+    with phoenix_tracing() as active:
+        active_providers.append(active)
+    with pytest.raises(ValueError):
+        with phoenix_tracing() as active:
+            active_providers.append(active)
+            raise ValueError("stop")
+
+    first, second = active_providers
+    assert first is not second
+    assert state["events"] == [
+        ("instrument", first),
+        ("uninstrument", first),
+        ("force_flush", first),
+        ("shutdown", first),
+        ("instrument", second),
+        ("uninstrument", second),
+        ("force_flush", second),
+        ("shutdown", second),
+    ]
+    assert len(state["instrumentors"]) == 2
+    for instrumentor, provider in zip(state["instrumentors"], active_providers):
+        assert instrumentor.instrument_kwargs["tracer_provider"] is provider
+        config = instrumentor.instrument_kwargs["config"]
+        assert config.hide_inputs is True
+        assert config.hide_outputs is True
+
+
+def test_phoenix_tracing_is_a_noop_when_disabled(monkeypatch):
+    monkeypatch.delenv("SERINDER_PHOENIX_ENABLED", raising=False)
+    imported = builtins.__import__
+
+    def guarded_import(name, *args, **kwargs):
+        if name.startswith(("phoenix", "openinference")):
+            raise AssertionError("disabled tracing must not import optional dependencies")
+        return imported(name, *args, **kwargs)
+
+    monkeypatch.setattr(builtins, "__import__", guarded_import)
+    with phoenix_tracing() as provider:
+        assert provider is None
+
+
+def test_case_span_tags_safe_identity_and_records_outcome(monkeypatch):
+    state = install_fake_phoenix(monkeypatch)
+    provider = FakeProvider()
+
+    with evaluation_case_span(
+        provider,
+        case_id="DC01",
+        version="v3",
+        repeat=2,
+        category="read",
+    ) as span:
+        record_evaluation_result(span, {
+            "runnerError": "case_timeout",
+            "score": {"passed": False, "verdict": "fail", "failures": ["missing_evidence"]},
+            "milestones": {"typedPlanObserved": True, "compileObserved": False},
+            "cost": {"modelCalls": 4},
+        })
+
+    assert state["metadata"] == [{
+        "case_id": "DC01",
+        "version": "v3",
+        "repeat": 2,
+        "category": "read",
+    }]
+    assert provider.span.name == "serinder.evaluation.case"
+    assert provider.span.attributes == {
+        "openinference.span.kind": "CHAIN",
+        "serinder.evaluation.case_id": "DC01",
+        "serinder.evaluation.version": "v3",
+        "serinder.evaluation.repeat": 2,
+        "serinder.evaluation.category": "read",
+        "serinder.evaluation.passed": False,
+        "serinder.evaluation.verdict": "fail",
+        "serinder.evaluation.runner_error": "case_timeout",
+        "serinder.evaluation.failure_count": 1,
+        "serinder.evaluation.failure_codes": ["missing_evidence"],
+        "serinder.evaluation.unverifiable_count": 0,
+        "serinder.evaluation.unverifiable_codes": [],
+        "serinder.evaluation.typed_plan_observed": True,
+        "serinder.evaluation.compile_observed": False,
+        "serinder.evaluation.model_calls": 4,
+    }
+
+
+def test_result_records_unverifiable_diagnostics_separately_from_failures():
+    span = FakeSpan()
+
+    record_evaluation_result(span, {
+        "score": {
+            "passed": False,
+            "verdict": "unverifiable",
+            "failures": [],
+            "unverifiable": [
+                "manual_review:comparison",
+                "scorer_error:TypeError",
+            ],
+        },
+    })
+
+    assert span.attributes["serinder.evaluation.failure_count"] == 0
+    assert span.attributes["serinder.evaluation.failure_codes"] == []
+    assert span.attributes["serinder.evaluation.unverifiable_count"] == 2
+    assert span.attributes["serinder.evaluation.unverifiable_codes"] == [
+        "manual_review",
+        "scorer_error",
+    ]
+
+
+def test_case_span_is_a_noop_when_tracing_is_disabled():
+    with evaluation_case_span(None, case_id="DC01", version="v3", repeat=1) as span:
+        assert span is None
+        record_evaluation_result(span, {"score": {"passed": False}})

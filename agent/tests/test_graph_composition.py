@@ -65,6 +65,20 @@ class CompositeBackend:
         return {"id": todo_id, **payload}
 
 
+def test_sync_status_intent_has_a_stable_formatter_branch() -> None:
+    response = format_state_response(
+        {
+            "intent": AgentIntent.SYNC_STATUS,
+            "router_source": "fallback",
+            "tool_results": {"sync_status": {"noticeCount": 3}},
+            "data": {"noticeCount": 3},
+        }
+    )
+
+    assert response.status == "completed"
+    assert response.tool == "sync_status"
+
+
 class CompositeRouter:
     async def plan(self, question):
         from serinder_agent.models import IntentPlan
@@ -135,6 +149,72 @@ class SparseScheduledCreateRouter:
                 "date": "2026-09-04",
                 "start": "2026-09-04T10:00:00+09:00",
                 "duration": 60,
+            },
+            source="llm",
+        )
+
+
+class ResizeRouter:
+    async def plan(self, question):
+        return IntentPlan(
+            intent=AgentIntent.SCHEDULE_MUTATION,
+            tool_candidates=["todo_resolve", "schedule_mutation"],
+            operation=ToolOperation.RESIZE,
+            mutation_domain="schedule",
+            slots={"targetQuery": "복습", "duration": 30, "scheduleOperation": "resize"},
+            source="llm",
+        )
+
+
+class ResizeBackend(CompositeBackend):
+    async def get_todo_candidates(self, cookie):
+        self.calls.append("todo_resolve")
+        return {
+            "items": [
+                {
+                    "id": "todo-resize",
+                    "title": "복습",
+                    "courseName": "운영체제",
+                    "scheduledDate": "2026-09-08",
+                    # The API includes the all-day deadline anchors alongside
+                    # the actual timetable range. Resize must use plannedStartAt.
+                    "startsAt": "2026-09-09T15:00:00Z",
+                    "endsAt": "2026-09-10T15:00:00Z",
+                    "plannedStartAt": "2026-09-08T01:00:00Z",
+                    "plannedEndAt": "2026-09-08T02:00:00Z",
+                    "inLibrary": False,
+                }
+            ]
+        }
+
+
+class UnplacedResizeBackend(ResizeBackend):
+    async def get_todo_candidates(self, cookie):
+        self.calls.append("todo_resolve")
+        return {
+            "items": [
+                {
+                    "id": "todo-unplaced-resize",
+                    "title": "복습",
+                    "courseName": "운영체제",
+                    "scheduledDate": "2026-09-08",
+                    "inLibrary": False,
+                }
+            ]
+        }
+
+
+class InvalidDurationRouter:
+    async def plan(self, question):
+        return IntentPlan(
+            intent=AgentIntent.TODO_CREATE,
+            tool_candidates=["todo_mutation", "schedule_mutation"],
+            operation=ToolOperation.CREATE,
+            slots={
+                "title": "팀플 회의",
+                "date": "2026-09-09",
+                "start": "2026-09-09T20:00:00+09:00",
+                "duration": 45,
             },
             source="llm",
         )
@@ -348,3 +428,129 @@ async def test_graph_uses_llm_schedule_slots_without_parser_supplement():
     schedule = next(call for call in approval_pending.tool_plan.calls if call.tool.value == "schedule_mutation")
     assert schedule.args["start"].endswith("T10:00:00+09:00")
     assert schedule.args["duration"] == 60
+
+
+@pytest.mark.asyncio
+async def test_resize_hydrates_existing_start_before_approval():
+    backend = ResizeBackend()
+    checkpointer = MemorySaver()
+    thread_id = "resize-existing-thread"
+
+    selection = await run_agent(
+        "복습 시간을 30분으로 줄여줘",
+        "JSESSIONID=abc",
+        backend,
+        router=ResizeRouter(),
+        checkpointer=checkpointer,
+        thread_id=thread_id,
+    )
+    assert selection.status == "needs_input"
+    assert selection.metadata["selectionType"] == "todo"
+
+    pending = await run_agent(
+        "1번",
+        "JSESSIONID=abc",
+        backend,
+        router=ResizeRouter(),
+        checkpointer=checkpointer,
+        thread_id=thread_id,
+        resume={"selection": "1"},
+    )
+    assert pending.status == "awaiting_approval"
+    schedule = next(call for call in pending.tool_plan.calls if call.tool.value == "schedule_mutation")
+    assert schedule.args["start"] == "2026-09-08T01:00:00Z"
+    assert schedule.args["duration"] == 30
+
+    completed = await run_agent(
+        "승인",
+        "JSESSIONID=abc",
+        backend,
+        router=ResizeRouter(),
+        checkpointer=checkpointer,
+        thread_id=thread_id,
+        resume={"approved": True},
+    )
+    assert completed.status == "completed"
+    assert backend.write_calls == [
+        (
+            "schedule_mutation",
+            "todo-resize",
+            {
+                "operation": "resize",
+                "date": None,
+                "start": "2026-09-08T01:00:00Z",
+                "duration": 30,
+                "folderId": None,
+                "displayOrder": 0,
+            },
+        )
+    ]
+
+
+@pytest.mark.asyncio
+async def test_invalid_forty_five_minute_create_never_writes_todo():
+    backend = CompositeBackend()
+    result = await run_agent(
+        "모레 오후 8시에 팀플 회의를 45분 등록해줘",
+        "JSESSIONID=abc",
+        backend,
+        router=InvalidDurationRouter(),
+    )
+
+    assert result.status == "needs_input"
+    assert result.metadata["missingFields"] == ["duration"]
+    assert "30분" in result.answer
+    assert backend.write_calls == []
+
+
+@pytest.mark.asyncio
+async def test_unplaced_resize_asks_for_start_then_uses_selected_date():
+    backend = UnplacedResizeBackend()
+    checkpointer = MemorySaver()
+    thread_id = "resize-unplaced-thread"
+
+    selection = await run_agent(
+        "복습 시간을 30분으로 줄여줘",
+        "JSESSIONID=abc",
+        backend,
+        router=ResizeRouter(),
+        checkpointer=checkpointer,
+        thread_id=thread_id,
+    )
+    assert selection.status == "needs_input"
+
+    start_prompt = await run_agent(
+        "1번",
+        "JSESSIONID=abc",
+        backend,
+        router=ResizeRouter(),
+        checkpointer=checkpointer,
+        thread_id=thread_id,
+        resume={"selection": "1"},
+    )
+    assert start_prompt.status == "needs_input"
+    assert start_prompt.metadata["missingFields"] == ["start"]
+
+    approval = await run_agent(
+        "오전 10시",
+        "JSESSIONID=abc",
+        backend,
+        router=ResizeRouter(),
+        checkpointer=checkpointer,
+        thread_id=thread_id,
+        resume={"start": "10:00"},
+    )
+    assert approval.status == "awaiting_approval"
+    schedule = next(call for call in approval.tool_plan.calls if call.tool.value == "schedule_mutation")
+    assert schedule.args["start"] == "2026-09-08T10:00:00+09:00"
+
+    completed = await run_agent(
+        "승인",
+        "JSESSIONID=abc",
+        backend,
+        router=ResizeRouter(),
+        checkpointer=checkpointer,
+        thread_id=thread_id,
+        resume={"approved": True},
+    )
+    assert completed.status == "completed"

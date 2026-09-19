@@ -256,7 +256,9 @@ def create_agent_tools(client: BackendClient, cookie: str) -> AgentTools:
             "기존 Todo의 시간표 배치 정보를 변경합니다. 미배치 Todo를 시간표에 배치하거나 배치 날짜·"
             "요일·시작 시각·종료 시각·소요 시간을 변경합니다. 별도 일정 객체를 만들지 않고 같은 Todo의 "
             "배치 정보만 수정하며, Todo의 마감일을 변경하지 않습니다. 제목·과목·색상·중요 여부도 "
-            "변경하지 않습니다. "
+            "변경하지 않습니다. 시간표 시간은 30분 단위만 지원합니다(30, 60, 90분 등). "
+            "resize는 기존 plannedStartAt을 유지해 종료 시각만 다시 계산하고, 아직 배치되지 않은 Todo는 "
+            "먼저 시작 시각을 받아야 합니다. "
             "허용 작업은 place, move, resize, remove입니다."
         ),
     )
