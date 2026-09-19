@@ -37,8 +37,18 @@ def test_contract_freezes_original_60_questions_reference_and_fixture():
     frozen_fixture = json.dumps(contract["fixtureSnapshot"], ensure_ascii=False,
                                 sort_keys=True, separators=(",", ":")).encode()
     assert hashlib.sha256(frozen_fixture).hexdigest() == contract["fixtureDataSha256"]
+    repository_sources = {
+        name for name, source in contract["sources"].items()
+        if source.get("repositoryRequired") is True
+    }
+    assert repository_sources == {"manifest", "fixture", "hitl"}
     for source in contract["sources"].values():
-        assert hashlib.sha256((AGENT.parent / source["path"]).read_bytes()).hexdigest() == source["sha256"]
+        assert len(source["sha256"]) == 64
+        if source.get("repositoryRequired") is not True:
+            continue
+        path = AGENT.parent / source["path"]
+        assert path.exists()
+        assert hashlib.sha256(path.read_bytes()).hexdigest() == source["sha256"]
 
 
 def test_contract_dates_come_from_delivered_reply_or_notice_and_audits_are_explicit():

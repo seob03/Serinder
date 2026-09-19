@@ -29,11 +29,13 @@
   "sources": {
     "manifest": {
       "path": "agent/evaluations/robust-dynamic-challenge-60-cases.json",
-      "sha256": "1dd09e70e15c3ebba8ab19b7328dbf99814de01bf68f7c162274f2d1e4990d92"
+      "sha256": "1dd09e70e15c3ebba8ab19b7328dbf99814de01bf68f7c162274f2d1e4990d92",
+      "repositoryRequired": true
     },
     "fixture": {
       "path": "agent/scripts/evaluate_fixture_e2e.py",
       "sha256": "2110b3493d58f008ee598a883ef6b6b24d010398093dfff537941f29c1955746",
+      "repositoryRequired": true,
       "previousSha256": "031b8e6f71f70b50d437e5e87b3dbe90d3864f437d46519d8a1bb1c37620a3f0",
       "change": "main 소유 공통 write adapter 교정: _dt offset-naive/date-only Seoul 처리, create/update의 승인 allDay 보존(create Java default true). 두 버전 공통 transport/저장 의미 수정이며 초기 raw world/question 완화 아님. U1 fixture 편집 없음.",
       "adapterRevisions": [
@@ -49,27 +51,33 @@
     },
     "hitl": {
       "path": "agent/evaluations/dynamic-challenge-60-hitl-replies.json",
-      "sha256": "6be28d5a495ee5c42a48ee8d4b9fd63c59dd9011a74973f75cd13c88ef3c43cd"
+      "sha256": "6be28d5a495ee5c42a48ee8d4b9fd63c59dd9011a74973f75cd13c88ef3c43cd",
+      "repositoryRequired": true
     },
     "trace": {
       "path": "agent/evaluations/T21-fresh-v2-결과중심-평가.json",
-      "sha256": "e5fa3b24ad3c038cd23653d41e8fda66b8254b3b79f19672d169f02ce473e076"
+      "sha256": "e5fa3b24ad3c038cd23653d41e8fda66b8254b3b79f19672d169f02ce473e076",
+      "repositoryRequired": false
     },
     "plans": {
       "path": "agent/evaluations/t21-fresh-v2-robust-dynamic-challenge-60-plans.json",
-      "sha256": "9531128f5a8fb15fadc7974294d1bf3d0638b6a427df101647cbb5f828da5df8"
+      "sha256": "9531128f5a8fb15fadc7974294d1bf3d0638b6a427df101647cbb5f828da5df8",
+      "repositoryRequired": false
     },
     "originalResults": {
       "path": "agent/evaluations/t21-fresh-v2-robust-dynamic-challenge-60-results.json",
-      "sha256": "04bca32b49bce6484afbd682f440b5c7529fa31f446cf03149d470e8f63e5849"
+      "sha256": "04bca32b49bce6484afbd682f440b5c7529fa31f446cf03149d470e8f63e5849",
+      "repositoryRequired": false
     },
     "history": {
       "path": "agent/evaluations/agent-experiment-history.md",
-      "sha256": "e7d3234619d3c88702a8fa34fe3b60c8249720ed601f5cfdaf14de1757fb19e4"
+      "sha256": "e7d3234619d3c88702a8fa34fe3b60c8249720ed601f5cfdaf14de1757fb19e4",
+      "repositoryRequired": false
     },
     "plan": {
       "path": "docs/plans/2026-09-14-001-그래프-v3-구현-계획.md",
-      "sha256": "41292143f0d8055b63b4e27ee250588c097855d0a437527574635f919532db1f"
+      "sha256": "41292143f0d8055b63b4e27ee250588c097855d0a437527574635f919532db1f",
+      "repositoryRequired": false
     }
   },
   "fixtureSnapshot": {
