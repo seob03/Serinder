@@ -23,3 +23,7 @@ docs/
 .data/
 data/
 postgres_data/
+docs
+docs/포트폴리오/
+agent/evaluations/
+.context/
