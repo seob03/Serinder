@@ -151,25 +151,6 @@ class AgentMessage(BaseModel):
     model_config = ConfigDict(populate_by_name=True)
 
 
-class ToolCallSpec(BaseModel):
-    """도구 호출 한 건"""
-
-    tool: ToolName
-    operation: ToolOperation
-    args: dict[str, Any] = Field(default_factory=dict)
-    depends_on: list[str] = Field(default_factory=list)
-
-
-class ValidationResult(BaseModel):
-    """계약 검증 결과와 누락·모호 필드."""
-
-    # 도구 계약 검사 결과를 저장 -> CRAG가 이 결과를 보고 결정함
-    allowed: bool # 도구 계약 검사 통과 여부
-    missing_fields: list[str] = Field(default_factory=list) # 빠진 내용
-    ambiguous_fields: list[str] = Field(default_factory=list) # 애매한 내용
-    reason: str | None = None # 계약 검사 결과에 대한 이유 저장 str 형태.
-
-
 class PlannerRange(BaseModel):
     """안전한 일정 조회 범위"""
 
