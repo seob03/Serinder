@@ -9,7 +9,7 @@ from ..contracts import TOOL_CONTRACTS, validate_input_payload
 from ..date_resolution import resolve_date_spec
 from ..date_range import SEOUL
 from ..models import DateSpec, ToolName, ToolOperation
-from ..task_plan import TaskStep
+from .execution import ExecutionStep
 from .models import Action, Reference
 
 
@@ -27,7 +27,7 @@ KINDS = {
 
 @dataclass
 class Compilation:
-    step: TaskStep | None = None
+    step: ExecutionStep | None = None
     missing: list[str] = field(default_factory=list)
     mutation: bool = False
 
@@ -182,4 +182,4 @@ def compile_action(action: Action, facts, *, now: datetime, action_id: str = 'ac
         return Compilation(missing=missing, mutation=mutation)
     tool, op = ToolName(tool_name), ToolOperation(operation)
     validate_input_payload(tool, op, args)
-    return Compilation(step=TaskStep(id=action_id, tool=tool, operation=op, args=args, requiresApproval=mutation), mutation=mutation)
+    return Compilation(step=ExecutionStep(id=action_id, tool=tool, operation=op, args=args, requiresApproval=mutation), mutation=mutation)

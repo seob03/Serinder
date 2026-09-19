@@ -1,6 +1,6 @@
 """도구별 입력 계약과 안전성 검증.
 
-LLM은 ``IntentPlan``을 제안할 뿐 실행 권한을 갖지 않는다. 이 모듈의 계약표가
+LLM은 실행할 action을 제안할 뿐 실행 권한을 갖지 않는다. 이 모듈의 계약표가
 도구·작업별 필수 필드를 확인하므로, 누락된 값은 HITL로 보내고 허용되지 않은
 작업은 백엔드 호출 전에 차단한다.
 """
@@ -15,7 +15,7 @@ from .models import ToolCallSpec, ToolName, ToolOperation, ValidationResult
 
 
 class ContractInputModel(BaseModel):
-    """Graph v2 LLM 입력 계약의 공통 strict base."""
+    """v3 도구 입력 계약의 공통 strict base."""
 
     model_config = ConfigDict(extra="forbid", populate_by_name=True)
 
@@ -200,7 +200,7 @@ class ScheduleRemoveInput(ContractInputModel):
 
 
 class ContractResultModel(BaseModel):
-    """Graph v2 도구 결과 envelope의 공통 strict base."""
+    """v3 도구 결과 envelope의 공통 strict base."""
 
     model_config = ConfigDict(extra="forbid", populate_by_name=True)
 

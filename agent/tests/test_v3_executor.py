@@ -6,7 +6,7 @@ import json
 import pytest
 
 from serinder_agent.backend_client import BackendError
-from serinder_agent.task_plan import TaskStep
+from serinder_agent.v3.execution import ExecutionStep
 from serinder_agent.v3.executor import execute_read, ingest_result
 from serinder_agent.v3.facts import FactStore, accept_fact, normalize_todo
 
@@ -45,7 +45,7 @@ class ReadBackend:
 
 
 def step(tool, operation, **args):
-    return TaskStep(id='read-1', tool=tool, operation=operation, args=args)
+    return ExecutionStep(id='read-1', tool=tool, operation=operation, args=args)
 
 
 def values(store, refs, kind):
@@ -277,7 +277,7 @@ async def test_read_adapter_rejects_mutation_before_backend_side_effect():
 
 
 async def test_read_adapter_requires_resolved_inputs_before_calling_tools():
-    unresolved = TaskStep(id='read', tool='academic_list', operation='list', deferredArgs=['query'])
+    unresolved = ExecutionStep(id='read', tool='academic_list', operation='list', deferredArgs=['query'])
     with pytest.raises(ValueError, match='resolved'):
         await execute_read(ReadBackend(), 'test-session', unresolved)
 
@@ -377,9 +377,9 @@ async def test_fixture_planner_chain_emits_selectable_slots_for_earliest_smoke()
 async def test_real_todo_resolution_preserves_deadline_and_placement_from_source():
     from test_graph_v3_execution import FixtureBackendClient
     from serinder_agent.v3.executor import execute_read
-    from serinder_agent.task_plan import TaskStep
+    from serinder_agent.v3.execution import ExecutionStep
     backend = FixtureBackendClient(fixture_profile='robust')
-    step = TaskStep(id='lookup', tool='todo_resolve', operation='resolve', args={'query': '과제'})
+    step = ExecutionStep(id='lookup', tool='todo_resolve', operation='resolve', args={'query': '과제'})
     output = await execute_read(backend, 'fixture', step)
     candidate = next(row for row in output['candidates'] if row['id'] == 'todo-os')
     original = backend.todos['todo-os']

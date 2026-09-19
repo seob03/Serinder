@@ -38,7 +38,7 @@ def creation_case(case_id="C1"):
 
 
 def contract(*cases):
-    from evaluate_fixture_e2e import FixtureBackendClient
+    from v3_fixture import FixtureBackendClient
     fixture = FixtureBackendClient(fixture_profile="robust")
     return {
         "schemaVersion": "v3-evaluation-contract/1", "cases": list(cases),
@@ -46,23 +46,6 @@ def contract(*cases):
         "judge": "off", "fixtureProfile": "robust", "officialComparisonReady": False,
         "fixtureSnapshot": {"notices": fixture.notices, "todos": fixture.todos},
     }
-
-
-class CreateRouter:
-    source = "llm"
-    planner_mode = "llm"
-    judge_model = None
-
-    async def plan(self, question, **kwargs):
-        from serinder_agent.models import IntentPlan
-        return IntentPlan(intent="todo_create", toolCandidates=["todo_mutation"],
-                          operation="create", slots={"title": "검증 과제"}, source="llm")
-
-    async def task_plan(self, request):
-        from serinder_agent.task_plan import LLMTaskPlanDecision
-        return LLMTaskPlanDecision(goal="todo_create", summary="Todo 생성", confidence=1,
-                                  steps=[{"id": "create", "kind": "todo_create",
-                                          "args": {"title": "검증 과제"}, "requiresApproval": True}])
 
 
 class CreatePlanner:
@@ -138,19 +121,16 @@ async def test_each_selected_case_is_grouped_and_scored_in_phoenix(monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_fresh_versions_isolate_state_and_accept_frontend_approval():
+async def test_fresh_v3_cases_isolate_state_and_accept_frontend_approval():
     r = runner()
     result = await r.run_suite(contract(creation_case(), creation_case("C2")),
-                               router_factory=lambda observer: CreateRouter(),
                                planner_factory=lambda observer: CreatePlanner(),
                                config=r.RunConfig(max_turns=2))
     records = [record for run in result["runs"] for record in run["results"]]
-    assert len(records) == 4
-    assert len({record["threadId"] for record in records}) == 4
+    assert len(records) == 2
+    assert len({record["threadId"] for record in records}) == 2
     for record in records:
         assert "todo-created-1" not in record["initialTodos"]
-        if record["version"] == "v2":
-            assert record["transcript"][0]["resume"] == {"approved": True}
         assert record["response"]["status"] == "completed"
         assert record["storedState"]["todos"]["todo-created-1"]["title"] == "검증 과제"
         assert "todo-created-2" not in record["storedState"]["todos"]
@@ -158,10 +138,10 @@ async def test_fresh_versions_isolate_state_and_accept_frontend_approval():
         assert record["milestones"]["firstWrite"] is not None
         assert record["checkpoints"]
         methods = [event["method"] for event in record["actorCalls"]]
-        assert ("goals" in methods) == (record["version"] == "v3")
-        assert ("task_plan" in methods) == (record["version"] == "v2")
+        assert "goals" in methods
+        assert "task_plan" not in methods
     assert result["protocol"]["officialComparisonReady"] is False
-    assert result["protocol"]["baseline"] == "current-code-v2"
+    assert result["protocol"]["baseline"] == "v3-only-runtime"
 
 
 @pytest.mark.asyncio
@@ -228,18 +208,14 @@ def test_hitl_preserves_semantic_target_and_never_injects_hidden_id():
     case = {"id": "S", "hitlReplies": {"selectionTargets": {"todo": "b"}}}
     snapshot = {"todos": {"a": {"id": "a", "title": "첫 과제"},
                            "b": {"id": "b", "title": "둘째 과제"}}}
-    def response(version, candidates):
-        meta = {"selectionType": "todo"}
-        meta.update({"interruptId": "i", "pendingKind": "selection", "candidates": candidates}
-                    if version == "v3" else {"candidateOptions": candidates})
+    def response(candidates):
+        meta = {"selectionType": "todo", "interruptId": "i", "pendingKind": "selection",
+                "candidates": candidates}
         return AgentResponse(intent="composite_read", status="needs_input", answer="선택", metadata=meta)
-    v2 = response("v2", [{"id": "b", "title": "둘째 과제"}, {"id": "a", "title": "첫 과제"}])
-    v3 = response("v3", [{"choice": 1, "title": "첫 과제"}, {"choice": 2, "title": "둘째 과제"}])
-    reply2, resume2, _ = r.hitl_reply(case, v2, "v2", 0, snapshot)
+    v3 = response([{"choice": 1, "title": "첫 과제"}, {"choice": 2, "title": "둘째 과제"}])
     reply3, resume3, _ = r.hitl_reply(case, v3, "v3", 0, snapshot)
-    assert (reply2, resume2) == ("1번", {"selection": "1번"})
     assert (reply3, resume3) == ("2번", {"interruptId": "i", "selection": 2})
-    absent = response("v3", [{"choice": 1, "title": "첫 과제"}])
+    absent = response([{"choice": 1, "title": "첫 과제"}])
     with pytest.raises(r.HITLPolicyUnsupported, match="no_match"):
         r.hitl_reply(case, absent, "v3", 0, snapshot)
 
@@ -316,26 +292,18 @@ def test_resume_tags_fields_text_and_rejects_unbound_interrupt():
         r.make_resume(response, "과제", "v3")
 
 
-@pytest.mark.parametrize("version,metadata,status,reply,expected", [
-    ("v2", {}, "awaiting_approval", "승인", {"approved": True}),
-    ("v2", {}, "awaiting_approval", "거부", "거부"),
-    ("v2", {}, "awaiting_approval", "아니요", {"approved": False}),
-    ("v2", {"selectionType": "todo"}, "needs_input", "2번", {"selection": "2번"}),
-    ("v2", {"selectionType": "notice"}, "needs_input", "2번", {"message": "2번"}),
-    ("v2", {"missingFields": ["title"]}, "needs_input", "과제", "과제"),
-    ("v2", {"missingFields": ["from", "to"]}, "needs_input", "이번 주", {"message": "이번 주"}),
-    ("v3", {"pendingKind": "fields"}, "needs_input", "취소", {"cancel": True}),
-    ("v3", {"pendingKind": "fields"}, "needs_input", "요청 변경: 삭제해줘", {"intentChange": "삭제해줘"}),
-    ("v3", {"pendingKind": "approval"}, "awaiting_approval", "네", {"approved": True}),
-    ("v3", {"pendingKind": "approval"}, "awaiting_approval", "거부", {"text": "거부"}),
+@pytest.mark.parametrize("metadata,status,reply,expected", [
+    ({"pendingKind": "fields"}, "needs_input", "취소", {"cancel": True}),
+    ({"pendingKind": "fields"}, "needs_input", "요청 변경: 삭제해줘", {"intentChange": "삭제해줘"}),
+    ({"pendingKind": "approval"}, "awaiting_approval", "네", {"approved": True}),
+    ({"pendingKind": "approval"}, "awaiting_approval", "거부", {"text": "거부"}),
 ])
-def test_resume_matches_frontend_build_resume(version, metadata, status, reply, expected):
+def test_resume_matches_frontend_build_resume(metadata, status, reply, expected):
     from serinder_agent.models import AgentResponse
-    if version == "v3":
-        metadata = {**metadata, "interruptId": "i"}
-        expected = {"interruptId": "i", **expected}
+    metadata = {**metadata, "interruptId": "i"}
+    expected = {"interruptId": "i", **expected}
     response = AgentResponse(intent="composite_read", status=status, answer="확인", metadata=metadata)
-    assert runner().make_resume(response, reply, version) == expected
+    assert runner().make_resume(response, reply, "v3") == expected
 
 
 @pytest.mark.asyncio
@@ -588,21 +556,12 @@ def test_cli_defaults_dry_and_paid_gate_precedes_any_factory(tmp_path, capsys):
 
 
 @pytest.mark.asyncio
-async def test_official_comparison_requires_both_full60():
+async def test_official_evaluation_requires_full60():
     r = runner()
     ready = contract(creation_case())
     ready["officialComparisonReady"] = True
-    with pytest.raises(ValueError, match="both.*60"):
-        await r.run_suite(ready, official=True, router_factory=lambda observer: CreateRouter(),
-                          planner_factory=lambda observer: CreatePlanner())
-
-
-class UnsupportedRouter:
-    judge_model = None
-
-    async def plan(self, question, **kwargs):
-        from serinder_agent.models import IntentPlan
-        return IntentPlan(intent="unsupported", source="llm")
+    with pytest.raises(ValueError, match="all 60 v3 cases"):
+        await r.run_suite(ready, official=True, planner_factory=lambda observer: CreatePlanner())
 
 
 class UnsupportedPlanner:
@@ -616,10 +575,9 @@ async def test_official_current_code_full60_runs_but_does_not_claim_manual_resol
     r = runner()
     frozen = json.loads(r.DEFAULT_MANIFEST.read_text())
     result = await r.run_suite(frozen, official=True,
-                               router_factory=lambda observer: UnsupportedRouter(),
                                planner_factory=lambda observer: UnsupportedPlanner())
-    assert [run["summary"]["total"] for run in result["runs"]] == [60, 60]
-    assert result["protocol"]["baseline"] == "current-code-v2"
+    assert [run["summary"]["total"] for run in result["runs"]] == [60]
+    assert result["protocol"]["baseline"] == "v3-only-runtime"
     assert result["protocol"]["executionComplete"] is True
     assert result["protocol"]["adjudicationReady"] is False
     assert result["protocol"]["officialComparisonReady"] is False
@@ -648,9 +606,9 @@ def test_cli_journal_recovers_completed_case_after_real_graph_interruption(tmp_p
         count += 1
         return UnsupportedPlanner() if count == 1 else InterruptAfterFirst()
     # Replace only the external model factory; graph, fixture, CLI and disk are real.
-    monkeypatch.setattr(r, "paid_factories", lambda config: (lambda observer: UnsupportedRouter(), planner))
+    monkeypatch.setattr(r, "paid_factories", lambda config: planner)
     with pytest.raises(asyncio.CancelledError), r.offline_network_guard():
-        r.main(["--mode", "run", "--allow-llm", "--versions", "v3", "v2", "--output", str(output)])
+        r.main(["--mode", "run", "--allow-llm", "--versions", "v3", "--output", str(output)])
     assert journal.exists(), "a completed case must survive cancellation before suite return"
     lines = [json.loads(line) for line in journal.read_text().splitlines()]
     cases = [line for line in lines if line["type"] == "case"]
@@ -670,8 +628,8 @@ def test_cli_journal_recovers_completed_case_after_real_graph_interruption(tmp_p
     assert payload["newModelCalls"] == 0
     assert payload["runState"] == "incomplete"
     assert payload["protocol"]["officialComparisonReady"] is False
-    assert [run["summary"]["total"] for run in payload["runs"]] == [60, 60]
-    assert [run["summary"]["missing"] for run in payload["runs"]] == [59, 60]
+    assert [run["summary"]["total"] for run in payload["runs"]] == [60]
+    assert [run["summary"]["missing"] for run in payload["runs"]] == [59]
     assert payload["runs"][0]["results"][0]["response"] == cases[0]["record"]["response"]
     assert journal.read_bytes() == original
     with pytest.raises(SystemExit):
@@ -759,7 +717,7 @@ def test_cli_completed_journal_recovery_and_rescore_are_offline(tmp_path, monkey
     manifest, output, recovered, rescored = (tmp_path / name for name in
                                             ("manifest.json", "run.json", "recovered.json", "rescored.json"))
     manifest.write_text(json.dumps(contract(creation_case())))
-    monkeypatch.setattr(r, "paid_factories", lambda config: (lambda o: CreateRouter(), lambda o: CreatePlanner()))
+    monkeypatch.setattr(r, "paid_factories", lambda config: (lambda o: CreatePlanner()))
     with r.offline_network_guard():
         assert r.main(["--mode", "run", "--allow-llm", "--manifest", str(manifest),
                        "--versions", "v3", "--output", str(output)]) == 0

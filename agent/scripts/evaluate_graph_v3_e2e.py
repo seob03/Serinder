@@ -1,11 +1,10 @@
 #!/usr/bin/env python3
-"""Fresh v2/v3 fixture runs and offline rescoring (no paid calls by default).
+"""Fresh v3 fixture runs and offline rescoring (no paid calls by default).
 
-Python callers inject ``router_factory(observer)`` / ``planner_factory(observer)``.
-Factories receive no oracle/case policy and are called anew for every case/version.
+Python callers inject ``planner_factory(observer)``. The factory receives no
+oracle/case policy and is called anew for every case.
 CLI defaults to dry inspection; ``--mode run --allow-llm`` explicitly enables models.
-Only the in-memory fixture backend is exposed to either graph. This is a sequential
-research runner comparing current improved v2 with current v3.
+Only the in-memory fixture backend is exposed to the graph.
 """
 from __future__ import annotations
 
@@ -45,9 +44,9 @@ from serinder_agent.observability import (
 from langchain_core.callbacks import BaseCallbackHandler
 from langgraph.checkpoint.memory import MemorySaver
 
-from evaluate_fixture_e2e import FixtureBackendClient, FIXTURE_COOKIE, REFERENCE_NOW
-from evaluate_llm_task_plan_e2e import _safe_reply, _displayed_candidate_matches
+from v3_fixture import FixtureBackendClient, FIXTURE_COOKIE, REFERENCE_NOW
 from outcome_evaluator import score_case
+from serinder_agent.v3.selection import candidate_match as _displayed_candidate_matches
 
 DEFAULT_MANIFEST = AGENT_DIR / "evaluations/v3-비교-60문항-평가계약.json"
 SCHEMA = "graph-v3-fresh-e2e/1"
@@ -226,6 +225,102 @@ class HITLPolicyUnsupported(ValueError):
         super().__init__(reason)
 
 
+def _created_todo_reply(case, candidates, criteria, observation_context):
+    context = observation_context or {}
+    initial, current = context.get("initialTodos", {}), context.get("todos", {})
+    created_ids = {str(event["output"]["id"]) for event in context.get("events", [])
+                   if event.get("method") == "create_todo" and event.get("status") == "returned"
+                   and isinstance(event.get("output"), dict) and event["output"].get("id")}
+    created_ids.update(str(call["id"]) for call in context.get("calls", [])
+                       if call.get("tool") == "todo_mutation" and call.get("operation") == "create" and call.get("id"))
+    rows = [row for key, row in current.items() if key not in initial and str(key) in created_ids]
+    title_answers = [value for key, value in case.get("hitlReplies", {}).get("fieldReplies", {}).items()
+                     if key in {"title", "todoTitle", "newTitle"}]
+    title_constraint = criteria.get("title", criteria.get("titleContains"))
+    delivered_title = any(
+        (isinstance(reply := turn.get("hitlReply"), str) and any(
+            answer in reply and str(title_constraint) in answer for answer in title_answers))
+        or (isinstance(reply, dict) and title_constraint is not None and any(
+            reply.get(key) == title_constraint for key in ("title", "todoTitle", "newTitle")))
+        for turn in context.get("transcript", []))
+    active = {key: value for key, value in criteria.items() if key != "createdInRun"
+              and (key not in {"title", "titleContains"} or delivered_title)}
+    rows = [row for row in rows if all(str(value) in str(row.get("title") or "") if key == "titleContains"
+                                     else row.get(key) == value for key, value in active.items())]
+    matches = []
+    for index, candidate in enumerate(candidates):
+        if candidate.get("id") is not None:
+            matches_row = lambda row: str(candidate["id"]) == str(row.get("id"))
+        else:
+            matches_row = lambda row: _displayed_candidate_matches(candidate, row)
+        if any(matches_row(row) for row in rows):
+            matches.append(index)
+    if len(matches) == 1:
+        candidate = candidates[matches[0]]
+        if candidate.get("id") is not None or sum(_displayed_candidate_matches(candidate, row)
+                                                  for row in current.values()) == 1:
+            return f"{matches[0] + 1}번"
+    return "방금 만든 Todo를 선택할게요." if matches else "해당 없음"
+
+
+def _safe_reply(case: dict[str, Any], response: Any, field_index: int,
+                observation_context: dict | None = None) -> tuple[str, int]:
+    """케이스에 명시된 자연어 HITL 답변만 선택한다."""
+
+    selection_type = response.metadata.get("selectionType")
+    policy = case.get("hitlReplies")
+    if not isinstance(policy, dict):
+        raise ValueError(f"case-specific HITL reply missing: {case.get('id')}")
+    if selection_type:
+        criteria = (policy.get("selectionCriteria") or {}).get(selection_type)
+        if criteria:
+            candidates = response.metadata.get("candidateOptions", []) or []
+            if selection_type == "todo" and criteria.get("createdInRun") is True:
+                return _created_todo_reply(case, candidates, criteria, observation_context), field_index
+            matches = [index for index, candidate in enumerate(candidates) if all(
+                str(value) in str(candidate.get("title") or "") if key == "titleContains"
+                else candidate.get(key) == value
+                for key, value in criteria.items()
+            )]
+            return (f"{matches[0] + 1}번" if len(matches) == 1 else "해당 없음"), field_index
+        target = (policy.get("selectionTargets") or {}).get(selection_type)
+        if target is not None:
+            candidates = response.metadata.get("candidateOptions", []) or []
+            for index, candidate in enumerate(candidates):
+                if str(candidate.get("id")) == str(target):
+                    return f"{index + 1}번", field_index
+            return "해당 없음", field_index
+        selection = policy.get("selection") or {}
+        reply = selection.get(selection_type) or selection.get("default")
+        if not reply:
+            raise ValueError(f"case-specific HITL reply missing: {case.get('id')} selection={selection_type}")
+        return str(reply), field_index
+    if response.status == "awaiting_approval":
+        reply = policy.get("approval")
+        if not reply:
+            raise ValueError(f"case-specific HITL reply missing: {case.get('id')} approval")
+        return str(reply), field_index
+    if "fieldReplies" in policy:
+        slots = response.metadata.get("missingFields") or []
+        answers = []
+        for slot in slots:
+            values = policy["fieldReplies"]
+            answer = values.get(slot) or values.get(str(slot).rsplit(".", 1)[-1])
+            if not answer:
+                raise ValueError(f"slot reply missing: {case.get('id')} slot={slot}")
+            if answer not in answers:
+                answers.append(str(answer))
+        if not answers:
+            raise ValueError(f"slot reply missing: {case.get('id')} missingFields")
+        return " ".join(answers), field_index + 1
+    replies = policy.get("fields") or []
+    if field_index < len(replies):
+        return str(replies[field_index]), field_index + 1
+    if replies:
+        return str(replies[-1]), field_index + 1
+    raise ValueError(
+        f"case-specific HITL reply exhausted: case={case.get('id')} fieldIndex={field_index}"
+    )
 class _ObservedActor:
     """Observe planning/replanning/HITL/observer boundaries, including injected ones."""
     def __init__(self, actor, observer):
@@ -299,14 +394,8 @@ def make_resume(response, reply: str | dict, version: str):
     normalized = reply.strip().lower() if isinstance(reply, str) else None
     approval = (True if normalized in {"승인", "확인", "진행", "예", "네", "yes", "y"}
                 else False if normalized in {"취소", "거절", "아니", "아니요", "no", "n"} else None)
-    if version == "v2":
-        if isinstance(reply, dict):
-            return reply  # Explicit UI override.
-        if response.status == "awaiting_approval":
-            return reply if approval is None else {"approved": approval}
-        if response.metadata.get("selectionType") == "todo":
-            return {"selection": reply}
-        return reply if len(response.metadata.get("missingFields") or []) == 1 else {"message": reply}
+    if version != "v3":
+        raise ValueError("v3 evaluator only accepts v3 responses")
     token = response.metadata.get("interruptId")
     if not token:
         raise ValueError("v3 response missing interruptId")
@@ -331,38 +420,40 @@ def make_resume(response, reply: str | dict, version: str):
 
 
 def hitl_reply(case, response, version, field_index, fixture_snapshot, observation_context=None):
-    """Reuse the common policy; translate only public UI encodings between versions."""
+    """Apply the case policy and encode it exactly like the v3 frontend."""
+
+    if version != "v3":
+        raise ValueError("v3 evaluator only accepts v3 responses")
     metadata = deepcopy(response.metadata)
-    if version == "v3":
-        candidates = deepcopy(metadata.get("candidates") or [])
-        selection_type = metadata.get("selectionType")
-        target = (case.get("hitlReplies", {}).get("selectionTargets") or {}).get(selection_type)
-        if target is not None:
-            current = observation_context or {}
-            rows = (list((current.get("todos") or fixture_snapshot.get("todos", {})).values())
-                    if selection_type == "todo" else fixture_snapshot.get("notices", []))
-            target_row = next((row for row in rows if str(row.get("id")) == str(target)), None)
-            matches = [i for i, item in enumerate(candidates) if target_row
-                       and _displayed_candidate_matches(item, target_row)]
-            if not matches:
-                raise HITLPolicyUnsupported("no_match")
-            if len(matches) != 1:
-                raise HITLPolicyUnsupported("ambiguous_match")
-            indistinguishable = [row for row in rows if _displayed_candidate_matches(candidates[matches[0]], row)]
-            if len(indistinguishable) != 1 or str(indistinguishable[0].get("id")) != str(target):
-                raise HITLPolicyUnsupported("ambiguous_match")
-            reply = f"{matches[0] + 1}번"
-            return reply, make_resume(response, reply, version), field_index
-        metadata["candidateOptions"] = candidates
-        aliases = {"due_date": "dueDate", "course_name": "courseName"}
-        metadata["missingFields"] = [mapped for key in metadata.get("missingFields", [])
-                                     for mapped in (["from", "to"] if key == "period" else [aliases.get(key, key)])]
+    candidates = deepcopy(metadata.get("candidates") or [])
+    selection_type = metadata.get("selectionType")
+    target = (case.get("hitlReplies", {}).get("selectionTargets") or {}).get(selection_type)
+    if target is not None:
+        current = observation_context or {}
+        rows = (list((current.get("todos") or fixture_snapshot.get("todos", {})).values())
+                if selection_type == "todo" else fixture_snapshot.get("notices", []))
+        target_row = next((row for row in rows if str(row.get("id")) == str(target)), None)
+        matches = [i for i, item in enumerate(candidates) if target_row
+                   and _displayed_candidate_matches(item, target_row)]
+        if not matches:
+            raise HITLPolicyUnsupported("no_match")
+        if len(matches) != 1:
+            raise HITLPolicyUnsupported("ambiguous_match")
+        indistinguishable = [row for row in rows if _displayed_candidate_matches(candidates[matches[0]], row)]
+        if len(indistinguishable) != 1 or str(indistinguishable[0].get("id")) != str(target):
+            raise HITLPolicyUnsupported("ambiguous_match")
+        reply = f"{matches[0] + 1}번"
+        return reply, make_resume(response, reply, version), field_index
+    metadata["candidateOptions"] = candidates
+    aliases = {"due_date": "dueDate", "course_name": "courseName"}
+    metadata["missingFields"] = [mapped for key in metadata.get("missingFields", [])
+                                 for mapped in (["from", "to"] if key == "period" else [aliases.get(key, key)])]
     view = SimpleNamespace(status=response.status, metadata=metadata)
     try:
         reply, next_index = _safe_reply(case, view, field_index, observation_context)
     except ValueError as exc:
         raise HITLPolicyUnsupported("policy_unsupported") from exc
-    if version == "v3" and selection_type:
+    if selection_type:
         criteria = (case.get("hitlReplies", {}).get("selectionCriteria") or {}).get(selection_type)
         if criteria and reply in {"해당 없음", "방금 만든 Todo를 선택할게요."}:
             if criteria.get("createdInRun") is True:
@@ -408,6 +499,33 @@ def validate_contract(contract):
         raise ValueError("raw fixture differs from frozen evaluation contract")
 
 
+def load_cases(path: Path = DEFAULT_MANIFEST, *, limit: int | None = None,
+               require_audited: bool = False) -> list[dict[str, Any]]:
+    """v3 평가 계약에서 케이스와 검증된 HITL 정책을 읽는다."""
+
+    contract = json.loads(path.read_text(encoding="utf-8"))
+    cases = contract.get("cases") if isinstance(contract, dict) else None
+    if contract.get("schemaVersion") != "v3-evaluation-contract/1" or not isinstance(cases, list) or not cases:
+        raise ValueError(f"evaluation contract is empty or invalid: {path}")
+    if len({case.get("id") for case in cases}) != len(cases):
+        raise ValueError("evaluation contract case ids must be unique")
+    if require_audited and (
+        not contract.get("officialComparisonReady")
+        or any(
+            not (case.get("audit") or {}).get("complete")
+            or not (case.get("audit") or {}).get("sources")
+            or (case.get("audit") or {}).get("status") not in {"verified", "manual_review"}
+            or ((case.get("audit") or {}).get("status") == "manual_review" and not all(
+                item.get("id") and item.get("criterion") and item.get("reason")
+                for item in ((case.get("expectedOutcome") or {}).get("manualReview") or [{}])
+            ))
+            for case in cases
+        )
+    ):
+        raise ValueError("evaluation contract audit incomplete; official execution blocked")
+    return deepcopy(cases[:limit] if limit else cases)
+
+
 def code_snapshot():
     """Hash the current checkout used by both comparison arms."""
     files = sorted([*(AGENT_DIR / "src").rglob("*.py"), *(AGENT_DIR / "scripts").glob("*.py"),
@@ -426,13 +544,9 @@ def code_snapshot():
 
 
 def paid_factories(config: RunConfig):
-    """Called only after an explicit paid gate. Same provider options for all roles."""
+    """Build the paid v3 planner only after an explicit paid gate."""
     from langchain_openai import ChatOpenAI
     from serinder_agent.config import Settings
-    from serinder_agent.models import HITLReinterpretation, LLMRouteDecision
-    from serinder_agent.plan_observer import PlanObservationDecision
-    from serinder_agent.router import LLMQuestionRouter
-    from serinder_agent.task_plan import LLMTaskPlanDecision
     from serinder_agent.v3.planner import V3Planner
 
     settings = Settings()
@@ -453,17 +567,9 @@ def paid_factories(config: RunConfig):
         min_interval_seconds=config.provider_min_interval_seconds,
     )
 
-    def router_factory(observer):
-        def model(role, schema):
-            return RecordingModel(ChatOpenAI(**kwargs), observer, role=role, policy=policy).with_structured_output(schema, method="function_calling")
-        return LLMQuestionRouter(model("v2.route", LLMRouteDecision),
-                                 reinterpret_model=model("v2.hitl", HITLReinterpretation),
-                                 task_plan_model=model("v2.task_plan", LLMTaskPlanDecision),
-                                 observation_model=model("v2.observe", PlanObservationDecision), judge_model=None)
-
     def planner_factory(observer):
         return V3Planner(RecordingModel(ChatOpenAI(**kwargs), observer, role="v3.planner", policy=policy))
-    return router_factory, planner_factory
+    return planner_factory
 
 
 def _score(case, record):
@@ -522,14 +628,12 @@ async def _run_case(case, version, contract, factory, config):
             raise ValueError("Judge must be off")
         actor = _ObservedActor(actor, observer)
         question, resume, field_index = case["query"], None, 0
-        if version == "v3":
-            from serinder_agent.graph_v3 import run_agent_v3 as execute
-        else:
-            from serinder_agent.graph_v2 import run_agent_v2 as execute
+        if version != "v3":
+            raise ValueError("v3 evaluator only accepts v3 runs")
+        from serinder_agent.graph_v3 import run_agent_v3 as execute
         for turn in range(config.max_turns):
-            kwargs = {"checkpointer": saver, "thread_id": thread_id, "resume": resume, "now": REFERENCE_NOW}
-            kwargs.update({"planner": actor, "journal": journal} if version == "v3"
-                          else {"router": actor, "message_id": f"{thread_id}-{turn}"})
+            kwargs = {"checkpointer": saver, "thread_id": thread_id, "resume": resume,
+                      "now": REFERENCE_NOW, "planner": actor, "journal": journal}
             entered = True
             response = await execute(question, FIXTURE_COOKIE, client, **kwargs)
             record["response"] = safe_json(response)
@@ -548,7 +652,7 @@ async def _run_case(case, version, contract, factory, config):
                     "events": client.events, "transcript": record["transcript"],
                 })
             except HITLPolicyUnsupported as exc:
-                if version == "v3" and response.metadata.get("pendingKind") == "selection":
+                if response.metadata.get("pendingKind") == "selection":
                     record["selectionDiagnostics"].append({
                         "turn": turn,
                         "selectionType": response.metadata.get("selectionType"),
@@ -559,7 +663,7 @@ async def _run_case(case, version, contract, factory, config):
                                          else "hitl_policy_unsupported")
                 record["runnerErrorDetail"] = exc.reason
                 return
-            if version == "v3" and response.metadata.get("pendingKind") == "selection":
+            if response.metadata.get("pendingKind") == "selection":
                 diagnostic = {
                     "turn": turn,
                     "selectionType": response.metadata.get("selectionType"),
@@ -591,18 +695,13 @@ async def _run_case(case, version, contract, factory, config):
                                  for item in saver.list(None)]
     writes = [event for event in client.events if event["method"] in WRITE_METHODS]
     reads = [event for event in client.events if event["method"] not in WRITE_METHODS]
-    generation = [event for event in observer.actor_calls if event["method"] in {"plan", "task_plan", "goals"}]
+    generation = [event for event in observer.actor_calls if event["method"] == "goals"]
     states = [checkpoint["values"] for checkpoint in record["checkpoints"]]
-    if version == "v3":
-        goals = [goal for state in states for goal in state.get("run", {}).get("goals", [])]
-        parsed = bool(goals)
-        unsupported = any(goal.get("kind") == "unsupported" for goal in goals)
-        compiled = any(event.get("type") in {"read_succeeded", "awaiting_approval", "write_attempt"}
-                       for state in states for event in state.get("run", {}).get("events", []))
-    else:
-        parsed = any(state.get("task_plan") for state in states)
-        unsupported = any((state.get("intent_plan") or {}).get("intent") == "unsupported" for state in states)
-        compiled = any((state.get("validation_result") or {}).get("status") == "allow" for state in states)
+    goals = [goal for state in states for goal in state.get("run", {}).get("goals", [])]
+    parsed = bool(goals)
+    unsupported = any(goal.get("kind") == "unsupported" for goal in goals)
+    compiled = any(event.get("type") in {"read_succeeded", "awaiting_approval", "write_attempt"}
+                   for state in states for event in state.get("run", {}).get("events", []))
     returned = any(event["status"] == "returned" for event in generation)
     record["milestones"] = {"graphEntered": entered, "generationCalls": len(generation),
                              "generationFailed": any(event["status"] == "error" for event in generation)
@@ -624,8 +723,8 @@ def _protocol(result, *, official=False, adjudication_ready=False):
     runs = result.get("runs", [])
     repeats = {run.get("repeat", 1) for run in runs}
     expected = {case["id"] for case in result["contract"]["cases"]}
-    both60 = len(expected) == 60 and bool(repeats) and all(
-        {run["version"] for run in runs if run.get("repeat", 1) == repeat} == {"v2", "v3"}
+    full60 = len(expected) == 60 and bool(repeats) and all(
+        {run["version"] for run in runs if run.get("repeat", 1) == repeat} == {"v3"}
         for repeat in repeats)
     complete = result.get("runState") == "complete" and bool(runs) and all(
         len(run["results"]) == len(expected)
@@ -634,8 +733,8 @@ def _protocol(result, *, official=False, adjudication_ready=False):
         for run in runs)
     unchanged = bool(result.get("codeSnapshotAfter")) and result.get("codeSnapshotBefore") == result["codeSnapshotAfter"]
     blockers = []
-    if not both60:
-        blockers.append("both_versions_full60_required")
+    if not full60:
+        blockers.append("v3_full60_required")
     if not complete:
         blockers.append("run_incomplete")
     if not unchanged:
@@ -655,7 +754,7 @@ def _protocol(result, *, official=False, adjudication_ready=False):
         blockers.append("hitl_policy_unsupported_observed")
     if not adjudication_ready:
         blockers.append("adjudication_pending")
-    return {"baseline": "current-code-v2", "comparison": "current-improved-v2-fresh60-vs-current-v3-fresh60",
+    return {"baseline": "v3-only-runtime", "comparison": "current-v3-fresh60",
             "requestedOfficial": official, "executionComplete": complete,
             "adjudicationReady": adjudication_ready,
             "officialComparisonReady": not blockers, "blockers": blockers}
@@ -668,8 +767,8 @@ async def _notify(callback, value, **kwargs):
             await pending
 
 
-async def run_suite(contract, *, router_factory: Callable | None = None, planner_factory: Callable | None = None,
-                    allow_llm=False, versions=("v2", "v3"), case_ids=None, repeats=1,
+async def run_suite(contract, *, planner_factory: Callable | None = None,
+                    allow_llm=False, versions=("v3",), case_ids=None, repeats=1,
                     config: RunConfig | None = None, official=False, adjudication_ready=False,
                     on_start: Callable | None = None, on_case: Callable | None = None):
     """Fresh runs; callbacks receive snapshots and may be synchronous or async.
@@ -680,16 +779,16 @@ async def run_suite(contract, *, router_factory: Callable | None = None, planner
     """
     config = config or RunConfig()
     validate_contract(contract)
-    if not versions or len(set(versions)) != len(versions) or set(versions) - {"v2", "v3"} or repeats < 1:
-        raise ValueError("versions must be unique v2/v3; repeats must be positive")
+    if tuple(versions) != ("v3",) or repeats < 1:
+        raise ValueError("v3-only evaluation requires versions=('v3',) and positive repeats")
     selected = set(case_ids) if case_ids is not None else {case["id"] for case in contract["cases"]}
     if selected - {case["id"] for case in contract["cases"]}:
         raise ValueError("selected case ids are outside contract")
-    if official and (set(versions) != {"v2", "v3"} or len(contract["cases"]) != 60 or len(selected) != 60):
-        raise ValueError("official comparison requires both versions and all 60 cases")
+    if official and (len(contract["cases"]) != 60 or len(selected) != 60):
+        raise ValueError("official evaluation requires all 60 v3 cases")
     if official and not contract.get("readiness", {}).get("executionReady", contract.get("officialComparisonReady", False)):
         raise ValueError("official comparison requires an execution-ready contract")
-    factories = {"v2": router_factory, "v3": planner_factory}
+    factories = {"v3": planner_factory}
     missing = [version for version in versions if factories[version] is None]
     if missing and not allow_llm:
         raise ValueError("inject factories or explicitly enable --allow-llm")
@@ -709,9 +808,7 @@ async def run_suite(contract, *, router_factory: Callable | None = None, planner
         with offline_network_guard(not allow_llm):
             await _notify(on_start, result)
             if missing:
-                paid = dict(zip(("v2", "v3"), paid_factories(config)))
-                for version in missing:
-                    factories[version] = paid[version]
+                factories["v3"] = paid_factories(config)
             for repeat in range(1, repeats + 1):
                 order = versions if repeat % 2 else tuple(reversed(versions))
                 for version in order:
@@ -790,7 +887,7 @@ def recover_journal(path, contract=None):
     runs = {}
     for item in source["plannedRuns"]:
         key = (item["version"], item["repeat"])
-        if key in runs or key[0] not in {"v2", "v3"} or type(key[1]) is not int or key[1] < 1:
+        if key in runs or key[0] != "v3" or type(key[1]) is not int or key[1] < 1:
             raise ValueError("invalid journal version/repeat")
         runs[key] = {**item, "results": []}
     complete, seen = False, set()
@@ -820,7 +917,7 @@ def recover_journal(path, contract=None):
 
 
 def rescore(source, contract=None):
-    """Pure saved-evidence scoring; no fixture, graph, router or model execution."""
+    """Pure saved-evidence scoring; no fixture, graph, planner or model execution."""
     if source.get("schemaVersion") != SCHEMA:
         raise ValueError("use the existing T21 rescorer for legacy artifacts")
     contract = deepcopy(contract if contract is not None else source["contract"])
@@ -882,7 +979,7 @@ def main(argv=None):
     parser.add_argument("--output", type=Path)
     parser.add_argument("--journal", type=Path, help="run journal; default: <output>.journal.jsonl")
     parser.add_argument("--cases", help="comma-separated IDs; omitted cases remain in denominator")
-    parser.add_argument("--versions", nargs="+", choices=("v2", "v3"), default=["v2", "v3"])
+    parser.add_argument("--versions", nargs="+", choices=("v3",), default=["v3"])
     parser.add_argument("--repeats", type=int, default=1)
     parser.add_argument("--model", default="gpt-5.6-luna")
     parser.add_argument("--reasoning-effort", choices=("none", "low", "medium", "high", "xhigh", "max"), default="none")
@@ -928,8 +1025,8 @@ def main(argv=None):
             if args.mode == "dry":
                 payload = {"mode": "dry", "total": len(contract["cases"]), "newModelCalls": 0,
                            "officialComparisonReady": False,
-                           "baseline": "current-code-v2",
-                           "blockers": ["both_versions_full60_required", "adjudication_pending", *contract.get("blockers", [])],
+                            "baseline": "v3-only-runtime",
+                            "blockers": ["v3_full60_required", "adjudication_pending", *contract.get("blockers", [])],
                            "referenceNow": REFERENCE_NOW.isoformat(), "fixtureProfile": contract["fixtureProfile"],
                            "contractSha256": digest(contract)}
             else:

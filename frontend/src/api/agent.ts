@@ -141,17 +141,6 @@ export interface AgentTodoCandidate {
 export type AgentResponseData = AgentNoticeData | AgentPlannerData
   | AgentDeadlineResultData | AgentScheduleAnalysisResultData | Record<string, unknown> | null;
 
-export interface AgentToolCall {
-  tool: string;
-  operation: string;
-  args: Record<string, unknown>;
-  depends_on?: string[];
-}
-
-export interface AgentToolPlan {
-  calls: AgentToolCall[];
-}
-
 export interface AgentResponse {
   intent: AgentIntent;
   tool: string | null;
@@ -161,7 +150,6 @@ export interface AgentResponse {
   status: AgentStatus;
   threadId?: string | null;
   pendingQuestion?: string | null;
-  toolPlan?: AgentToolPlan | null;
   evidence?: Array<Record<string, unknown>>;
 }
 
@@ -169,8 +157,6 @@ export interface AgentRequestOptions {
   threadId?: string;
   resume?: unknown;
 }
-
-export type AgentGraphVersion = 'v1' | 'v2' | 'v3';
 
 export type AgentV3Resume = { interruptId: string } & (
   | { fields: Record<string, unknown> }
@@ -188,7 +174,6 @@ export interface AgentThread {
   createdAt: string;
   updatedAt: string;
   messageCount: number;
-  graphVersion?: AgentGraphVersion;
 }
 
 export type AgentChatMessageRole = 'human' | 'ai' | 'tool';
@@ -231,7 +216,7 @@ export async function askSerinderAgent(
 
   let response: Response;
   try {
-    response = await fetch(new URL('/v1/agent/query', agentBaseUrl()).toString(), {
+    response = await fetch(new URL('/agent/query', agentBaseUrl()).toString(), {
       method: 'POST',
       credentials: 'include',
       headers: { 'Content-Type': 'application/json' },
@@ -257,9 +242,7 @@ export async function askSerinderAgent(
     if (!result || typeof result.answer !== 'string' || typeof result.intent !== 'string') {
       throw new Error('invalid agent response');
     }
-    if (result.metadata?.graphVersion === 'v3' && !isAgentStatus(result.status)) {
-      throw new Error('missing or invalid v3 status');
-    }
+    if (!isAgentStatus(result.status)) throw new Error('missing or invalid v3 status');
     return {
       intent: result.intent as AgentIntent,
       tool: typeof result.tool === 'string' ? result.tool : null,
@@ -269,7 +252,6 @@ export async function askSerinderAgent(
       status: result.status ?? 'completed',
       threadId: result.threadId ?? null,
       pendingQuestion: result.pendingQuestion ?? null,
-      toolPlan: result.toolPlan ?? null,
       evidence: result.evidence ?? [],
     };
   } catch (cause) {
@@ -279,17 +261,16 @@ export async function askSerinderAgent(
 
 /** 채팅방 목록을 계정별로 읽는다. 대화 본문과 분리해 새로고침에도 방을 복원한다. */
 export async function listAgentThreads(): Promise<AgentThread[]> {
-  const result = await requestAgentJson<unknown>('/v1/agent/threads', { method: 'GET' });
+  const result = await requestAgentJson<unknown>('/agent/threads', { method: 'GET' });
   if (!Array.isArray(result)) throw new AgentRequestError('채팅방 목록 형식이 올바르지 않아요.', 'INVALID_RESPONSE');
   return result.filter(isAgentThread);
 }
 
 /** 독립적인 threadId를 가진 새 채팅방을 만든다. */
-export async function createAgentThread(title?: string, graphVersion?: AgentGraphVersion): Promise<AgentThread> {
-  const body: { title?: string; graphVersion?: AgentGraphVersion } = {};
+export async function createAgentThread(title?: string): Promise<AgentThread> {
+  const body: { title?: string } = {};
   if (title?.trim()) body.title = title.trim();
-  if (graphVersion) body.graphVersion = graphVersion;
-  const result = await requestAgentJson<unknown>('/v1/agent/threads', {
+  const result = await requestAgentJson<unknown>('/agent/threads', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(body),
@@ -311,7 +292,7 @@ export async function renameAgentThread(threadId: string, title: string): Promis
     throw new AgentRequestError('채팅방 이름을 입력해 주세요.', 'REQUEST_FAILED');
   }
   const result = await requestAgentJson<unknown>(
-    `/v1/agent/threads/${encodeURIComponent(normalized)}`,
+    `/agent/threads/${encodeURIComponent(normalized)}`,
     {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
@@ -326,7 +307,7 @@ export async function renameAgentThread(threadId: string, title: string): Promis
 export async function deleteAgentThread(threadId: string): Promise<void> {
   const normalized = threadId.trim();
   if (!normalized) throw new AgentRequestError('채팅방을 선택해 주세요.', 'REQUEST_FAILED');
-  await requestAgentVoid(`/v1/agent/threads/${encodeURIComponent(normalized)}`, { method: 'DELETE' });
+  await requestAgentVoid(`/agent/threads/${encodeURIComponent(normalized)}`, { method: 'DELETE' });
 }
 
 /** 선택한 방의 Human/Tool/AI 메시지를 시간순으로 복원한다. */
@@ -334,7 +315,7 @@ export async function getAgentThreadMessages(threadId: string): Promise<AgentCha
   const normalized = threadId.trim();
   if (!normalized) throw new AgentRequestError('채팅방을 선택해 주세요.', 'REQUEST_FAILED');
   const result = await requestAgentJson<unknown>(
-    `/v1/agent/threads/${encodeURIComponent(normalized)}/messages`,
+    `/agent/threads/${encodeURIComponent(normalized)}/messages`,
     { method: 'GET' },
   );
   if (!Array.isArray(result)) throw new AgentRequestError('대화 기록 형식이 올바르지 않아요.', 'INVALID_RESPONSE');

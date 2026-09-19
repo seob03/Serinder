@@ -1,8 +1,7 @@
 """Serinder Agent의 FastAPI 조립 지점.
 
-요청에서 세션 Cookie와 thread id를 읽고, 설정된 router·backend client·MemorySaver를
-그래프에 주입한다. 실제 의도 판단이나 도구 실행은 ``graph.py``/``graph_impl.py``가
-담당하므로 이 파일은 HTTP 수명주기와 인증 경계에 집중한다.
+요청에서 세션 Cookie와 thread id를 읽고, 설정된 v3 planner·backend client·
+MemorySaver를 그래프에 주입한다. 이 파일은 HTTP 수명주기와 인증 경계에 집중한다.
 """
 
 from __future__ import annotations
@@ -20,9 +19,8 @@ from langgraph.checkpoint.memory import MemorySaver
 from .backend_client import BackendClient
 from .config import Settings
 from .chat_store import ChatStore, owner_key_from_cookie
-from .graph_versions import run_agent_version
+from .graph_v3 import run_agent_v3
 from .models import AgentMessage, AgentQueryRequest, AgentResponse, AgentThread, AgentThreadCreateRequest
-from .router import create_question_router
 from .v3.planner import create_v3_planner
 
 
@@ -48,7 +46,6 @@ def configure_agent_logging() -> None:
 def create_app(
     backend_client: BackendClient | None = None,
     settings: Settings | None = None,
-    router=None,
     chat_store: ChatStore | None = None,
     v3_planner=None,
 ) -> FastAPI:
@@ -61,11 +58,10 @@ def create_app(
         active_settings.backend_timeout_seconds,
     )
     owns_client = backend_client is None
-    active_router = router or create_question_router(active_settings)
     active_chat_store = chat_store or ChatStore(_chat_db_path(active_settings))
     owns_chat_store = chat_store is None
 
-    # 테스트에서는 client/router를 직접 주입할 수 있고, 운영 앱만 자체 client를
+    # 테스트에서는 client/planner를 직접 주입할 수 있고, 운영 앱만 자체 client를
     # 생성한다. 이 구분 덕분에 테스트가 실제 네트워크에 의존하지 않는다.
     @asynccontextmanager
     async def lifespan(app: FastAPI):
@@ -90,7 +86,6 @@ def create_app(
         allow_headers=["*"],
     )
     app.state.backend_client = active_client
-    app.state.router = active_router
     app.state.v3_planner = v3_planner if v3_planner is not None else create_v3_planner(active_settings)
     # MemorySaver는 thread_id별 상태를 프로세스 메모리에 보존한다. 서버 재시작
     # 뒤까지 영구 보존하려면 이 지점을 DB checkpointer로 교체하면 된다.
@@ -103,7 +98,7 @@ def create_app(
 
         return {"status": "ok"}
 
-    @app.post("/v1/agent/query", response_model=AgentResponse)
+    @app.post("/agent/query", response_model=AgentResponse)
     async def query_agent(payload: AgentQueryRequest, request: Request) -> AgentResponse:
         """브라우저 Cookie를 그래프에 전달하고 질문 또는 HITL resume을 실행한다."""
 
@@ -111,7 +106,7 @@ def create_app(
         if payload.resume is not None:
             if not payload.thread_id:
                 raise HTTPException(status_code=422, detail="재개할 채팅방 식별자가 필요합니다.")
-            # A deleted/unknown conversation must never become a new v1 run.
+            # 삭제됐거나 알 수 없는 대화는 새 실행으로 복구하지 않는다.
             thread = active_chat_store.get_thread(owner_key, payload.thread_id)
         else:
             thread = _thread_for_query(
@@ -150,19 +145,13 @@ def create_app(
                 message_id=record.get("id"),
             )
 
-        v3_kwargs = {}
-        if thread.graph_version == "v3":
-            v3_kwargs = {
-                "planner": app.state.v3_planner,
-                "journal": active_chat_store.v3_journal,
-                "owner": owner_key,
-            }
-        response = await run_agent_version(
-            thread.graph_version,
+        response = await run_agent_v3(
             payload.question,
             cookie,
             app.state.backend_client,
-            router=app.state.router,
+            planner=app.state.v3_planner,
+            journal=active_chat_store.v3_journal,
+            owner=owner_key,
             checkpointer=app.state.checkpointer,
             # The HTTP layer creates the room before execution. Pass that
             # concrete id into MemorySaver so graph state and SQLite history
@@ -172,7 +161,6 @@ def create_app(
             history=[message.model_dump(by_alias=True, mode="json") for message in previous_messages],
             message_id=request_message_id,
             message_sink=persist_graph_message,
-            **v3_kwargs,
         )
         # An interrupt or an exceptional graph run has no final AIMessage. Keep
         # the visible Agent response in the same message stream in that case;
@@ -188,7 +176,7 @@ def create_app(
         )
         return response
 
-    @app.get("/v1/agent/threads", response_model=list[AgentThread])
+    @app.get("/agent/threads", response_model=list[AgentThread])
     async def list_agent_threads(request: Request) -> list[AgentThread]:
         """로그인한 계정의 채팅방 목록을 최근 사용 순으로 반환."""
 
@@ -196,7 +184,7 @@ def create_app(
         return active_chat_store.list_threads(owner_key)
 
     @app.post(
-        "/v1/agent/threads",
+        "/agent/threads",
         response_model=AgentThread,
         status_code=status.HTTP_201_CREATED,
     )
@@ -210,10 +198,9 @@ def create_app(
         return active_chat_store.create_thread(
             owner_key,
             title=payload.title,
-            graph_version=payload.graph_version,
         )
 
-    @app.get("/v1/agent/threads/{thread_id}/messages", response_model=list[AgentMessage])
+    @app.get("/agent/threads/{thread_id}/messages", response_model=list[AgentMessage])
     async def list_agent_messages(thread_id: str, request: Request) -> list[AgentMessage]:
         """선택한 채팅방의 Human/Tool/AI 메시지를 오래된 순으로 반환."""
 
@@ -222,7 +209,7 @@ def create_app(
             raise HTTPException(status_code=404, detail="채팅방을 찾을 수 없습니다.")
         return active_chat_store.list_messages(owner_key, thread_id)
 
-    @app.patch("/v1/agent/threads/{thread_id}", response_model=AgentThread)
+    @app.patch("/agent/threads/{thread_id}", response_model=AgentThread)
     async def rename_agent_thread(
         thread_id: str,
         payload: AgentThreadCreateRequest,
@@ -238,7 +225,7 @@ def create_app(
             raise HTTPException(status_code=404, detail="채팅방을 찾을 수 없습니다.")
         return renamed
 
-    @app.delete("/v1/agent/threads/{thread_id}", status_code=status.HTTP_204_NO_CONTENT)
+    @app.delete("/agent/threads/{thread_id}", status_code=status.HTTP_204_NO_CONTENT)
     async def delete_agent_thread(thread_id: str, request: Request) -> None:
         """채팅방과 대화 기록을 삭제."""
 

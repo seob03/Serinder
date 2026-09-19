@@ -83,7 +83,7 @@ def _returned_output(item: Any) -> Any:
 
 
 def _public_data(data: Any) -> list:
-    """Unwrap actual v2 step outputs / v3 result outputs without routing labels."""
+    """Unwrap persisted execution outputs without routing labels."""
     if data is None:
         return []
     envelope = None
@@ -289,14 +289,28 @@ def _validate_review(source: dict, review: dict, packet: dict, mapping: dict) ->
     return decisions
 
 
+def _adjudicate_manual(score, decisions):
+    """수동 의무만 해소하고 자동 실패와 증거 누락은 보존한다."""
+
+    result = deepcopy(score)
+    for decision in decisions:
+        if decision["verdict"] == "unverifiable":
+            continue
+        marker = "manual_review:" + decision["criterionId"]
+        for assessment in (result, result["outcome"]):
+            assessment["unverifiable"] = [item for item in assessment["unverifiable"] if item != marker]
+            if decision["verdict"] == "fail":
+                assessment["failures"].append("manual_review_failed:" + decision["criterionId"])
+            assessment["verdict"] = "fail" if assessment["failures"] else (
+                "unverifiable" if assessment["unverifiable"] else "pass")
+            assessment["passed"] = assessment["verdict"] == "pass"
+    return result
+
+
 def apply_manual_review(source: dict, review: dict) -> dict:
     """Validate the entire review, then apply only manual policy to a copy."""
     packet, mapping = _packet_and_mapping(source)
     decisions = _validate_review(source, review, packet, mapping)
-    # Existing policy owns fail/unknown precedence. Importing it creates no actor,
-    # model or fixture; never import the CLI runner (which imports this module).
-    from evaluate_outcome_e2e import _adjudicate_manual
-
     result = deepcopy(source)
     result.update(mode="blinded-manual-review", newModelCalls=0, manualReview=deepcopy(review),
                   manualReviewProvenance={

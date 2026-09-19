@@ -8,7 +8,7 @@ from test_graph_v3_execution import ScriptedPlanner, FixtureBackendClient, invok
 
 
 def test_fixture_calendar_adapter_accepts_date_only_deadlines():
-    from evaluate_fixture_e2e import _dt
+    from v3_fixture import _dt
     assert _dt('2026-09-11').isoformat() == '2026-09-11T00:00:00+09:00'
 
 

@@ -32,7 +32,7 @@ it('loads chat rooms with the same cookie credentials as Agent queries', async (
   const rooms = await listAgentThreads();
 
   expect(rooms[0].threadId).toBe('thread-1');
-  expect(fetchMock.mock.calls[0][0]).toBe('http://localhost:8200/v1/agent/threads');
+  expect(fetchMock.mock.calls[0][0]).toBe('http://localhost:8200/agent/threads');
   expect(fetchMock.mock.calls[0][1]).toMatchObject({ method: 'GET', credentials: 'include' });
 });
 
@@ -61,7 +61,7 @@ it('creates a room and fetches typed messages', async () => {
   expect(room.threadId).toBe('thread-2');
   expect(messages[0].role).toBe('human');
   expect(fetchMock.mock.calls[0][1]).toMatchObject({ method: 'POST', credentials: 'include' });
-  expect(fetchMock.mock.calls[1][0]).toBe('http://localhost:8200/v1/agent/threads/thread-2/messages');
+  expect(fetchMock.mock.calls[1][0]).toBe('http://localhost:8200/agent/threads/thread-2/messages');
 });
 
 it('renames a room and accepts an empty 204 delete response', async () => {
@@ -83,12 +83,12 @@ it('renames a room and accepts an empty 204 delete response', async () => {
   expect(fetchMock.mock.calls[1][1]).toMatchObject({ method: 'DELETE', credentials: 'include' });
 });
 
-it('creates a v3 room with an optional graph version while preserving the default request', async () => {
+it('creates a room without exposing an obsolete graph selector', async () => {
   const room = { threadId: 'v3-room', title: 'v3', createdAt: '2026-09-17T00:00:00Z',
-    updatedAt: '2026-09-17T00:00:00Z', messageCount: 0, graphVersion: 'v3' };
+    updatedAt: '2026-09-17T00:00:00Z', messageCount: 0 };
   fetchMock.mockImplementation(() => Promise.resolve(new Response(JSON.stringify(room), { status: 201 })));
-  expect((await createAgentThread(' v3 ', 'v3')).graphVersion).toBe('v3');
-  expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({ title: 'v3', graphVersion: 'v3' });
+  expect(await createAgentThread(' v3 ')).toEqual(room);
+  expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({ title: 'v3' });
   await createAgentThread();
   expect(JSON.parse(fetchMock.mock.calls[1][1].body)).toEqual({});
 });

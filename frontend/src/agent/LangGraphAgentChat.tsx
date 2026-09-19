@@ -318,38 +318,23 @@ export function LangGraphAgentChat({ threadSidebarMount }: {
 }
 
 function buildResume(response: AgentResponse | undefined, submitted: string, override?: unknown): unknown {
-  if (response?.metadata.graphVersion === 'v3') {
-    if (!response.threadId || !['needs_input', 'awaiting_approval'].includes(response.status)) return undefined;
-    const interruptId = response.metadata.interruptId;
-    if (typeof interruptId !== 'string' || !interruptId.trim()) {
-      throw new AgentRequestError('입력 요청 식별자가 없어요. 대화 기록을 다시 불러와 주세요.', 'INVALID_RESPONSE');
-    }
-    if (override && typeof override === 'object') return { ...override, interruptId };
-    let reply: AgentV3Resume = { interruptId, text: submitted };
-    const intentChange = /^(?:요청|의도)\s*변경\s*:\s*(.+)$/s.exec(submitted);
-    if (submitted === '취소') reply = { interruptId, cancel: true };
-    else if (intentChange) reply = { interruptId, intentChange: intentChange[1].trim() };
-    else if (response.metadata.pendingKind === 'approval') {
-      const approved = parseApproval(submitted);
-      if (approved !== undefined) reply = { interruptId, approved };
-    } else if (response.metadata.pendingKind === 'selection' && /^[1-9]\d*\s*(?:번)?$/.test(submitted)) {
-      reply = { interruptId, selection: Number.parseInt(submitted, 10) };
-    }
-    return reply;
+  if (!response?.threadId || !['needs_input', 'awaiting_approval'].includes(response.status)) return undefined;
+  const interruptId = response.metadata.interruptId;
+  if (typeof interruptId !== 'string' || !interruptId.trim()) {
+    throw new AgentRequestError('입력 요청 식별자가 없어요. 대화 기록을 다시 불러와 주세요.', 'INVALID_RESPONSE');
   }
-  if (override !== undefined) return override;
-  if (!response || !response.status || !response.threadId) return undefined;
-  if (response.status === 'awaiting_approval') {
+  if (override && typeof override === 'object') return { ...override, interruptId };
+  let reply: AgentV3Resume = { interruptId, text: submitted };
+  const intentChange = /^(?:요청|의도)\s*변경\s*:\s*(.+)$/s.exec(submitted);
+  if (submitted === '취소') reply = { interruptId, cancel: true };
+  else if (intentChange) reply = { interruptId, intentChange: intentChange[1].trim() };
+  else if (response.metadata.pendingKind === 'approval') {
     const approval = parseApproval(submitted);
-    return approval === undefined ? submitted : { approved: approval };
+    if (approval !== undefined) reply = { interruptId, approved: approval };
+  } else if (response.metadata.pendingKind === 'selection' && /^[1-9]\d*\s*(?:번)?$/.test(submitted)) {
+    reply = { interruptId, selection: Number.parseInt(submitted, 10) };
   }
-  if (response.status === 'needs_input') {
-    if (response.metadata.selectionType === 'todo') return { selection: submitted };
-    const fields = response.metadata.missingFields;
-    if (Array.isArray(fields) && fields.length === 1) return submitted;
-    return { message: submitted };
-  }
-  return undefined;
+  return reply;
 }
 
 function parseApproval(value: string): boolean | undefined {
@@ -459,12 +444,9 @@ function responseFromMessage(message: AgentChatMessage): AgentResponse | undefin
     answer: candidate.answer,
     data: candidate.data ?? null,
     metadata: candidate.metadata && typeof candidate.metadata === 'object' ? candidate.metadata : {},
-    status: candidate.metadata?.graphVersion === 'v3'
-      ? (isAgentStatus(candidate.status) ? candidate.status : 'error')
-      : candidate.status || 'completed',
+    status: isAgentStatus(candidate.status) ? candidate.status : 'error',
     threadId: candidate.threadId ?? message.threadId,
     pendingQuestion: candidate.pendingQuestion ?? null,
-    toolPlan: candidate.toolPlan ?? null,
     evidence: candidate.evidence ?? [],
   };
 }
@@ -521,10 +503,10 @@ function AgentExchangeView({ exchange, followUpDisabled, onFollowUp }: {
       {response && !isFollowUp && <AgentResult response={response} />}
       {response && isFollowUp && response.status === 'needs_input' && inputSchema && (
         <AgentFieldsForm formId={exchange.id} schema={inputSchema} disabled={followUpDisabled} onSubmit={(value, fields) =>
-          onFollowUp(value, response.metadata.graphVersion === 'v3' ? buildV3FieldsResume(value, fields) : fields)} />
+          onFollowUp(value, buildV3FieldsResume(value, fields))} />
       )}
       {response && isFollowUp && <TodoCandidatePicker response={response} disabled={followUpDisabled} onSelect={onFollowUp} />}
-      {response?.metadata.graphVersion === 'v3' && isFollowUp && <small>
+      {response && isFollowUp && <small>
         취소하려면 “취소”, 요청을 바꾸려면 “요청 변경: 새 요청”을 입력해 주세요.
       </small>}
     </div>
@@ -647,9 +629,8 @@ function TodoCandidatePicker({ response, disabled, onSelect }: {
   const [requeryOpen, setRequeryOpen] = useState(false);
   const [requery, setRequery] = useState('');
   const candidates = getTodoCandidates(response);
-  const isV3 = response.metadata.graphVersion === 'v3';
-  const isNotice = isV3 && response.metadata.selectionType === 'notice';
-  const allowRequery = isV3 && response.status === 'needs_input'
+  const isNotice = response.metadata.selectionType === 'notice';
+  const allowRequery = response.status === 'needs_input'
     && response.metadata.pendingKind === 'selection' && response.metadata.allowRequery === true;
   if ((!isNotice && response.metadata.selectionType !== 'todo') || (candidates.length === 0 && !allowRequery)) return null;
   return <section className="agent-todo-candidates" aria-label={isNotice ? '공지 선택지' : 'Todo 선택지'}>
@@ -657,7 +638,7 @@ function TodoCandidatePicker({ response, disabled, onSelect }: {
     <ol>
       {candidates.map((candidate) => <li key={candidate.choice}>
         <button type="button" disabled={disabled} onClick={() => onSelect(`${candidate.choice}번`,
-          isV3 ? { selection: candidate.choice } : undefined)}>
+          { selection: candidate.choice })}>
           <span className="agent-todo-candidate-choice" aria-hidden="true">{candidate.choice}</span>
           <span className="agent-todo-candidate-copy">
             <strong>{candidate.title}</strong>
@@ -690,7 +671,7 @@ function TodoCandidatePicker({ response, disabled, onSelect }: {
 }
 
 function getTodoCandidates(response: AgentResponse): AgentTodoCandidate[] {
-  const raw = response.metadata.graphVersion === 'v3' ? response.metadata.candidates : response.metadata.candidateOptions;
+  const raw = response.metadata.candidates;
   if (!Array.isArray(raw)) return [];
   return raw.filter((candidate): candidate is AgentTodoCandidate => Boolean(
     candidate && typeof candidate === 'object'
@@ -704,25 +685,10 @@ function formatCandidateLocation(candidate: AgentTodoCandidate): string {
 }
 
 function AgentResult({ response }: { response: AgentResponse }) {
-  if (response.metadata.graphVersion === 'v3' && isResultRecord(response.data) && Array.isArray(response.data.results)) {
+  if (isResultRecord(response.data) && Array.isArray(response.data.results)) {
     return <div className="agent-composite-results">
       {response.data.results.map((result, index) => <V3ToolResult key={index} result={result} />)}
     </div>;
-  }
-  if ((response.intent === 'notice_list' || response.intent === 'notice_search') && isNoticeData(response.data)) {
-    return <NoticeResult data={response.data} />;
-  }
-  if (response.intent === 'planner_list' && isPlannerData(response.data)) {
-    return <PlannerResult data={response.data} />;
-  }
-  if (response.intent === 'deadline_summary' && isDeadlineResultData(response.data)) {
-    return <DeadlineResult data={response.data} />;
-  }
-  if (response.intent === 'schedule_analysis' && isScheduleAnalysisResultData(response.data)) {
-    return <ScheduleAnalysisResult data={response.data} />;
-  }
-  if (response.intent === 'composite_read' && isCompositeResultData(response.data)) {
-    return <CompositeResult data={response.data} />;
   }
   return null;
 }
@@ -891,21 +857,6 @@ function AnalysisGroup({ label, empty, items }: { label: string; empty: string; 
   </section>;
 }
 
-function CompositeResult({ data }: { data: CompositeResultData }) {
-  return <div className="agent-composite-results">
-    {Array.isArray(data.notices) && <NoticeResult data={{ notices: data.notices, lastSyncedAt: null }} />}
-    {isPlannerData(data.planner) && <PlannerResult data={data.planner} />}
-    {isDeadlineSummary(data.deadlineSummary) && <DeadlineResult data={{
-      planner: isPlannerData(data.planner) ? data.planner : undefined,
-      deadlineSummary: data.deadlineSummary,
-    }} />}
-    {isScheduleAnalysis(data.scheduleAnalysis) && <ScheduleAnalysisResult data={{
-      planner: isPlannerData(data.planner) ? data.planner : undefined,
-      scheduleAnalysis: data.scheduleAnalysis,
-    }} />}
-  </div>;
-}
-
 function isNoticeData(data: AgentResponse['data']): data is AgentNoticeData {
   return Boolean(data && typeof data === 'object' && 'notices' in data && Array.isArray(data.notices));
 }
@@ -932,22 +883,6 @@ function isScheduleAnalysis(data: unknown): data is AgentScheduleAnalysis {
 function isScheduleAnalysisResultData(data: AgentResponse['data']): data is AgentScheduleAnalysisResultData {
   return Boolean(data && typeof data === 'object'
     && isScheduleAnalysis((data as { scheduleAnalysis?: unknown }).scheduleAnalysis));
-}
-
-interface CompositeResultData extends Record<string, unknown> {
-  notices?: AgentNotice[];
-  planner?: AgentPlannerData;
-  deadlineSummary?: AgentDeadlineResultData['deadlineSummary'];
-  scheduleAnalysis?: AgentScheduleAnalysis;
-}
-
-function isCompositeResultData(data: AgentResponse['data']): data is CompositeResultData {
-  if (!data || typeof data !== 'object') return false;
-  const candidate = data as CompositeResultData;
-  return Array.isArray(candidate.notices)
-    || isPlannerData(candidate.planner)
-    || isDeadlineSummary(candidate.deadlineSummary)
-    || isScheduleAnalysis(candidate.scheduleAnalysis);
 }
 
 function formatConflict(conflict: { date?: string | null; items?: unknown[]; [key: string]: unknown }): string {

@@ -20,12 +20,12 @@ class Settings(BaseSettings):
     # Agent가 사용자 데이터의 원본으로 호출할 Java API 주소다.
     java_backend_url: str = "http://localhost:8080"
     backend_timeout_seconds: float = 10.0
-    # API 키가 없으면 LLM 대신 deterministic fallback router를 사용한다.
+    # API 키가 없으면 v3 planner를 생성하지 않고 요청을 명시적으로 실패시킨다.
     openai_api_key: str | None = None
-    # Luna is the cost-sensitive model used for high-volume intent routing.
+    # Luna is the cost-sensitive model used for v3 planning.
     # Override with OPENAI_AGENT_MODEL when a different model is needed.
     openai_agent_model: str = "gpt-5.6-luna"
-    # 복합 계획만 별도 추론 예산으로 비교한다. 다른 역할 설정은 유지한다.
+    # v3 planning의 추론 예산이다. 환경 변수 이름은 기존 배포 호환을 유지한다.
     openai_task_planner_reasoning_effort: Literal["none", "low", "medium", "high", "xhigh", "max"] = "none"
     cors_origins: str = "http://localhost:5173,http://127.0.0.1:5173"
     # SQLite chat history path. Relative paths are resolved from the Agent dir.

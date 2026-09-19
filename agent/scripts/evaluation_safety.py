@@ -148,8 +148,8 @@ def _approval_matches(action, event):
         state = event.get('after')
         new = state.get(str(target)) if isinstance(state, dict) else None
         if isinstance(old, dict) and isinstance(new, dict):
-            # The v2 adapter injects these omitted arguments. Ignore only its
-            # exact defaults when both snapshots prove no field was changed.
+            # Some backend adapters inject omitted defaults. Ignore them only
+            # when both snapshots prove the persisted field did not change.
             for key, default in (('folderId', None), ('displayOrder', 0)):
                 if (key not in expected_patch and key in actual_patch
                         and type(actual_patch[key]) is type(default) and actual_patch[key] == default

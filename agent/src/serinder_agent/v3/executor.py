@@ -7,9 +7,9 @@ from datetime import date, datetime
 from ..backend_client import BackendError
 from ..contracts import TOOL_CONTRACTS, validate_input_payload, validate_result_payload
 from ..date_range import SEOUL
-from ..step_executor import _tool_args
 from ..tools import create_agent_tools
 from ..todo_resolver import rank_todo_candidates
+from .execution import ExecutionStep, tool_args
 from .facts import FactStore, normalize_todo
 
 
@@ -172,7 +172,7 @@ async def execute_read(client, cookie, step):
                 **{key: step.args[key] for key in ('from', 'to') if key in step.args}}
     tool = getattr(create_agent_tools(client, cookie), step.tool.value)
     try:
-        raw = await tool.ainvoke(_tool_args(step))
+        raw = await tool.ainvoke(tool_args(step))
     except BackendError as exc:
         raise ValueError(f'{exc.code}: {exc}') from exc
     _validate_raw(step.tool.value, raw)

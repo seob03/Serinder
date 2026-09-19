@@ -5,7 +5,7 @@ from datetime import datetime, timedelta
 
 import pytest
 
-from serinder_agent.task_plan import TaskStep
+from serinder_agent.v3.execution import ExecutionStep
 from serinder_agent.v3.journal import MutationJournal, payload_fingerprint
 from serinder_agent.v3 import mutations
 
@@ -24,7 +24,7 @@ TODO = {
 def step(operation="update", **args):
     schedule = operation in {"place", "move", "resize", "remove"}
     defaults = {} if operation == "create" else {"todoId" if schedule else "itemId": "todo-1"}
-    return TaskStep(id="step-1", tool="schedule_mutation" if schedule else "todo_mutation",
+    return ExecutionStep(id="step-1", tool="schedule_mutation" if schedule else "todo_mutation",
                     operation=operation, args=defaults | args, requiresApproval=True)
 
 

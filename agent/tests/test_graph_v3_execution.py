@@ -7,7 +7,7 @@ import pytest
 from langgraph.checkpoint.memory import MemorySaver
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'scripts'))
-from evaluate_fixture_e2e import FixtureBackendClient
+from v3_fixture import FixtureBackendClient
 
 
 class ScriptedPlanner:

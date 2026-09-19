@@ -9,7 +9,7 @@ from datetime import datetime, timedelta
 from ..contracts import input_model_for
 from ..date_range import SEOUL as _SEOUL
 from ..models import PlannerRange
-from ..task_plan import TaskStep
+from .execution import ExecutionStep
 from .facts import normalize_todo
 from .journal import MutationJournal, payload_fingerprint
 
@@ -28,7 +28,7 @@ _OUTPUT_STATUS = {
 }
 
 
-def _operation(step: TaskStep) -> str:
+def _operation(step: ExecutionStep) -> str:
     operation = step.operation.value
     if (step.tool.value == "todo_mutation" and operation in _TODO_OPERATIONS) or (
         step.tool.value == "schedule_mutation" and operation in _SCHEDULE_OPERATIONS
@@ -83,7 +83,7 @@ def _normalize(item: dict, *, before: dict | None = None) -> dict:
     return target
 
 
-async def prepare_mutation(client, cookie: str, step: TaskStep) -> dict:
+async def prepare_mutation(client, cookie: str, step: ExecutionStep) -> dict:
     """Bind the target and relevant planner state before asking for approval."""
 
     operation = _operation(step)
@@ -118,7 +118,7 @@ def _replay(record: dict) -> dict:
     return record["result"] or _outcome(record["status"], "mutation_already_attempted")
 
 
-def _payload_and_expected(step: TaskStep, before: dict) -> tuple[dict, dict]:
+def _payload_and_expected(step: ExecutionStep, before: dict) -> tuple[dict, dict]:
     operation = _operation(step)
     model = input_model_for(step.tool, step.operation)
     args = model.model_validate(step.args).model_dump(by_alias=True, exclude_unset=True)
@@ -265,7 +265,7 @@ def _planner_snapshot(planner: object, planner_range: PlannerRange, target_id: s
     return snapshot
 
 
-async def _readback(client, cookie: str, step: TaskStep, before: dict, ids: set[str], response: object, expected: dict) -> dict:
+async def _readback(client, cookie: str, step: ExecutionStep, before: dict, ids: set[str], response: object, expected: dict) -> dict:
     operation = step.operation.value
     if not isinstance(response, dict):
         return _outcome("unknown", "missing_mutation_response")
@@ -337,7 +337,7 @@ def _matches(target: dict, expected: dict, operation: str) -> bool:
 
 
 async def execute_mutation(
-    client, cookie: str, step: TaskStep, *, before: dict, journal: MutationJournal,
+    client, cookie: str, step: ExecutionStep, *, before: dict, journal: MutationJournal,
     owner: str, thread_id: str, run_id: str, action_id: str, approval: dict,
 ) -> dict:
     """Check approval, revalidate, reserve, dispatch once, then verify storage.
