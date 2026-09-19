@@ -33,8 +33,8 @@
       "repositoryRequired": true
     },
     "fixture": {
-      "path": "agent/scripts/evaluate_fixture_e2e.py",
-      "sha256": "2110b3493d58f008ee598a883ef6b6b24d010398093dfff537941f29c1955746",
+      "path": "agent/scripts/v3_fixture.py",
+      "sha256": "5715280ad27b50ce0896cd886839f497b0f104fbbda39194d5c53d412519589a",
       "repositoryRequired": true,
       "previousSha256": "031b8e6f71f70b50d437e5e87b3dbe90d3864f437d46519d8a1bb1c37620a3f0",
       "change": "main 소유 공통 write adapter 교정: _dt offset-naive/date-only Seoul 처리, create/update의 승인 allDay 보존(create Java default true). 두 버전 공통 transport/저장 의미 수정이며 초기 raw world/question 완화 아님. U1 fixture 편집 없음.",
