@@ -1,6 +1,6 @@
 """Execute emitted examples against the production fact and action contracts."""
 from copy import deepcopy
-from datetime import datetime
+from datetime import datetime, timedelta
 import json
 
 import pytest
@@ -14,6 +14,12 @@ from serinder_agent.v3.models import ACTION_ADAPTER, ActionDecision, GoalPlan, R
 def prompt_module():
     from serinder_agent.v3 import prompts
     return prompts
+
+
+def test_extraction_policy_requires_a_single_date_in_the_quote():
+    instructions = prompt_module().prompt_contract()['instructions']
+
+    assert '선택한 날짜 하나만 포함하는 최소 원문 구간' in instructions
 
 
 def restore_context_store(context):
@@ -284,6 +290,199 @@ def test_messages_emit_parseable_examples_and_current_request_as_data():
     assert json.loads(messages[-1].content) == {'context': {**context, 'ready_goals': []}}
 
 
+def test_action_messages_omit_extraction_example_before_notice_detail_exists():
+    module = prompt_module()
+    example = next(
+        item for item in module.few_shots()
+        if item['stage'] == 'action' and item['scenario'] == 'notice_extraction'
+    )
+
+    messages = module.action_messages(example['input']['context'])
+
+    assert len(messages) == 2
+    assert sum(len(message.content) for message in messages) < 8_000
+
+
+def test_notice_action_schema_advances_one_evidence_stage_at_a_time():
+    module = prompt_module()
+    extraction = next(
+        item for item in module.few_shots()
+        if item['stage'] == 'action' and item['scenario'] == 'notice_extraction'
+    )
+    context = deepcopy(extraction['input']['context'])
+    notice_ref = next(ref for ref, fact in context['facts'].items() if fact['kind'] == 'notice')
+    search_ref = 'fact:search-result'
+    context['facts'][search_ref] = {
+        'kind': 'read_result', 'value': {'tool': 'academic_search'},
+        'source': 'search-action', 'confirmed': False,
+    }
+    context['read_proofs'] = {search_ref: {
+        'goal_id': 'notice', 'tool': 'academic_search', 'action_id': 'search-action',
+        'input': {}, 'refs': [notice_ref, search_ref],
+    }}
+
+    mapping = module.action_decision_schema(context).model_json_schema()[
+        'properties']['action']['discriminator']['mapping']
+    assert set(mapping) == {'read_notice'}
+
+    detail_ref = 'fact:detail-result'
+    context['facts'][detail_ref] = {
+        'kind': 'read_result', 'value': {'tool': 'academic_detail'},
+        'source': 'detail-action', 'confirmed': False,
+    }
+    context['read_proofs'][detail_ref] = {
+        'goal_id': 'notice', 'tool': 'academic_detail', 'action_id': 'detail-action',
+        'input': {'noticeId': 'example-notice-seminar'}, 'refs': [notice_ref, detail_ref],
+    }
+
+    mapping = module.action_decision_schema(context).model_json_schema()[
+        'properties']['action']['discriminator']['mapping']
+    assert set(mapping) == {'extract_fact'}
+    messages = module.action_messages(context)
+    assert len(messages) == 4
+    assert json.loads(messages[2].content)['action']['kind'] == 'extract_fact'
+
+
+def test_notice_action_schema_ignores_scalar_from_search_when_detail_needs_date():
+    module = prompt_module()
+    creation = next(
+        item for item in module.few_shots()
+        if item['stage'] == 'action' and item['scenario'] == 'notice_creation'
+    )
+    context = deepcopy(creation['input']['context'])
+    context['done'] = []
+    refs = list(context['facts'])
+    notice_ref = next(ref for ref in refs if context['facts'][ref]['kind'] == 'notice')
+    scalar_ref = next(ref for ref in refs if context['facts'][ref]['kind'] == 'scalar')
+    search_ref = 'fact:search-result'
+    detail_ref = 'fact:detail-result'
+    context['facts'][scalar_ref]['source'] = 'fact:search-notice'
+    context['facts'][search_ref] = {'kind': 'read_result', 'value': {}, 'source': 'search-action'}
+    context['facts'][detail_ref] = {'kind': 'read_result', 'value': {}, 'source': 'detail-action'}
+    context['read_proofs'] = {
+        search_ref: {'goal_id': 'notice', 'tool': 'academic_search', 'action_id': 'search-action',
+                     'input': {}, 'refs': ['fact:search-notice', search_ref]},
+        detail_ref: {'goal_id': 'notice', 'tool': 'academic_detail', 'action_id': 'detail-action',
+                     'input': {'noticeId': 'example-notice-seminar'}, 'refs': [notice_ref, detail_ref]},
+    }
+
+    mapping = module.action_decision_schema(context).model_json_schema()[
+        'properties']['action']['discriminator']['mapping']
+    assert set(mapping) == {'extract_fact'}
+
+
+def test_schedule_action_schema_forces_planner_then_analysis_progression():
+    module = prompt_module()
+    context = {
+        'id': 'schedule-stage', 'now': '2026-09-07T09:00:00+09:00',
+        'goals': [{
+            'id': 'schedule', 'kind': 'read', 'description': '이번 주 빈 시간 조회',
+            'completion': {
+                'evidence': 'schedule',
+                'period': {'kind': 'week', 'weekOffset': 0},
+            },
+        }],
+        'done': [], 'failed_goals': {}, 'facts': {}, 'read_proofs': {},
+    }
+
+    mapping = module.action_decision_schema(context).model_json_schema()[
+        'properties']['action']['discriminator']['mapping']
+    assert set(mapping) == {'list_planner'}
+
+    context['facts'] = {
+        'planner-result': {
+            'kind': 'read_result', 'value': {'tool': 'planner_query'},
+            'source': 'planner-action', 'confirmed': False,
+        },
+    }
+    context['read_proofs'] = {'planner-result': {
+        'goal_id': 'schedule', 'tool': 'planner_query', 'action_id': 'planner-action',
+        'input': {'from': '2026-09-07', 'to': '2026-09-13'},
+        'refs': ['planner-result'],
+    }}
+
+    mapping = module.action_decision_schema(context).model_json_schema()[
+        'properties']['action']['discriminator']['mapping']
+    assert set(mapping) == {'analyze_schedule'}
+
+
+def test_invalidated_dependency_notice_does_not_expose_empty_selection():
+    module = prompt_module()
+    notice_ref = 'fact:stale-notice'
+    context = {
+        'id': 'invalidated-dependency-run',
+        'goals': [
+            {'id': 'search', 'kind': 'read', 'description': '공지 검색',
+             'completion': {'evidence': 'notices', 'query': '폭력예방교육'}},
+            {'id': 'detail', 'kind': 'read', 'description': '공지 상세 확인',
+             'depends_on': ['search'],
+             'completion': {'evidence': 'notice_detail', 'query': '폭력예방교육'}},
+        ],
+        'done': ['search'],
+        'failed_goals': {},
+        'facts': {notice_ref: {
+            'kind': 'notice', 'value': {'id': 'notice-stale', 'title': '오래된 공지'},
+            'source': 'search-action', 'confirmed': False,
+        }},
+        'invalidated_refs': [notice_ref],
+        'read_proofs': {'search-result': {
+            'goal_id': 'search', 'tool': 'academic_search',
+            'input': {'query': '폭력예방교육'}, 'action_id': 'search-action',
+            'refs': [notice_ref],
+        }},
+    }
+
+    mapping = module.action_decision_schema(context).model_json_schema()[
+        'properties']['action']['discriminator']['mapping'
+    ]
+
+    assert set(mapping) == {'search_notices'}
+
+
+@pytest.mark.asyncio
+async def test_planner_restores_provider_unwrapped_scoped_action():
+    from serinder_agent.v3.planner import V3Planner
+
+    class Runnable:
+        async def ainvoke(self, messages):
+            from langchain_core.messages import AIMessage
+            return {
+                'raw': AIMessage(content='', tool_calls=[{
+                    'name': 'ScopedActionDecision',
+                    'args': {'kind': 'list_notices', 'goal_id': 'notices'},
+                    'id': 'call-unwrapped', 'type': 'tool_call',
+                }]),
+                'parsed': None,
+                'parsing_error': ValueError('provider returned the inner action'),
+            }
+
+    class Model:
+        def with_structured_output(self, schema, method, include_raw):
+            assert include_raw is True
+            return Runnable()
+
+    action = await V3Planner(Model()).next_action({
+        'id': 'unwrapped-action', 'now': '2026-09-07T09:00:00+09:00',
+        'goals': [{
+            'id': 'notices', 'kind': 'read', 'description': '공지 조회',
+            'completion': {'evidence': 'notices'},
+        }],
+        'done': [], 'failed_goals': {}, 'facts': {}, 'read_proofs': {},
+    })
+
+    assert action.kind == 'list_notices'
+    assert action.goal_id == 'notices'
+
+
+def test_extract_fact_source_accepts_only_a_whole_fact_reference():
+    with pytest.raises(ValueError):
+        parse_action({
+            'kind': 'extract_fact', 'goal_id': 'notice',
+            'source': {'ref': 'fact:notice', 'field': 'value'},
+            'value': '2026-09-30', 'quote': '2026년 9월 30일까지',
+        })
+
+
 def test_fewshots_are_detached_between_calls():
     module = prompt_module()
     examples = module.few_shots()
@@ -446,6 +645,65 @@ def test_model_context_omits_fact_storage_metadata_and_raw_read_outputs():
         'actionId': 'planner-read',
     }]
     assert context == before
+
+
+def test_model_context_bounds_large_slot_evidence_without_losing_selected_reference():
+    module = prompt_module()
+    store = FactStore('bounded-slot-context-run')
+    slots = []
+    start = datetime.fromisoformat('2026-10-12T00:00:00+09:00')
+    for index in range(100):
+        slot_start = start + timedelta(minutes=index * 30)
+        slots.append(store.add('slot', {
+            'start': slot_start.isoformat(),
+            'end': (slot_start + timedelta(minutes=30)).isoformat(),
+        }, 'schedule-analysis'))
+    selected = slots[50]
+    context = {
+        'id': store.run_id,
+        'facts': store.snapshot(),
+        'selection': {'place': selected},
+        'selected_facts': {'place': {'slot': selected}},
+        'results': [{
+            'goalId': 'place', 'tool': 'schedule_analysis', 'refs': slots,
+            'input': {'from': '2026-10-12', 'to': '2026-10-12'},
+            'actionId': 'schedule-analysis',
+        }],
+        'read_proofs': {'proof': {
+            'goal_id': 'place', 'tool': 'schedule_analysis', 'refs': slots,
+            'action_id': 'schedule-analysis',
+        }},
+    }
+    before = deepcopy(context)
+
+    data = module.context_data(context)
+
+    visible_slots = [ref for ref, fact in data['facts'].items() if fact.get('kind') == 'slot']
+    assert len(visible_slots) <= 25
+    assert selected in visible_slots
+    assert slots[0] in visible_slots
+    assert slots[-1] in visible_slots
+    assert set(data['results'][0]['refs']) <= set(data['facts'])
+    assert set(data['read_proofs']['proof']['refs']) <= set(data['facts'])
+    assert len(json.dumps(data, ensure_ascii=False)) < 25_000
+    assert context == before
+
+
+def test_model_context_bounds_large_notice_text_while_preserving_both_ends():
+    module = prompt_module()
+    store = FactStore('bounded-notice-context-run')
+    notice = store.add('notice', {
+        'id': 'large-notice', 'title': '긴 공지',
+        'content': 'HEAD-MARKER\n' + ('x' * 100_000) + '\nTAIL-MARKER',
+    }, 'notice-read')
+
+    data = module.context_data({'id': store.run_id, 'facts': store.snapshot()})
+
+    content = data['facts'][notice]['value']['content']
+    assert content.startswith('HEAD-MARKER')
+    assert content.endswith('TAIL-MARKER')
+    assert len(content) < 10_000
+    assert len(json.dumps(data, ensure_ascii=False)) < 15_000
 
 
 @pytest.mark.parametrize('stage', ['goals', 'action', 'interpret'])

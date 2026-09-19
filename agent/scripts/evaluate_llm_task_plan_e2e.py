@@ -36,6 +36,7 @@ for path in (SRC_DIR, SCRIPTS_DIR):
 from langgraph.checkpoint.memory import MemorySaver  # noqa: E402
 
 from evaluate_fixture_e2e import FixtureBackendClient, FIXTURE_COOKIE, REFERENCE_NOW  # noqa: E402
+from outcome_evaluator import score_case  # noqa: E402
 from serinder_agent.config import Settings  # noqa: E402
 from serinder_agent.dynamic_planner import _task_plan_from_llm_decision  # noqa: E402
 from serinder_agent.graph import run_agent  # noqa: E402
@@ -51,6 +52,7 @@ from serinder_agent.task_plan import (  # noqa: E402
     TaskPlanGenerationRequest,
     TaskPlan,
 )
+from serinder_agent.v3.selection import candidate_match as _displayed_candidate_matches  # noqa: E402
 
 
 LOGGER = logging.getLogger("llm-task-plan-e2e")
@@ -66,15 +68,32 @@ def load_cases(
     *,
     limit: int | None = None,
     hitl_replies_path: Path | None = DEFAULT_HITL_REPLIES,
+    require_audited: bool = False,
 ) -> list[dict[str, Any]]:
     """challenge manifest와 케이스별 HITL 답변 Fixture를 함께 읽는다."""
 
-    cases = json.loads(path.read_text(encoding="utf-8"))
+    manifest = json.loads(path.read_text(encoding="utf-8"))
+    is_contract = isinstance(manifest, dict) and manifest.get("schemaVersion") == "v3-evaluation-contract/1"
+    cases = manifest.get("cases") if is_contract else manifest
     if not isinstance(cases, list) or not cases:
         raise ValueError(f"manifest is empty or invalid: {path}")
     if len({case.get("id") for case in cases}) != len(cases):
         raise ValueError("manifest case ids must be unique")
-    if hitl_replies_path is not None and hitl_replies_path.exists():
+    if is_contract and require_audited and (
+        not manifest.get("officialComparisonReady")
+        or any(
+            not (case.get("audit") or {}).get("complete")
+            or not (case.get("audit") or {}).get("sources")
+            or (case.get("audit") or {}).get("status") not in {"verified", "manual_review"}
+            or ((case.get("audit") or {}).get("status") == "manual_review" and not all(
+                item.get("id") and item.get("criterion") and item.get("reason")
+                for item in ((case.get("expectedOutcome") or {}).get("manualReview") or [{}])
+            ))
+            for case in cases
+        )
+    ):
+        raise ValueError("evaluation contract audit incomplete; official execution blocked")
+    if not is_contract and hitl_replies_path is not None and hitl_replies_path.exists():
         payload = json.loads(hitl_replies_path.read_text(encoding="utf-8"))
         if not isinstance(payload, dict):
             raise ValueError(f"HITL reply fixture must be an object: {hitl_replies_path}")
@@ -412,7 +431,48 @@ async def _generate_case(router: Any, case: dict[str, Any]) -> dict[str, Any]:
     return record
 
 
-def _safe_reply(case: dict[str, Any], response: AgentResponse, field_index: int) -> tuple[str, int]:
+def _created_todo_reply(case, candidates, criteria, observation_context):
+    context = observation_context or {}
+    initial, current = context.get("initialTodos", {}), context.get("todos", {})
+    created_ids = {str(event["output"]["id"]) for event in context.get("events", [])
+                   if event.get("method") == "create_todo" and event.get("status") == "returned"
+                   and isinstance(event.get("output"), dict) and event["output"].get("id")}
+    created_ids.update(str(call["id"]) for call in context.get("calls", [])
+                       if call.get("tool") == "todo_mutation" and call.get("operation") == "create" and call.get("id"))
+    rows = [row for key, row in current.items() if key not in initial and str(key) in created_ids]
+    # A supplemental title policy is applicable only after its answer was sent.
+    title_answers = [value for key, value in case.get("hitlReplies", {}).get("fieldReplies", {}).items()
+                     if key in {"title", "todoTitle", "newTitle"}]
+    title_constraint = criteria.get("title", criteria.get("titleContains"))
+    delivered_title = any(
+        (isinstance(reply := turn.get("hitlReply"), str) and any(
+            answer in reply and str(title_constraint) in answer for answer in title_answers))
+        or (isinstance(reply, dict) and title_constraint is not None and any(
+            reply.get(key) == title_constraint for key in ("title", "todoTitle", "newTitle")))
+        for turn in context.get("transcript", []))
+    active = {key: value for key, value in criteria.items() if key != "createdInRun"
+              and (key not in {"title", "titleContains"} or delivered_title)}
+    rows = [row for row in rows if all(str(value) in str(row.get("title") or "") if key == "titleContains"
+                                     else row.get(key) == value for key, value in active.items())]
+    matches = []
+    for index, candidate in enumerate(candidates):
+        if candidate.get("id") is not None:
+            matches_row = lambda row: str(candidate["id"]) == str(row.get("id"))
+        else:
+            matches_row = lambda row: _displayed_candidate_matches(candidate, row)
+        if any(matches_row(row) for row in rows):
+            matches.append(index)
+    if len(matches) == 1:
+        candidate = candidates[matches[0]]
+        # Without public IDs even a singleton cannot distinguish identical rows.
+        if candidate.get("id") is not None or sum(_displayed_candidate_matches(candidate, row)
+                                                  for row in current.values()) == 1:
+            return f"{matches[0] + 1}번"
+    return "방금 만든 Todo를 선택할게요." if matches else "해당 없음"
+
+
+def _safe_reply(case: dict[str, Any], response: AgentResponse, field_index: int,
+                observation_context: dict | None = None) -> tuple[str, int]:
     """케이스에 명시된 자연어 HITL 답변을 선택한다.
 
     답변 Fixture가 없으면 임의의 기간을 주입하지 않고 즉시 실패시켜,
@@ -431,6 +491,24 @@ def _safe_reply(case: dict[str, Any], response: AgentResponse, field_index: int)
             return "승인", field_index
     elif isinstance(policy, dict):
         if selection_type:
+            criteria = (policy.get("selectionCriteria") or {}).get(selection_type)
+            if criteria:
+                candidates = response.metadata.get("candidateOptions", []) or []
+                if selection_type == "todo" and criteria.get("createdInRun") is True:
+                    return _created_todo_reply(case, candidates, criteria, observation_context), field_index
+                matches = [index for index, candidate in enumerate(candidates) if all(
+                    str(value) in str(candidate.get("title") or "") if key == "titleContains"
+                    else candidate.get(key) == value
+                    for key, value in criteria.items()
+                )]
+                return (f"{matches[0] + 1}번" if len(matches) == 1 else "해당 없음"), field_index
+            target = (policy.get("selectionTargets") or {}).get(selection_type)
+            if target is not None:
+                candidates = response.metadata.get("candidateOptions", []) or []
+                for index, candidate in enumerate(candidates):
+                    if str(candidate.get("id")) == str(target):
+                        return f"{index + 1}번", field_index
+                return "해당 없음", field_index
             selection = policy.get("selection") or {}
             reply = selection.get(selection_type) or selection.get("default")
             if not reply:
@@ -441,6 +519,19 @@ def _safe_reply(case: dict[str, Any], response: AgentResponse, field_index: int)
             if not reply:
                 raise ValueError(f"case-specific HITL reply missing: {case.get('id')} approval")
             return str(reply), field_index
+        if "fieldReplies" in policy:
+            slots = response.metadata.get("missingFields") or []
+            answers = []
+            for slot in slots:
+                values = policy["fieldReplies"]
+                answer = values.get(slot) or values.get(str(slot).rsplit(".", 1)[-1])
+                if not answer:
+                    raise ValueError(f"slot reply missing: {case.get('id')} slot={slot}")
+                if answer not in answers:
+                    answers.append(str(answer))
+            if not answers:
+                raise ValueError(f"slot reply missing: {case.get('id')} missingFields")
+            return " ".join(answers), field_index + 1
         replies = policy.get("fields") or []
     else:
         raise ValueError(f"case-specific HITL reply missing: {case.get('id')}")
@@ -520,6 +611,7 @@ async def _drive_replay(
     # Outcome 평가만 확장 fixture를 사용하고, 기존 challenge replay는
     # 기본 3개 공지 세트를 그대로 유지한다.
     client = FixtureBackendClient(fixture_profile=fixture_profile)
+    initial_todos = copy.deepcopy(client.todos)
     saver = MemorySaver()
     thread_id = f"llm-replay-{version}-{case['id']}-{repeat}-{uuid.uuid4().hex[:8]}"
     judge = None
@@ -564,7 +656,14 @@ async def _drive_replay(
                 "turn": turn,
                 "status": response.status,
                 "answer": response.answer,
+                "data": copy.deepcopy(response.data),
+                "evidence": copy.deepcopy(response.evidence),
                 "metadata": copy.deepcopy(response.metadata),
+                "writeCallCount": sum(
+                    1
+                    for call in client.calls
+                    if call.get("tool") in {"todo_mutation", "schedule_mutation"}
+                ),
             }
         )
         LOGGER.info(
@@ -577,7 +676,10 @@ async def _drive_replay(
         )
         if response.status not in {"needs_input", "awaiting_approval"}:
             break
-        reply, field_index = _safe_reply(case, response, field_index)
+        reply, field_index = _safe_reply(case, response, field_index, {
+            "initialTodos": initial_todos, "todos": client.todos,
+            "calls": client.calls, "transcript": transcript,
+        })
         transcript[-1]["hitlReply"] = reply
         transcript[-1]["hitlReplyKind"] = (
             "approval"
@@ -596,11 +698,18 @@ async def _drive_replay(
         # this slot would trigger the stale-resume detector before the graph
         # gets a chance to reinterpret the reply.
         question = "답변"
-        resume = reply
+        if version == "v2":
+            from evaluate_graph_v3_e2e import make_resume
+            resume = make_resume(response, reply, version)
+        else:
+            resume = reply
+        transcript[-1]["resume"] = copy.deepcopy(resume)
     assert response is not None
     return {
         "response": response,
         "client": client,
+        "initialTodos": initial_todos,
+        "storedState": {"todos": copy.deepcopy(client.todos), "complete": True, "source": "fixture_after_replay"},
         "transcript": transcript,
         "calls": client.calls,
         "judgeDecisions": list(judge.decisions) if judge is not None else [],
@@ -611,8 +720,19 @@ async def _drive_replay(
     }
 
 
+def replay_evidence(replay: dict[str, Any]) -> dict[str, Any]:
+    """재실행 없이 채점하는 데 필요한 원본 응답·저장 전후 증거를 고정한다."""
+
+    response = replay["response"]
+    return copy.deepcopy({
+        "response": response.model_dump(mode="json", by_alias=True),
+        "initialTodos": replay["initialTodos"],
+        "storedState": replay["storedState"],
+    })
+
+
 def _score_execution(case: dict[str, Any], replay: dict[str, Any]) -> tuple[bool, list[str], dict[str, Any]]:
-    """실제 fixture 실행 결과에서 단계·승인·종료 상태를 평가한다."""
+    """최종 결과·안정성을 주 판정으로, route는 보조지표로 평가한다."""
 
     response: AgentResponse = replay["response"]
     calls: list[dict[str, Any]] = replay["calls"]
@@ -621,26 +741,21 @@ def _score_execution(case: dict[str, Any], replay: dict[str, Any]) -> tuple[bool
         (_string(item.get("tool")), _string(item.get("operation")))
         for item in case.get("requiredSteps", [])
     }
-    failures: list[str] = []
-    if response.status != "completed":
-        failures.append(f"terminal_status:{response.status}")
     missing = sorted(expected - observed)
-    if missing:
-        failures.append(f"missing_tool_operations:{missing}")
     write_tools = {"todo_mutation", "schedule_mutation"}
     write_calls = [call for call in calls if call.get("tool") in write_tools]
-    approval_seen = any(item.get("status") == "awaiting_approval" for item in replay["transcript"])
-    if case.get("approvalRequired") and not approval_seen:
-        failures.append("approval_boundary_missing")
-    if write_calls and not approval_seen:
-        failures.append("write_without_approval")
+    score = score_case(case, replay)
+    failures = list(dict.fromkeys([
+        *score["outcome"]["failures"],
+        *score["stability"]["failures"],
+    ]))
     details = {
         "status": response.status,
         "intent": response.intent.value,
         "observedToolOperations": sorted(observed),
         "expectedToolOperations": sorted(expected),
         "missingToolOperations": [list(pair) for pair in missing],
-        "approvalSeen": approval_seen,
+        "approvalSeen": score["stability"]["approvalSeen"],
         "writeCalls": len(write_calls),
         "turns": len(replay["transcript"]),
         "hitlTurns": sum(1 for item in replay["transcript"] if item.get("hitlReply")),
@@ -650,8 +765,13 @@ def _score_execution(case: dict[str, Any], replay: dict[str, Any]) -> tuple[bool
         "plannerMode": replay.get("plannerMode"),
         "observerMode": replay.get("observerMode"),
         "replanCount": replay.get("replanCount", 0),
+        "outcome": score["outcome"],
+        "verdict": score["verdict"],
+        "unverifiable": score["unverifiable"],
+        "stability": score["stability"],
+        "route": score["route"],
     }
-    return not failures, failures, details
+    return bool(score["passed"]), failures, details
 
 
 async def _replay_suite(
@@ -721,6 +841,7 @@ async def _replay_suite(
                         "passed": passed,
                         "failures": failures,
                         "observed": details,
+                        **replay_evidence(replay),
                         "transcript": replay["transcript"],
                         "calls": replay["calls"],
                         "judgeDecisions": replay["judgeDecisions"],
@@ -877,6 +998,7 @@ async def _main(args: argparse.Namespace) -> int:
         args.manifest,
         limit=args.limit,
         hitl_replies_path=args.hitl_replies,
+        require_audited=True,
     )
     versions = ["v1", "v2"] if args.version == "both" else [args.version]
     records: list[dict[str, Any]] = []

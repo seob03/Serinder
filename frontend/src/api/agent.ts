@@ -132,6 +132,8 @@ export interface AgentTodoCandidate {
   endsAt?: string | null;
   location?: string | null;
   completed?: boolean;
+  inLibrary?: boolean;
+  publishedAt?: string | null;
   important?: boolean;
   matchType?: string | null;
 }
@@ -168,12 +170,25 @@ export interface AgentRequestOptions {
   resume?: unknown;
 }
 
+export type AgentGraphVersion = 'v1' | 'v2' | 'v3';
+
+export type AgentV3Resume = { interruptId: string } & (
+  | { fields: Record<string, unknown> }
+  | { selection: number }
+  | { requery: string }
+  | { approved: boolean }
+  | { cancel: true }
+  | { intentChange: string }
+  | { text: string }
+);
+
 export interface AgentThread {
   threadId: string;
   title: string;
   createdAt: string;
   updatedAt: string;
   messageCount: number;
+  graphVersion?: AgentGraphVersion;
 }
 
 export type AgentChatMessageRole = 'human' | 'ai' | 'tool';
@@ -242,6 +257,9 @@ export async function askSerinderAgent(
     if (!result || typeof result.answer !== 'string' || typeof result.intent !== 'string') {
       throw new Error('invalid agent response');
     }
+    if (result.metadata?.graphVersion === 'v3' && !isAgentStatus(result.status)) {
+      throw new Error('missing or invalid v3 status');
+    }
     return {
       intent: result.intent as AgentIntent,
       tool: typeof result.tool === 'string' ? result.tool : null,
@@ -267,14 +285,22 @@ export async function listAgentThreads(): Promise<AgentThread[]> {
 }
 
 /** 독립적인 threadId를 가진 새 채팅방을 만든다. */
-export async function createAgentThread(title?: string): Promise<AgentThread> {
+export async function createAgentThread(title?: string, graphVersion?: AgentGraphVersion): Promise<AgentThread> {
+  const body: { title?: string; graphVersion?: AgentGraphVersion } = {};
+  if (title?.trim()) body.title = title.trim();
+  if (graphVersion) body.graphVersion = graphVersion;
   const result = await requestAgentJson<unknown>('/v1/agent/threads', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(title?.trim() ? { title: title.trim() } : {}),
+    body: JSON.stringify(body),
   });
   if (!isAgentThread(result)) throw new AgentRequestError('채팅방 응답 형식이 올바르지 않아요.', 'INVALID_RESPONSE');
   return result;
+}
+
+export function isAgentStatus(value: unknown): value is AgentStatus {
+  return typeof value === 'string'
+    && ['completed', 'needs_input', 'awaiting_approval', 'cancelled', 'error'].includes(value);
 }
 
 /** 채팅방 제목을 수정한다. */

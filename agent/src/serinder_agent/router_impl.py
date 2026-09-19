@@ -248,9 +248,10 @@ TaskPlan을 구조화한다. 출력은 goal, summary, confidence, steps만 반�
 - 각 단계의 id는 고유해야 한다.
 - 단계 순서는 네가 직접 정한다. 선행 단계가 필요한 경우 dependsOn을 직접 적는다.
 - 앞선 단계 결과를 다음 단계 인자로 넘길 때 inputBindings를 직접 적는다. 코드가 의존성,
-  binding, outputKeys를 자동으로 추가한다고 가정하지 않는다.
-- 모든 단계에 outputKeys를 생략하지 말고, 도구 계약의 output path만 선언한다. 다른 단계가
-  사용할 결과 path는 반드시 선행 단계 outputKeys에도 포함한다.
+  binding을 자동으로 추가한다고 가정하지 않는다.
+- 각 step은 kind, id, args, dependsOn, inputBindings, deferredArgs, requiresApproval만 사용한다.
+- tool, operation, outputKeys, status는 절대 출력하지 않는다. kind에서 tool·operation을 결정하고,
+  outputKeys는 컴파일러가 도구 계약에서 자동으로 만든다.
 - 각 도구의 필수 scalar 인자가 IntentPlan.slots에 있으면 그 값을 args에 그대로 복사한다.
   예시용 '<...>'나 설명 문장을 실제 args에 넣지 않는다. slots에 값이 없을 때만
   해당 필드를 비워 Validator가 HITL을 요청하도록 한다.
@@ -258,7 +259,6 @@ TaskPlan을 구조화한다. 출력은 goal, summary, confidence, steps만 반�
   해당 키를 생략한다.
 - binding sourcePath는 도구 계약에 선언된 경로만 사용한다: selectedNotice.id, notice.id,
   plannerData, selectedTodo.id, todo.id, schedule.id, deadlines, conflicts, freeSlots 등.
-- 모든 단계의 outputKeys에는 해당 단계가 실제로 반환하는 계약 경로를 적는다.
 - todo_mutation과 schedule_mutation은 requiresApproval=true로 표시한다.
 - 상대 날짜의 계산은 IntentPlan.dateSpec과 slots를 그대로 사용하고 임의 ISO 날짜를 새로 만들지 않는다.
 - 독립적인 읽기 단계는 dependsOn 없이 병렬 실행할 수 있다.
@@ -290,7 +290,8 @@ TaskPlan을 구조화한다. 출력은 goal, summary, confidence, steps만 반�
 도구 계약 카탈로그:
 {tool_catalog}
 
-반드시 다음 few-shot 예시처럼 JSON 구조화 출력만 반환한다.
+반드시 다음 few-shot 예시처럼 JSON 구조화 출력만 반환한다. 예시의 kind·args 구조를 그대로 따르고,
+예시에 없는 tool·operation·outputKeys 필드는 추가하지 않는다.
 {examples}
 """.strip()
 
@@ -298,41 +299,41 @@ TASK_PLANNER_FEW_SHOT_EXAMPLES = r'''
 입력 의도: notice_detail, 후보: academic_search + academic_detail, query=장학
 출력:
 {"goal":"notice_detail","summary":"공지 검색 후 상세 조회","confidence":0.92,"steps":[
-  {"id":"search_notice","tool":"academic_search","operation":"search","args":{"query":"장학"},"outputKeys":["notices","selectedNotice.id"]},
-  {"id":"read_notice","tool":"academic_detail","operation":"detail","dependsOn":["search_notice"],"inputBindings":[{"targetArg":"noticeId","sourceStepId":"search_notice","sourcePath":"selectedNotice.id"}],"outputKeys":["notice","notice.id","notice.content"]}
+  {"id":"search_notice","kind":"academic_search","args":{"query":"장학"}},
+  {"id":"read_notice","kind":"academic_detail","args":{},"dependsOn":["search_notice"],"inputBindings":[{"targetArg":"noticeId","sourceStepId":"search_notice","sourcePath":"selectedNotice.id"}]}
 ]}
 
 입력 의도: schedule_analysis, 후보: planner_query + schedule_analysis, dateSpec=이번 주
 출력:
 {"goal":"schedule_analysis","summary":"이번 주 일정 조회 후 충돌·빈 시간 분석","confidence":0.9,"steps":[
-  {"id":"query_planner","tool":"planner_query","operation":"query","args":{"from":"2026-09-07T00:00:00+09:00","to":"2026-09-13T23:59:59+09:00"},"outputKeys":["plannerData","scheduled","unplacedTodos"]},
-  {"id":"analyze_schedule","tool":"schedule_analysis","operation":"analyze","dependsOn":["query_planner"],"args":{"from":"2026-09-07T00:00:00+09:00","to":"2026-09-13T23:59:59+09:00"},"inputBindings":[{"targetArg":"plannerData","sourceStepId":"query_planner","sourcePath":"plannerData"}],"outputKeys":["conflicts","freeSlots"]}
+  {"id":"query_planner","kind":"planner_query","args":{"from":"2026-09-07T00:00:00+09:00","to":"2026-09-13T23:59:59+09:00"}},
+  {"id":"analyze_schedule","kind":"schedule_analysis","dependsOn":["query_planner"],"args":{"from":"2026-09-07T00:00:00+09:00","to":"2026-09-13T23:59:59+09:00"},"inputBindings":[{"targetArg":"plannerData","sourceStepId":"query_planner","sourcePath":"plannerData"}]}
 ]}
 
 입력 의도: todo_update, 후보: todo_resolve + todo_mutation, targetQuery=과제 복습
 출력:
 {"goal":"todo_update","summary":"Todo 후보 선택 후 제목 수정","confidence":0.88,"steps":[
-  {"id":"resolve_todo","tool":"todo_resolve","operation":"resolve","args":{"targetQuery":"과제 복습","topK":5},"outputKeys":["candidates","selectedTodo.id"]},
-  {"id":"update_todo","tool":"todo_mutation","operation":"update","dependsOn":["resolve_todo"],"args":{"title":"복습 제출"},"inputBindings":[{"targetArg":"itemId","sourceStepId":"resolve_todo","sourcePath":"selectedTodo.id"}],"outputKeys":["todo","todo.id"],"requiresApproval":true}
+  {"id":"resolve_todo","kind":"todo_resolve","args":{"targetQuery":"과제 복습","topK":5}},
+  {"id":"update_todo","kind":"todo_update","dependsOn":["resolve_todo"],"args":{"title":"복습 제출"},"inputBindings":[{"targetArg":"itemId","sourceStepId":"resolve_todo","sourcePath":"selectedTodo.id"}],"requiresApproval":true}
 ]}
 
 입력 의도: todo_create, 후보: todo_mutation + schedule_mutation, title=회의 준비, date/start/duration 제공
 출력:
 {"goal":"todo_create","summary":"Todo 생성 후 시간표 배치","confidence":0.9,"steps":[
-  {"id":"create_todo","tool":"todo_mutation","operation":"create","args":{"title":"회의 준비","dueDate":"2026-09-08"},"outputKeys":["todo","todo.id"],"requiresApproval":true},
-  {"id":"place_schedule","tool":"schedule_mutation","operation":"place","dependsOn":["create_todo"],"args":{"date":"2026-09-08","start":"10:00","duration":60},"inputBindings":[{"targetArg":"todoId","sourceStepId":"create_todo","sourcePath":"todo.id"}],"outputKeys":["schedule","schedule.id"],"requiresApproval":true}
+  {"id":"create_todo","kind":"todo_create","args":{"title":"회의 준비","dueDate":"2026-09-08"},"requiresApproval":true},
+  {"id":"place_schedule","kind":"schedule_place","dependsOn":["create_todo"],"args":{"date":"2026-09-08","start":"10:00","duration":60},"inputBindings":[{"targetArg":"todoId","sourceStepId":"create_todo","sourcePath":"todo.id"}],"requiresApproval":true}
 ]}
 
 복합 계획 예시: academic_search → academic_detail → planner_query → schedule_analysis → todo_mutation → schedule_mutation
 입력 의도: 공지 내용을 확인하고 마감 전 복습 Todo를 빈 시간에 배치, query=폭력예방교육, dateSpec=이번 주
 출력:
 {"goal":"composite_read","summary":"공지 확인·빈 시간 분석·복습 Todo 생성·시간표 배치","confidence":0.86,"steps":[
-  {"id":"search_notice","tool":"academic_search","operation":"search","args":{"query":"폭력예방교육"},"outputKeys":["notices","selectedNotice.id"]},
-  {"id":"read_notice","tool":"academic_detail","operation":"detail","dependsOn":["search_notice"],"inputBindings":[{"targetArg":"noticeId","sourceStepId":"search_notice","sourcePath":"selectedNotice.id"}],"outputKeys":["notice","notice.id","notice.content"]},
-  {"id":"query_planner","tool":"planner_query","operation":"query","args":{"from":"2026-09-07T00:00:00+09:00","to":"2026-09-13T23:59:59+09:00"},"outputKeys":["plannerData","scheduled","unplacedTodos"]},
-  {"id":"analyze_schedule","tool":"schedule_analysis","operation":"analyze","dependsOn":["query_planner"],"args":{"from":"2026-09-07T00:00:00+09:00","to":"2026-09-13T23:59:59+09:00"},"inputBindings":[{"targetArg":"plannerData","sourceStepId":"query_planner","sourcePath":"plannerData"}],"outputKeys":["conflicts","freeSlots"]},
-  {"id":"create_todo","tool":"todo_mutation","operation":"create","dependsOn":["read_notice","analyze_schedule"],"args":{"title":"폭력예방교육 복습"},"deferredArgs":["dueDate"],"outputKeys":["todo","todo.id"],"requiresApproval":true},
-  {"id":"place_schedule","tool":"schedule_mutation","operation":"place","dependsOn":["create_todo","analyze_schedule"],"args":{"duration":60},"deferredArgs":["date","start"],"inputBindings":[{"targetArg":"todoId","sourceStepId":"create_todo","sourcePath":"todo.id"}],"outputKeys":["schedule","schedule.id"],"requiresApproval":true}
+  {"id":"search_notice","kind":"academic_search","args":{"query":"폭력예방교육"}},
+  {"id":"read_notice","kind":"academic_detail","args":{},"dependsOn":["search_notice"],"inputBindings":[{"targetArg":"noticeId","sourceStepId":"search_notice","sourcePath":"selectedNotice.id"}]},
+  {"id":"query_planner","kind":"planner_query","args":{"from":"2026-09-07T00:00:00+09:00","to":"2026-09-13T23:59:59+09:00"}},
+  {"id":"analyze_schedule","kind":"schedule_analysis","dependsOn":["query_planner"],"args":{"from":"2026-09-07T00:00:00+09:00","to":"2026-09-13T23:59:59+09:00"},"inputBindings":[{"targetArg":"plannerData","sourceStepId":"query_planner","sourcePath":"plannerData"}]},
+  {"id":"create_todo","kind":"todo_create","dependsOn":["read_notice","analyze_schedule"],"args":{"title":"폭력예방교육 복습"},"deferredArgs":["dueDate"],"requiresApproval":true},
+  {"id":"place_schedule","kind":"schedule_place","dependsOn":["create_todo","analyze_schedule"],"args":{"duration":60},"deferredArgs":["date","start"],"inputBindings":[{"targetArg":"todoId","sourceStepId":"create_todo","sourcePath":"todo.id"}],"requiresApproval":true}
 ]}
 '''.strip()
 
@@ -340,6 +341,9 @@ TASK_PLANNER_REPAIR_SYSTEM_PROMPT = """
 너는 Serinder Graph v2 TaskPlan Repair Planner다.
 현재 TaskPlan과 Validator/Judge 피드백을 읽고, 원래 사용자 목표를 유지한 새 TaskPlan을
 구조화해 반환한다. 출력은 goal, summary, confidence, steps만 반환한다.
+- 각 step은 kind, id, args, dependsOn, inputBindings, deferredArgs, requiresApproval만 사용한다.
+- tool, operation, outputKeys, status는 절대 출력하지 않는다. kind에서 tool·operation을 결정하고,
+  outputKeys는 컴파일러가 도구 계약에서 자동으로 만든다.
 - 현재 TaskPlan과 IntentPlan.toolCandidates는 오답일 수 있는 참고 자료다. 원문 질문과 전체 도구 카탈로그를
   다시 검토해 필요한 단계·도구·operation을 직접 재구성한다.
 의존성·binding·필수 필드·승인 누락을 임의의 코드 보정으로 해결하지 말고 네가 새 출력에 직접 반영한다.

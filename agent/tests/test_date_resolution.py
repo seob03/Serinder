@@ -45,3 +45,12 @@ def test_explicit_date_and_time_produce_todo_and_start_slots():
 
     assert resolved["date"] == "2026-09-07"
     assert resolved["start"] == "2026-09-07T10:30:00+09:00"
+
+
+def test_zero_second_model_time_is_normalized_to_minute_precision():
+    resolved = resolve_date_spec(
+        {"kind": "explicit", "date": "2026-09-07", "time": "09:00:00"},
+        now=NOW,
+    )
+
+    assert resolved["start"] == "2026-09-07T09:00:00+09:00"

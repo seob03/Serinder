@@ -97,3 +97,42 @@ cd /Users/seob/Desktop/Serinder/agent
 
 이번 HITL 재해석 작업의 파일별 변경 요약은 구현 가이드의 `파일별 변경 요약` 절에서
 확인할 수 있다.
+
+## Phoenix로 v3 평가 추적
+
+Arize Phoenix는 로컬에서 무료로 실행할 수 있다. 점수를 직접 올리는 도구가 아니라,
+한 케이스 안에서 목표 생성·LangGraph 노드·LLM 호출·도구 호출 중 어디서 흐름이
+끊겼는지 확인하는 용도다. 기본 설정은 질문·응답 본문과 이미지·임베딩을 숨기고,
+실행 구조와 `case/version/repeat/score/runnerError` 같은 진단 필드만 전송한다.
+
+먼저 선택 의존성을 설치하고 Phoenix 서버를 실행한다.
+
+```bash
+cd /Users/seob/Desktop/Serinder/agent
+./.venv/bin/pip install -e '.[dev,observability]'
+
+docker run -d --name serinder-phoenix \
+  -p 127.0.0.1:6006:6006 \
+  -e PHOENIX_TELEMETRY_ENABLED=false \
+  -e PHOENIX_ALLOW_EXTERNAL_RESOURCES=false \
+  arizephoenix/phoenix:latest
+```
+
+브라우저에서 `http://127.0.0.1:6006`을 열고, 먼저 한 문항만 실행한다. 아래 명령은
+실제 모델 API를 호출하므로 API 비용이 발생한다.
+
+```bash
+SERINDER_PHOENIX_ENABLED=1 \
+PHOENIX_PROJECT_NAME=serinder-v3-DC01 \
+PHOENIX_COLLECTOR_ENDPOINT=http://127.0.0.1:6006/v1/traces \
+./.venv/bin/python scripts/evaluate_graph_v3_e2e.py \
+  --mode run --allow-llm --versions v3 --cases DC01 \
+  --output evaluations/phoenix-v3-DC01.json
+```
+
+Phoenix에서 `serinder.evaluation.case` 트레이스를 열면 해당 문항의 하위
+LangGraph/LLM spans를 함께 볼 수 있다. 실패 문항은
+`serinder.evaluation.runner_error`, `failure_codes`, `typed_plan_observed`,
+`compile_observed`로 필터링한다. 질문과 응답 원문까지 로컬 Phoenix에 기록하려는
+경우에만 `SERINDER_PHOENIX_CAPTURE_CONTENT=1`을 추가한다. Phoenix를 외부 주소에
+노출할 때는 반드시 인증과 보관 정책을 별도로 설정한다.

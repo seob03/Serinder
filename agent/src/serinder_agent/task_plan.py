@@ -13,7 +13,7 @@ from enum import StrEnum
 import uuid
 from typing import Annotated, Any, Literal, Union
 
-from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, model_validator
+from pydantic import BaseModel, ConfigDict, Field, StrictStr, TypeAdapter, model_validator
 
 from .contracts import (
     AcademicDetailInput,
@@ -97,6 +97,18 @@ class TypedTaskPlanStep(BaseModel):
     model_config = ConfigDict(populate_by_name=True, extra="forbid")
 
 
+class _PlannerAcademicSearchInput(AcademicSearchInput):
+    """TaskPlan 생성 중에는 query 누락을 Validator/HITL로 넘긴다."""
+
+    query: StrictStr | None = Field(default=None, min_length=1, max_length=200)
+
+
+class _PlannerTodoCreateInput(TodoCreateInput):
+    """TaskPlan 생성 중에는 title 누락을 Validator/HITL로 넘긴다."""
+
+    title: StrictStr | None = Field(default=None, min_length=1, max_length=200)
+
+
 class AcademicListStep(TypedTaskPlanStep):
     kind: Literal["academic_list"]
     args: AcademicListInput = Field(default_factory=AcademicListInput)
@@ -104,7 +116,7 @@ class AcademicListStep(TypedTaskPlanStep):
 
 class AcademicSearchStep(TypedTaskPlanStep):
     kind: Literal["academic_search"]
-    args: AcademicSearchInput
+    args: _PlannerAcademicSearchInput
 
 
 class AcademicDetailStep(TypedTaskPlanStep):
@@ -144,7 +156,7 @@ class TodoResolveStep(TypedTaskPlanStep):
 
 class TodoCreateStep(TypedTaskPlanStep):
     kind: Literal["todo_create"]
-    args: TodoCreateInput
+    args: _PlannerTodoCreateInput
 
 
 class TodoUpdateStep(TypedTaskPlanStep):
@@ -224,6 +236,22 @@ class LLMTaskPlanDecision(BaseModel):
         for step in steps:
             raw = step.model_dump(mode="python", by_alias=True) if isinstance(step, BaseModel) else dict(step)
             if "kind" in raw:
+                legacy_tool = raw.get("tool")
+                legacy_operation = raw.get("operation")
+                if legacy_tool is not None and legacy_operation is not None:
+                    expected_kind = _legacy_kind(str(legacy_tool), str(legacy_operation))
+                    if expected_kind != str(raw["kind"]):
+                        raise ValueError(
+                            f"typed step kind does not match legacy tool/operation: {raw['kind']} != {expected_kind}"
+                        )
+                # Structured-output models may echo the old runtime metadata
+                # alongside the v2 discriminator. The compiler remains the
+                # single source of truth for these derived fields.
+                raw = {
+                    key: item
+                    for key, item in raw.items()
+                    if key not in {"tool", "operation", "outputKeys", "output_keys"}
+                }
                 normalized.append(raw)
                 continue
             tool = str(raw.get("tool", ""))

@@ -147,6 +147,24 @@ def test_task_planner_prompt_shows_multi_domain_dependency_recipe():
     assert "requiresApproval=true" in prompt
 
 
+def test_task_planner_prompt_matches_typed_step_contract():
+    request = TaskPlanGenerationRequest(
+        question="장학 공지 자세히 보여줘",
+        intentPlan={
+            "intent": "notice_detail",
+            "toolCandidates": ["academic_search", "academic_detail"],
+            "source": "llm",
+        },
+    )
+
+    prompt = _task_planner_system_message(request)
+
+    assert '"kind":"academic_search"' in prompt
+    assert '"tool":"' not in prompt
+    assert '"operation":"' not in prompt
+    assert '"outputKeys":' not in prompt
+
+
 @pytest.mark.asyncio
 async def test_router_observer_reads_results_and_returns_pending_step_patch() -> None:
     model = FakeTaskModel({

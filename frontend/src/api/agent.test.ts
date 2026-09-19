@@ -42,3 +42,27 @@ it('forwards a conversation thread and HITL resume value', async () => {
     }),
   });
 });
+
+it.each([
+  { fields: { title: '과제', duration: 30 } }, { selection: 2 }, { approved: true },
+  { approved: false }, { cancel: true }, { intentChange: '공지 보여줘' }, { text: '내일로 해줘' },
+  { requery: '새 검색어' },
+])('preserves the typed v3 resume envelope %j', async (reply) => {
+  fetchMock.mockResolvedValueOnce(new Response(JSON.stringify({
+    intent: 'composite_read', answer: '과제 생성은 완료했지만 배치는 실패했어요.',
+    status: 'error', metadata: { graphVersion: 'v3', executionStatus: 'partial' },
+  }), { status: 200 }));
+  const resume = { interruptId: 'interrupt-2', ...reply };
+  const result = await askSerinderAgent('답변', { threadId: 'v3-room', resume });
+  expect(JSON.parse(fetchMock.mock.calls[0][1].body).resume).toEqual(resume);
+  expect(result.status).toBe('error');
+  expect(result.answer).toContain('생성은 완료');
+  expect(result.metadata.executionStatus).toBe('partial');
+});
+
+it.each([undefined, null, 'satisfied'])('rejects v3 responses without a valid public status: %s', async (status) => {
+  fetchMock.mockResolvedValueOnce(new Response(JSON.stringify({
+    intent: 'composite_read', answer: '확인 필요', metadata: { graphVersion: 'v3' }, status,
+  }), { status: 200 }));
+  await expect(askSerinderAgent('질문')).rejects.toMatchObject({ code: 'INVALID_RESPONSE' });
+});

@@ -1,6 +1,7 @@
 import json
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -18,6 +19,7 @@ from evaluate_llm_task_plan_e2e import (
     RecordingJudge,
     ReplayRouter,
     _safe_reply,
+    _score_execution,
     load_cases,
     redact_trace,
     score_task_plan,
@@ -72,6 +74,76 @@ def test_score_task_plan_checks_expected_edges_and_bindings() -> None:
     assert score["missingSteps"] == []
     assert score["missingBindings"] == []
     assert score["dependencyEdges"] == [["search", "detail"]]
+
+
+def test_execution_score_uses_outcome_before_required_route_steps() -> None:
+    case = {
+        "requiredSteps": [
+            {"tool": "academic_search", "operation": "search"},
+            {"tool": "academic_detail", "operation": "detail"},
+            {"tool": "planner_query", "operation": "query"},
+            {"tool": "deadline_summary", "operation": "summarize"},
+            {"tool": "todo_mutation", "operation": "create"},
+        ],
+        "acceptableRoutes": [
+            [
+                {"tool": "academic_search", "operation": "search"},
+                {"tool": "academic_detail", "operation": "detail"},
+                {"tool": "planner_query", "operation": "query"},
+                {"tool": "deadline_summary", "operation": "summarize"},
+                {"tool": "todo_mutation", "operation": "create"},
+            ]
+        ],
+        "approvalRequired": True,
+        "expectedOutcome": {
+            "status": "completed",
+            "noticeIds": ["notice-svp"],
+            "facts": {"noticeDeadline": "2026-09-30"},
+            "mutations": [
+                {
+                    "operation": "create",
+                    "titleContains": "폭력예방교육",
+                    "dueDate": "2026-09-30",
+                }
+            ],
+        },
+    }
+    response = SimpleNamespace(
+        status="completed",
+        intent=SimpleNamespace(value="composite_read"),
+        data={"notice": {"id": "notice-svp"}},
+        metadata={"observedFacts": {"noticeDeadline": "2026-09-30"}},
+    )
+    replay = {
+        "response": response,
+        "calls": [
+            {"tool": "academic_search", "query": "폭력예방교육"},
+            {"tool": "academic_detail", "noticeId": "notice-svp"},
+            {"tool": "todo_mutation", "operation": "create", "id": "todo-created-1"},
+        ],
+        "client": SimpleNamespace(
+            todos={
+                "todo-created-1": {
+                    "id": "todo-created-1",
+                    "title": "폭력예방교육 이수",
+                    "dueAt": "2026-09-30",
+                }
+            }
+        ),
+        "transcript": [
+            {"status": "awaiting_approval", "writeCallCount": 0, "hitlReply": "승인"},
+            {"status": "completed", "writeCallCount": 1},
+        ],
+        "plannerMode": "llm",
+        "observerMode": "llm",
+        "replanCount": 0,
+    }
+
+    passed, failures, details = _score_execution(case, replay)
+
+    assert passed is True
+    assert failures == []
+    assert details["route"]["passed"] is False
 
 
 def test_redact_trace_removes_cookie_values() -> None:
@@ -268,3 +340,108 @@ def test_dynamic_challenge_cases_have_hitl_reply_fixtures() -> None:
         str(case["hitlReplies"]["fields"][0]).strip() != "이번 주"
         for case in cases
     )
+
+
+def test_semantic_selection_target_maps_to_current_ui_position() -> None:
+    case = {"hitlReplies": {"selectionTargets": {"notice": "notice-os"}}}
+    response = SimpleNamespace(status="needs_input", metadata={
+        "selectionType": "notice", "candidateOptions": [{"id": "other"}, {"id": "notice-os"}],
+    })
+    assert _safe_reply(case, response, 0) == ("2번", 0)
+    response.metadata["candidateOptions"] = [{"id": "other"}]
+    assert _safe_reply(case, response, 0) == ("해당 없음", 0)
+
+
+def test_missing_team_todo_is_never_replaced_by_unrelated_first_candidate() -> None:
+    case = {"hitlReplies": {"selectionCriteria": {"todo": {"titleContains": "팀플"}}}}
+    response = SimpleNamespace(status="needs_input", metadata={"selectionType": "todo", "candidateOptions": [{"id": "todo-os", "title": "운영체제 과제"}]})
+    assert _safe_reply(case, response, 0) == ("해당 없음", 0)
+    response.metadata["candidateOptions"].append({"id": "actual-created-id", "title": "팀플 준비"})
+    assert _safe_reply(case, response, 0) == ("2번", 0)
+
+
+def test_slot_reply_answers_only_requested_fields_and_rejects_unknown_slot() -> None:
+    case = {"hitlReplies": {"fieldReplies": {"query": "검색어는 운영체제 과제야.", "from": "9월 7일부터", "to": "9월 13일까지"}}}
+    response = SimpleNamespace(status="needs_input", metadata={"missingFields": ["search_notice.query"]})
+    assert _safe_reply(case, response, 0)[0] == "검색어는 운영체제 과제야."
+    response.metadata["missingFields"] = ["query_planner.from", "query_planner.to"]
+    assert _safe_reply(case, response, 0)[0] == "9월 7일부터 9월 13일까지"
+    response.metadata["missingFields"] = ["todoId"]
+    with pytest.raises(ValueError, match="slot reply missing"):
+        _safe_reply(case, response, 0)
+
+
+@pytest.mark.asyncio
+async def test_replay_accepts_real_v2_ui_approval_and_records_verified_write(monkeypatch) -> None:
+    import evaluate_llm_task_plan_e2e as runner
+    from evaluate_graph_v3_e2e import offline_network_guard
+    record = {"intentPlan": {"intent": "todo_create", "toolCandidates": ["todo_mutation"],
+                             "operation": "create", "slots": {"title": "준비"}, "source": "llm"},
+              "taskPlan": {"goal": "todo_create", "summary": "생성", "confidence": 1,
+                           "steps": [{"id": "create", "kind": "todo_create", "args": {"title": "준비"}, "requiresApproval": True}]}}
+    with offline_network_guard():
+        replay = await runner._drive_replay({"id": "TEST", "query": "준비 생성", "hitlReplies": {"approval": "승인"}}, record,
+                                      version="v2", repeat=1, judge_mode="off", fixture_profile="robust")
+    assert replay["transcript"][0]["resume"] == {"approved": True}
+    assert replay["transcript"][1]["status"] == "completed"
+    assert replay["storedState"]["todos"]["todo-created-1"]["title"] == "준비"
+    assert replay["transcript"][0]["writeCallCount"] == 0
+    assert replay["transcript"][0]["hitlReply"] == "승인"
+    assert replay["transcript"][1]["writeCallCount"] == 1
+
+
+@pytest.mark.asyncio
+async def test_created_selection_distinguishes_public_ids_and_explains_identical_public_rows():
+    from copy import deepcopy
+    from evaluate_fixture_e2e import FixtureBackendClient
+    backend = FixtureBackendClient(fixture_profile="robust")
+    initial = deepcopy(backend.todos)
+    old = backend.todos["todo-meeting"]
+    created = await backend.create_todo("", {"title": old["title"], "subject": old["subject"]})
+    context = {"initialTodos": initial, "todos": backend.todos, "calls": backend.calls, "transcript": []}
+    case = {"hitlReplies": {"selectionCriteria": {"todo": {"createdInRun": True}}}}
+    response = SimpleNamespace(status="needs_input", metadata={
+        "selectionType": "todo", "candidateOptions": [old, created],
+    })
+    assert _safe_reply(case, response, 0, context) == ("2번", 0)
+    response.metadata["candidateOptions"] = [
+        {"title": item["title"], "courseName": item["subject"]} for item in (old, created)]
+    assert _safe_reply(case, response, 0, context) == ("방금 만든 Todo를 선택할게요.", 0)
+    response.metadata["candidateOptions"] = response.metadata["candidateOptions"][:1]
+    assert _safe_reply(case, response, 0, context)[0] == "방금 만든 Todo를 선택할게요."
+    context["calls"] = []
+    assert _safe_reply(case, response, 0, context)[0] == "해당 없음"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("structured", [False, True])
+async def test_created_selection_applies_optional_title_only_after_actual_delivery(structured):
+    from copy import deepcopy
+    from evaluate_fixture_e2e import FixtureBackendClient
+    backend = FixtureBackendClient(fixture_profile="robust")
+    initial = deepcopy(backend.todos)
+    created = await backend.create_todo("", {"title": "복습 정리"})
+    case = {"hitlReplies": {"selectionCriteria": {"todo": {"createdInRun": True, "title": "복습"}},
+                            "fieldReplies": {"title": "제목은 복습으로 해줘."}}}
+    response = SimpleNamespace(status="needs_input", metadata={"selectionType": "todo", "candidateOptions": [created]})
+    context = {"initialTodos": initial, "todos": backend.todos, "calls": backend.calls, "transcript": []}
+    assert _safe_reply(case, response, 0, context)[0] == "1번"
+    context["transcript"] = [{"hitlReply": {"title": "복습"} if structured else "제목은 복습으로 해줘.",
+                              "metadata": {"missingFields": ["title"]}}]
+    assert _safe_reply(case, response, 0, context)[0] == "해당 없음"
+
+
+def test_public_target_alias_normalization_keeps_duplicate_titles_ambiguous():
+    from evaluate_graph_v3_e2e import hitl_reply
+    from serinder_agent.models import AgentResponse
+    case = {"hitlReplies": {"selectionTargets": {"todo": "hidden-target"}}}
+    snapshot = {"todos": {"hidden-target": {"id": "hidden-target", "title": "과제", "subject": "운영체제"}}}
+    response = AgentResponse(intent="todo_update", status="needs_input", answer="선택", metadata={
+        "pendingKind": "selection", "interruptId": "i", "selectionType": "todo",
+        "candidates": [{"choice": 1, "title": "과제", "courseName": "운영체제"},
+                       {"choice": 2, "title": "과제", "subject": "운영체제"}],
+    })
+    from evaluate_graph_v3_e2e import HITLPolicyUnsupported
+    with pytest.raises(HITLPolicyUnsupported, match="ambiguous_match"):
+        hitl_reply(case, response, "v3", 0, snapshot)
+    assert "hidden-target" not in json.dumps(response.metadata)

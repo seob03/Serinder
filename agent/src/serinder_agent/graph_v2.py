@@ -1131,6 +1131,8 @@ def _selection_index(value: Any, count: int) -> int | None:
 
 
 def _approval_value(value: Any) -> bool:
+    if isinstance(value, dict) and "approved" in value:
+        return value["approved"] is True
     raw = value.get("decision") if isinstance(value, dict) else value
     return str(raw or "").strip().casefold() in {"승인", "확인", "진행", "예", "네", "yes", "y", "approve", "approved"}
 

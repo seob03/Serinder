@@ -50,6 +50,18 @@ def _notice_ids(run: dict, proof: dict, invalidated: set[str]) -> set[str]:
     return identifiers
 
 
+def _dependency_ids(run: dict, goal_id: str) -> set[str]:
+    goals = {goal['id']: goal for goal in run.get('goals', [])}
+    dependencies, pending = set(), list((goals.get(goal_id) or {}).get('depends_on', []))
+    while pending:
+        identifier = pending.pop()
+        if identifier in dependencies:
+            continue
+        dependencies.add(identifier)
+        pending.extend((goals.get(identifier) or {}).get('depends_on', []))
+    return dependencies
+
+
 def _matches_query(requirement, proof: dict, run: dict) -> bool:
     if requirement.query is None:
         return True
@@ -59,9 +71,10 @@ def _matches_query(requirement, proof: dict, run: dict) -> bool:
         notice_id = str((proof.get('input') or {}).get('noticeId', '')).strip()
         if not notice_id or notice_id not in _notice_ids(run, proof, invalidated):
             return False
+        allowed_goals = _dependency_ids(run, proof.get('goal_id')) | {proof.get('goal_id')}
         return any(
             read_ref not in invalidated
-            and candidate.get('goal_id') == proof.get('goal_id')
+            and candidate.get('goal_id') in allowed_goals
             and candidate.get('tool') == 'academic_search'
             and str((candidate.get('input') or {}).get('query', '')).strip() == expected
             and notice_id in _notice_ids(run, candidate, invalidated)
@@ -79,7 +92,8 @@ def _matches_scope(requirement, proof: dict, run: dict) -> bool:
         return False
     if requirement.period is not None:
         expected = resolve_date_spec(requirement.period, datetime.fromisoformat(run['now']))
-        if actual.get('from') != expected['from'] or actual.get('to') != expected['to']:
+        keys = ('dateFrom', 'dateTo') if requirement.evidence == 'notices' else ('from', 'to')
+        if actual.get(keys[0]) != expected['from'] or actual.get(keys[1]) != expected['to']:
             return False
     return True
 
@@ -106,6 +120,12 @@ def _scoped_fact_refs(run: dict, proof: dict, invalidated: set[str]) -> dict[str
             continue
         kind = 'date' if entry.get('kind') == 'scalar' and _is_date(entry.get('value')) else entry.get('kind')
         found.setdefault(kind, []).append(ref)
+        if (entry.get('kind') == 'todo' and isinstance(entry.get('value'), dict)
+                and _is_date(entry['value'].get('dueAt'))):
+            found.setdefault('date', []).append(ref)
+        if (entry.get('kind') == 'slot' and isinstance(entry.get('value'), dict)
+                and (_is_date(entry['value'].get('date')) or _is_date(entry['value'].get('start')))):
+            found.setdefault('date', []).append(ref)
     return found
 
 

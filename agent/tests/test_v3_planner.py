@@ -165,6 +165,35 @@ async def test_next_action_preserves_typed_run_references(typed):
                                   'date': '2026-10-12', 'duration': 60}
 
 
+async def test_next_action_limits_the_structured_schema_to_notice_read_actions():
+    model = ChatModel({'action': {'kind': 'search_notices', 'goal_id': 'notice',
+                                  'query': '폭력예방교육'}})
+    context = {
+        'id': 'notice-run',
+        'question': '폭력예방교육 공지의 이수 기한을 확인해줘',
+        'done': [],
+        'failed_goals': {},
+        'goals': [{
+            'id': 'notice',
+            'kind': 'read',
+            'description': '폭력예방교육 공지의 이수 기한 확인',
+            'completion': {
+                'evidence': 'notice_detail',
+                'query': '폭력예방교육',
+                'required': ['date'],
+            },
+        }],
+    }
+
+    action = await planner(model).next_action(context)
+
+    schema = model.schemas[0]
+    mapping = schema.model_json_schema()['properties']['action']['discriminator']['mapping']
+    assert action.kind == 'search_notices'
+    assert set(mapping) == {'search_notices'}
+    assert len(json.dumps(schema.model_json_schema(), ensure_ascii=False)) < 6_000
+
+
 @pytest.mark.parametrize('field,value', [
     ('args', {'title': 'bad'}), ('steps', []), ('inputBindings', []),
     ('sourcePath', 'free_slots[0].start'), ('description', 'unsupported'), ('approved', True),
@@ -191,8 +220,11 @@ async def test_only_read_and_compare_can_be_completed_by_answer(kind):
     if kind in {'read', 'compare'}:
         assert (await planner(model).next_action(context)).kind == 'answer'
     else:
-        with pytest.raises(ValueError, match='read|compare'):
+        with pytest.raises(ValueError):
             await planner(model).next_action(context)
+        mapping = model.schemas[0].model_json_schema()['properties']['action']['discriminator']['mapping']
+        if kind != 'unsupported':
+            assert 'answer' not in mapping
 
 
 async def test_validation_and_transport_failures_are_not_silently_successful():

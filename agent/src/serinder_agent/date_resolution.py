@@ -114,6 +114,8 @@ def _parse_time(value: str) -> time:
 
     text = str(value).strip()
     parts = text.split(":")
+    if len(parts) == 3 and parts[2] == "00":
+        parts = parts[:2]
     if len(parts) != 2:
         raise DateResolutionError("time must be HH:MM")
     try:

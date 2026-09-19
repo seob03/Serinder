@@ -30,6 +30,9 @@ class ContractInputModel(BaseModel):
 class AcademicListInput(ContractInputModel):
     """전체 공지 목록 조회 입력."""
 
+    date_from: StrictStr | None = Field(default=None, alias="dateFrom")
+    date_to: StrictStr | None = Field(default=None, alias="dateTo")
+
 
 class AcademicSearchInput(ContractInputModel):
     """공지 검색 입력."""

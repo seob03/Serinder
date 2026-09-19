@@ -18,6 +18,7 @@ from typing import Any
 import uuid
 
 from .models import AgentMessage, AgentThread
+from .v3.journal import MutationJournal
 
 
 class ChatStore:
@@ -37,11 +38,13 @@ class ChatStore:
         self._connection.execute("PRAGMA foreign_keys = ON")
         self._connection.execute("PRAGMA journal_mode = WAL")
         self._initialize()
+        self.v3_journal = MutationJournal(self.path)
 
     def close(self) -> None:
         """저장소 연결을 닫는다."""
 
         with self._lock:
+            self.v3_journal.close()
             self._connection.close()
 
     def create_thread(
@@ -55,7 +58,7 @@ class ChatStore:
 
         active_owner = _require_owner(owner_key)
         active_id = _normalize_thread_id(thread_id, allow_empty=True) or uuid.uuid4().hex
-        active_graph_version = graph_version if graph_version in {"v1", "v2"} else "v1"
+        active_graph_version = graph_version if graph_version in {"v1", "v2", "v3"} else "v1"
         now = _utc_now()
         active_title = _normalize_title(title) or "새 채팅"
         with self._lock:
@@ -233,6 +236,8 @@ class ChatStore:
                 (_normalize_thread_id(thread_id), active_owner),
             )
             self._connection.commit()
+            if cursor.rowcount > 0:
+                self.v3_journal.delete_thread(active_owner, _normalize_thread_id(thread_id))
         return cursor.rowcount > 0
 
     def _initialize(self) -> None:

@@ -23,6 +23,7 @@ from .chat_store import ChatStore, owner_key_from_cookie
 from .graph_versions import run_agent_version
 from .models import AgentMessage, AgentQueryRequest, AgentResponse, AgentThread, AgentThreadCreateRequest
 from .router import create_question_router
+from .v3.planner import create_v3_planner
 
 
 def configure_agent_logging() -> None:
@@ -49,6 +50,7 @@ def create_app(
     settings: Settings | None = None,
     router=None,
     chat_store: ChatStore | None = None,
+    v3_planner=None,
 ) -> FastAPI:
     """의존성을 주입한 FastAPI 앱을 만들고 종료 시 소유 client를 닫는다."""
 
@@ -89,6 +91,7 @@ def create_app(
     )
     app.state.backend_client = active_client
     app.state.router = active_router
+    app.state.v3_planner = v3_planner if v3_planner is not None else create_v3_planner(active_settings)
     # MemorySaver는 thread_id별 상태를 프로세스 메모리에 보존한다. 서버 재시작
     # 뒤까지 영구 보존하려면 이 지점을 DB checkpointer로 교체하면 된다.
     app.state.checkpointer = MemorySaver()
@@ -105,12 +108,18 @@ def create_app(
         """브라우저 Cookie를 그래프에 전달하고 질문 또는 HITL resume을 실행한다."""
 
         cookie, owner_key = _request_owner(request)
-        thread = _thread_for_query(
-            active_chat_store,
-            owner_key,
-            payload.thread_id,
-            title=_thread_title(payload.question),
-        )
+        if payload.resume is not None:
+            if not payload.thread_id:
+                raise HTTPException(status_code=422, detail="재개할 채팅방 식별자가 필요합니다.")
+            # A deleted/unknown conversation must never become a new v1 run.
+            thread = active_chat_store.get_thread(owner_key, payload.thread_id)
+        else:
+            thread = _thread_for_query(
+                active_chat_store,
+                owner_key,
+                payload.thread_id,
+                title=_thread_title(payload.question),
+            )
         if thread is None:
             raise HTTPException(status_code=404, detail="채팅방을 찾을 수 없습니다.")
         previous_messages = active_chat_store.list_messages(owner_key, thread.thread_id)
@@ -141,6 +150,13 @@ def create_app(
                 message_id=record.get("id"),
             )
 
+        v3_kwargs = {}
+        if thread.graph_version == "v3":
+            v3_kwargs = {
+                "planner": app.state.v3_planner,
+                "journal": active_chat_store.v3_journal,
+                "owner": owner_key,
+            }
         response = await run_agent_version(
             thread.graph_version,
             payload.question,
@@ -156,6 +172,7 @@ def create_app(
             history=[message.model_dump(by_alias=True, mode="json") for message in previous_messages],
             message_id=request_message_id,
             message_sink=persist_graph_message,
+            **v3_kwargs,
         )
         # An interrupt or an exceptional graph run has no final AIMessage. Keep
         # the visible Agent response in the same message stream in that case;

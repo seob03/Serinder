@@ -8,6 +8,8 @@ import {
   getAgentThreadMessages,
   listAgentThreads,
   renameAgentThread,
+  isAgentStatus,
+  type AgentV3Resume,
   type AgentNotice,
   type AgentChatMessage,
   type AgentDeadlineItem,
@@ -52,6 +54,7 @@ export function LangGraphAgentChat({ threadSidebarMount }: {
   const [editingThreadId, setEditingThreadId] = useState<string | null>(null);
   const [editingThreadTitle, setEditingThreadTitle] = useState('');
   const threadIdRef = useRef<string | undefined>(undefined);
+  const activeResponseRef = useRef<AgentResponse | undefined>(undefined);
   const loadingRef = useRef(false);
   const hasSentRef = useRef(false);
   const requestGeneration = useRef(0);
@@ -68,6 +71,7 @@ export function LangGraphAgentChat({ threadSidebarMount }: {
     return () => {
       window.clearTimeout(timer);
       requestGeneration.current += 1;
+      activeResponseRef.current = undefined;
     };
   }, []);
 
@@ -77,16 +81,26 @@ export function LangGraphAgentChat({ threadSidebarMount }: {
     conversation.scrollTop = conversation.scrollHeight;
   }, [exchanges, loading]);
 
-  async function sendQuestion(value: string, resumeOverride?: unknown) {
+  function isActiveFollowUp(response: AgentResponse | undefined): boolean {
+    return Boolean(response && response === activeResponseRef.current
+      && response.threadId && response.threadId === threadIdRef.current
+      && (response.status === 'needs_input' || response.status === 'awaiting_approval'));
+  }
+
+  async function sendQuestion(value: string, resumeOverride?: unknown, sourceResponse?: AgentResponse) {
     const submitted = value.trim();
-    if (!submitted || loading || roomLoading) return;
-    const generation = ++requestGeneration.current;
-    const latestResponse = exchanges[exchanges.length - 1]?.response;
+    if (!submitted || loadingRef.current || roomLoading) return;
+    if (sourceResponse && !isActiveFollowUp(sourceResponse)) return;
+    const latestResponse = sourceResponse ?? activeResponseRef.current;
     const options: AgentRequestOptions = { threadId: threadIdRef.current };
-    const resume = resumeOverride !== undefined
-      ? resumeOverride
-      : buildResume(latestResponse, submitted);
-    if (resume !== undefined) options.resume = resume;
+    try {
+      const resume = buildResume(latestResponse, submitted, resumeOverride);
+      if (resume !== undefined) options.resume = resume;
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : '입력 요청을 확인하지 못했어요.');
+      return;
+    }
+    const generation = ++requestGeneration.current;
 
     loadingRef.current = true;
     hasSentRef.current = true;
@@ -97,6 +111,7 @@ export function LangGraphAgentChat({ threadSidebarMount }: {
     try {
       const response = await askSerinderAgent(submitted, options);
       if (generation !== requestGeneration.current) return;
+      activeResponseRef.current = response;
       if (response.threadId) {
         threadIdRef.current = response.threadId;
         setActiveThreadId(response.threadId);
@@ -144,13 +159,19 @@ export function LangGraphAgentChat({ threadSidebarMount }: {
   async function selectThread(threadId: string) {
     const generation = ++requestGeneration.current;
     threadIdRef.current = threadId;
+    activeResponseRef.current = undefined;
+    // The previous room's request no longer owns the visible loading state.
+    loadingRef.current = false;
+    setLoading(false);
     setActiveThreadId(threadId);
     setRoomLoading(true);
     setError('');
     try {
       const messages = await getAgentThreadMessages(threadId);
       if (generation !== requestGeneration.current) return;
-      setExchanges(exchangesFromMessages(messages));
+      const restored = exchangesFromMessages(messages);
+      activeResponseRef.current = restored[restored.length - 1]?.response;
+      setExchanges(restored);
       exchangeSequence.current = messages.length;
     } catch (cause) {
       if (generation !== requestGeneration.current) return;
@@ -166,6 +187,7 @@ export function LangGraphAgentChat({ threadSidebarMount }: {
     try {
       const room = await createAgentThread();
       threadIdRef.current = room.threadId;
+      activeResponseRef.current = undefined;
       setActiveThreadId(room.threadId);
       setThreads((current) => [room, ...current.filter((item) => item.threadId !== room.threadId)]);
       setExchanges([]);
@@ -213,6 +235,7 @@ export function LangGraphAgentChat({ threadSidebarMount }: {
       setThreads(remaining);
       if (threadIdRef.current === threadId) {
         threadIdRef.current = undefined;
+        activeResponseRef.current = undefined;
         setActiveThreadId(undefined);
         setExchanges([]);
         if (remaining[0]) {
@@ -264,7 +287,8 @@ export function LangGraphAgentChat({ threadSidebarMount }: {
         <div className="agent-conversation" ref={conversationRef} aria-live="polite">
           {exchanges.length === 0 && !loading && <EmptyState onPrompt={(prompt) => void sendQuestion(prompt)} />}
           {exchanges.map((exchange) => <AgentExchangeView key={exchange.id} exchange={exchange}
-            onFollowUp={(value, resume) => void sendQuestion(value, resume)} />)}
+            followUpDisabled={loading || roomLoading || !isActiveFollowUp(exchange.response)}
+            onFollowUp={(value, resume) => void sendQuestion(value, resume, exchange.response)} />)}
         </div>
 
         <form className="agent-composer" onSubmit={submit}>
@@ -293,7 +317,27 @@ export function LangGraphAgentChat({ threadSidebarMount }: {
   </div>;
 }
 
-function buildResume(response: AgentResponse | undefined, submitted: string): unknown {
+function buildResume(response: AgentResponse | undefined, submitted: string, override?: unknown): unknown {
+  if (response?.metadata.graphVersion === 'v3') {
+    if (!response.threadId || !['needs_input', 'awaiting_approval'].includes(response.status)) return undefined;
+    const interruptId = response.metadata.interruptId;
+    if (typeof interruptId !== 'string' || !interruptId.trim()) {
+      throw new AgentRequestError('입력 요청 식별자가 없어요. 대화 기록을 다시 불러와 주세요.', 'INVALID_RESPONSE');
+    }
+    if (override && typeof override === 'object') return { ...override, interruptId };
+    let reply: AgentV3Resume = { interruptId, text: submitted };
+    const intentChange = /^(?:요청|의도)\s*변경\s*:\s*(.+)$/s.exec(submitted);
+    if (submitted === '취소') reply = { interruptId, cancel: true };
+    else if (intentChange) reply = { interruptId, intentChange: intentChange[1].trim() };
+    else if (response.metadata.pendingKind === 'approval') {
+      const approved = parseApproval(submitted);
+      if (approved !== undefined) reply = { interruptId, approved };
+    } else if (response.metadata.pendingKind === 'selection' && /^[1-9]\d*\s*(?:번)?$/.test(submitted)) {
+      reply = { interruptId, selection: Number.parseInt(submitted, 10) };
+    }
+    return reply;
+  }
+  if (override !== undefined) return override;
   if (!response || !response.status || !response.threadId) return undefined;
   if (response.status === 'awaiting_approval') {
     const approval = parseApproval(submitted);
@@ -415,7 +459,9 @@ function responseFromMessage(message: AgentChatMessage): AgentResponse | undefin
     answer: candidate.answer,
     data: candidate.data ?? null,
     metadata: candidate.metadata && typeof candidate.metadata === 'object' ? candidate.metadata : {},
-    status: candidate.status || 'completed',
+    status: candidate.metadata?.graphVersion === 'v3'
+      ? (isAgentStatus(candidate.status) ? candidate.status : 'error')
+      : candidate.status || 'completed',
     threadId: candidate.threadId ?? message.threadId,
     pendingQuestion: candidate.pendingQuestion ?? null,
     toolPlan: candidate.toolPlan ?? null,
@@ -450,8 +496,9 @@ function EmptyState({ onPrompt }: { onPrompt(prompt: string): void }) {
   </div>;
 }
 
-function AgentExchangeView({ exchange, onFollowUp }: {
+function AgentExchangeView({ exchange, followUpDisabled, onFollowUp }: {
   exchange: AgentExchange;
+  followUpDisabled: boolean;
   onFollowUp(value: string, resume?: unknown): void;
 }) {
   const response = exchange.response;
@@ -467,15 +514,19 @@ function AgentExchangeView({ exchange, onFollowUp }: {
       </div>
       {response
         ? <p className={isFollowUp ? 'agent-answer agent-follow-up' : 'agent-answer'}
-          role={isFollowUp ? 'status' : undefined}>{response.answer}</p>
+          role={response.status === 'error' ? 'alert' : isFollowUp ? 'status' : undefined}>{response.answer}</p>
         : exchange.error
           ? <p className="agent-inline-error">{exchange.error}</p>
           : <div className="agent-pending" role="status"><span className="agent-loading-dots" aria-hidden="true">•••</span> Agent가 자료를 확인하고 있어요</div>}
       {response && !isFollowUp && <AgentResult response={response} />}
       {response && isFollowUp && response.status === 'needs_input' && inputSchema && (
-        <AgentFieldsForm formId={exchange.id} schema={inputSchema} onSubmit={onFollowUp} />
+        <AgentFieldsForm formId={exchange.id} schema={inputSchema} disabled={followUpDisabled} onSubmit={(value, fields) =>
+          onFollowUp(value, response.metadata.graphVersion === 'v3' ? buildV3FieldsResume(value, fields) : fields)} />
       )}
-      {response && isFollowUp && <TodoCandidatePicker response={response} onSelect={onFollowUp} />}
+      {response && isFollowUp && <TodoCandidatePicker response={response} disabled={followUpDisabled} onSelect={onFollowUp} />}
+      {response?.metadata.graphVersion === 'v3' && isFollowUp && <small>
+        취소하려면 “취소”, 요청을 바꾸려면 “요청 변경: 새 요청”을 입력해 주세요.
+      </small>}
     </div>
   </article>;
 }
@@ -503,9 +554,37 @@ function getInputSchema(response: AgentResponse): AgentInputSchema | null {
   return { type: 'fields', fields, presets };
 }
 
-function AgentFieldsForm({ formId, schema, onSubmit }: {
+function buildV3FieldsResume(text: string, fields: Record<string, unknown>) {
+  // Structured temporal values bypass planner.interpret and go straight to
+  // the compiler. Send the whole form as text when any date needs resolving.
+  if (['start', 'date', 'due_date'].some((name) => (
+    typeof fields[name] === 'string' && !isV3TemporalValue(fields[name], name !== 'start')
+  ))) return { text };
+  if (typeof fields.period !== 'string') return { fields };
+  const weekOffset = new Map([
+    ['지난 주', -1], ['이번 주', 0], ['다음 주', 1],
+  ]).get(fields.period);
+  if (weekOffset !== undefined) {
+    return { fields: { ...fields, period: { kind: 'week', weekOffset } } };
+  }
+  // The graph accepts either text or structured fields. Keep every supplied
+  // value in the text so interpretation can resolve an arbitrary period.
+  return { text };
+}
+
+function isV3TemporalValue(value: string, allowDateOnly: boolean): boolean {
+  const day = value.slice(0, 10);
+  const parsedDay = new Date(day);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(day) || day.startsWith('0000')
+    || Number.isNaN(parsedDay.getTime()) || parsedDay.toISOString().slice(0, 10) !== day) return false;
+  if (allowDateOnly && value === day) return true;
+  return /^\d{4}-\d{2}-\d{2}T(?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d(?:\.\d+)?)?(?:Z|[+-](?:[01]\d|2[0-3]):?[0-5]\d)$/.test(value);
+}
+
+function AgentFieldsForm({ formId, schema, disabled, onSubmit }: {
   formId: number;
   schema: AgentInputSchema;
+  disabled: boolean;
   onSubmit(value: string, resume: Record<string, unknown>): void;
 }) {
   const [values, setValues] = useState<Record<string, string>>(() => Object.fromEntries(
@@ -533,7 +612,7 @@ function AgentFieldsForm({ formId, schema, onSubmit }: {
   return <form className="agent-fields-form" aria-label="필수 정보 입력" onSubmit={submit}>
     {schema.presets && schema.presets.length > 0 && <div className="agent-field-presets" aria-label="빠른 기간 선택">
       <span>빠른 선택</span>
-      {schema.presets.map((preset) => <button key={preset.label} type="button"
+      {schema.presets.map((preset) => <button key={preset.label} type="button" disabled={disabled}
         onClick={() => applyPreset(preset)}>{preset.label}</button>)}
     </div>}
     <div className="agent-fields-grid">
@@ -544,6 +623,7 @@ function AgentFieldsForm({ formId, schema, onSubmit }: {
           id={`agent-field-${formId}-${field.name}`}
           name={field.name}
           aria-label={field.label}
+          disabled={disabled}
           type={field.type === 'textarea' ? 'text' : field.type}
           value={values[field.name] || ''}
           placeholder={field.placeholder}
@@ -555,35 +635,62 @@ function AgentFieldsForm({ formId, schema, onSubmit }: {
         />
       </label>)}
     </div>
-    <button className="agent-fields-submit" type="submit">입력 완료</button>
+    <button className="agent-fields-submit" type="submit" disabled={disabled}>입력 완료</button>
   </form>;
 }
 
-function TodoCandidatePicker({ response, onSelect }: {
+function TodoCandidatePicker({ response, disabled, onSelect }: {
   response: AgentResponse;
+  disabled: boolean;
   onSelect(value: string, resume?: unknown): void;
 }) {
+  const [requeryOpen, setRequeryOpen] = useState(false);
+  const [requery, setRequery] = useState('');
   const candidates = getTodoCandidates(response);
-  if (response.metadata.selectionType !== 'todo' || candidates.length === 0) return null;
-  return <section className="agent-todo-candidates" aria-label="Todo 선택지">
-    <p>후보를 선택해 주세요.</p>
+  const isV3 = response.metadata.graphVersion === 'v3';
+  const isNotice = isV3 && response.metadata.selectionType === 'notice';
+  const allowRequery = isV3 && response.status === 'needs_input'
+    && response.metadata.pendingKind === 'selection' && response.metadata.allowRequery === true;
+  if ((!isNotice && response.metadata.selectionType !== 'todo') || (candidates.length === 0 && !allowRequery)) return null;
+  return <section className="agent-todo-candidates" aria-label={isNotice ? '공지 선택지' : 'Todo 선택지'}>
+    <p>{candidates.length > 0 ? '후보를 선택해 주세요.' : '다른 검색어로 찾아보세요.'}</p>
     <ol>
       {candidates.map((candidate) => <li key={candidate.choice}>
-        <button type="button" onClick={() => onSelect(`${candidate.choice}번`)}>
+        <button type="button" disabled={disabled} onClick={() => onSelect(`${candidate.choice}번`,
+          isV3 ? { selection: candidate.choice } : undefined)}>
           <span className="agent-todo-candidate-choice" aria-hidden="true">{candidate.choice}</span>
           <span className="agent-todo-candidate-copy">
             <strong>{candidate.title}</strong>
-            <span>{candidate.courseName || candidate.subject || '과목 정보 없음'} · {formatCandidateLocation(candidate)}</span>
-            {candidate.scheduledDate && <time dateTime={candidate.scheduledDate}>{formatDateOnly(candidate.scheduledDate)}</time>}
+            <span>{candidate.courseName || candidate.subject || '과목 정보 없음'}{!isNotice && ` · ${formatCandidateLocation(candidate)}`}</span>
+            {candidate.scheduledDate && <time dateTime={candidate.scheduledDate}>{formatCandidateDateOnly(candidate.scheduledDate)}</time>}
+            {candidate.startsAt && <span>{formatTime(candidate.startsAt)}{candidate.endsAt && `–${formatTime(candidate.endsAt)}`}</span>}
+            {isNotice && candidate.publishedAt && <time dateTime={candidate.publishedAt}>{formatCandidateDate(candidate.publishedAt)}</time>}
+            {!isNotice && candidate.completed !== undefined && <span>{candidate.completed ? '완료' : '미완료'}</span>}
           </span>
         </button>
       </li>)}
     </ol>
+    {allowRequery && <>
+      <button type="button" disabled={disabled} aria-expanded={requeryOpen} onClick={() => setRequeryOpen((open) => !open)}>
+        해당 없음/다시 검색
+      </button>
+      {requeryOpen && <form className="agent-fields-form" aria-label="후보 다시 검색" onSubmit={(event) => {
+        event.preventDefault();
+        const query = requery.trim();
+        if (query) onSelect(query, { requery: query });
+      }}>
+        <label className="agent-field">
+          <span>새 검색어</span>
+          <input value={requery} disabled={disabled} maxLength={1000} required onChange={(event) => setRequery(event.target.value)} />
+        </label>
+        <button type="submit" className="agent-fields-submit" disabled={disabled || !requery.trim()}>검색</button>
+      </form>}
+    </>}
   </section>;
 }
 
 function getTodoCandidates(response: AgentResponse): AgentTodoCandidate[] {
-  const raw = response.metadata.candidateOptions;
+  const raw = response.metadata.graphVersion === 'v3' ? response.metadata.candidates : response.metadata.candidateOptions;
   if (!Array.isArray(raw)) return [];
   return raw.filter((candidate): candidate is AgentTodoCandidate => Boolean(
     candidate && typeof candidate === 'object'
@@ -597,6 +704,11 @@ function formatCandidateLocation(candidate: AgentTodoCandidate): string {
 }
 
 function AgentResult({ response }: { response: AgentResponse }) {
+  if (response.metadata.graphVersion === 'v3' && isResultRecord(response.data) && Array.isArray(response.data.results)) {
+    return <div className="agent-composite-results">
+      {response.data.results.map((result, index) => <V3ToolResult key={index} result={result} />)}
+    </div>;
+  }
   if ((response.intent === 'notice_list' || response.intent === 'notice_search') && isNoticeData(response.data)) {
     return <NoticeResult data={response.data} />;
   }
@@ -613,6 +725,67 @@ function AgentResult({ response }: { response: AgentResponse }) {
     return <CompositeResult data={response.data} />;
   }
   return null;
+}
+
+function isResultRecord(value: unknown): value is Record<string, unknown> {
+  return Boolean(value && typeof value === 'object' && !Array.isArray(value));
+}
+
+function V3ToolResult({ result }: { result: unknown }) {
+  if (!isResultRecord(result) || !isResultRecord(result.output) || result.error
+    || (result.status !== undefined && result.status !== 'succeeded')) return null;
+  const output = result.output;
+  if (output.error) return null;
+  // Use the canonical field for each tool. Aliases, selected entities and raw
+  // provenance often duplicate it and must not become extra cards or JSON text.
+  switch (result.tool) {
+    case 'academic_list':
+    case 'academic_search':
+    case 'academic_detail':
+    case 'course_context': {
+      const data = {
+        notices: result.tool === 'academic_detail' ? (isResultRecord(output.notice) ? [output.notice] : undefined)
+          : result.tool === 'course_context' ? output.notices : output.candidates,
+        lastSyncedAt: null,
+      };
+      return isNoticeData(data) ? <NoticeResult data={data} /> : null;
+    }
+    case 'planner_query':
+      return isPlannerData(output.plannerData) ? <PlannerResult data={output.plannerData} /> : null;
+    case 'deadline_summary': {
+      const deadlineSummary = {
+        deadlines: Array.isArray(output.deadlines) ? output.deadlines.filter(isResultRecord).map((item) => ({
+          ...item, deadline: item.dueAt ?? item.deadline ?? item.dueDate,
+        })) : undefined,
+      };
+      return isDeadlineSummary(deadlineSummary) ? <DeadlineResult data={{ deadlineSummary }} /> : null;
+    }
+    case 'schedule_analysis': {
+      const scheduleAnalysis = { conflicts: output.conflicts, freeSlots: output.free_slots };
+      return isScheduleAnalysis(scheduleAnalysis) ? <ScheduleAnalysisResult data={{ scheduleAnalysis }} /> : null;
+    }
+    case 'todo_resolve':
+      return Array.isArray(output.candidates)
+        ? <PlannerResultGroup label="Todo 조회" items={output.candidates} /> : null;
+    case 'sync_status':
+      return typeof output.noticeCount === 'number' ? <AnalysisGroup label="동기화 상태" empty="" items={[
+        `공지 ${output.noticeCount}개`,
+        ...(typeof output.lastSyncedAt === 'string' ? [`마지막 동기화 ${formatDate(output.lastSyncedAt)}`] : []),
+      ]} /> : null;
+    case 'todo_mutation':
+    case 'schedule_mutation': {
+      const labels: Record<string, string> = result.tool === 'todo_mutation'
+        ? { created: '생성된 Todo', updated: '수정된 Todo', deleted: '삭제된 Todo' }
+        : { placed: '배치된 일정', moved: '이동된 일정', resized: '시간 변경된 일정', removed: '배치 해제된 일정' };
+      const label = typeof output.status === 'string' ? labels[output.status] : undefined;
+      const item = isResultRecord(output.todo) ? output.todo : output.schedule;
+      if (!label || !isResultRecord(item) || typeof item.title !== 'string'
+        || !['string', 'number'].includes(typeof item.id) || !String(item.id).trim()) return null;
+      return <PlannerResultGroup label={label} items={[{ ...item, id: String(item.id), title: item.title }]} />;
+    }
+    default:
+      return null;
+  }
 }
 
 function NoticeResult({ data }: { data: AgentNoticeData }) {
@@ -824,6 +997,22 @@ function formatDateOnly(value: string): string {
   if (Number.isNaN(date.getTime())) return '날짜 정보 없음';
   return new Intl.DateTimeFormat('ko-KR', {
     month: 'numeric', day: 'numeric', timeZone: 'Asia/Seoul',
+  }).format(date);
+}
+
+function formatCandidateDate(value: string): string {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return '날짜 정보 없음';
+  return new Intl.DateTimeFormat('ko-KR', {
+    year: 'numeric', month: 'long', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZone: 'Asia/Seoul',
+  }).format(date);
+}
+
+function formatCandidateDateOnly(value: string): string {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return '날짜 정보 없음';
+  return new Intl.DateTimeFormat('ko-KR', {
+    year: 'numeric', month: 'numeric', day: 'numeric', timeZone: 'Asia/Seoul',
   }).format(date);
 }
 

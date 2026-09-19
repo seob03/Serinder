@@ -49,7 +49,9 @@ def _dt(value: str | None) -> datetime | None:
     if not value:
         return None
     parsed = datetime.fromisoformat(value)
-    return parsed.replace(tzinfo=parsed.tzinfo)
+    # Date-only Todo deadlines have day precision; the calendar adapter uses
+    # Seoul midnight for range comparison without rewriting the stored value.
+    return parsed if parsed.tzinfo is not None else parsed.replace(tzinfo=REFERENCE_NOW.tzinfo)
 
 
 def _fixture_notices(*, include_extended: bool = False) -> list[dict[str, Any]]:
@@ -324,7 +326,7 @@ class FixtureBackendClient:
     ) -> dict[str, Any]:
         self._record("planner_query", fromDate=planner_range.start.isoformat(), toDate=planner_range.end.isoformat())
         def in_range(item: dict[str, Any]) -> bool:
-            value = item.get("startsAt") or item.get("dueAt")
+            value = item.get("startsAt") or item.get("scheduledDate") or item.get("dueAt")
             if not value:
                 return False
             point = _dt(value)
@@ -334,8 +336,14 @@ class FixtureBackendClient:
             return include_completed or not item.get("completed")
 
         source = [copy.deepcopy(item) for item in self.todos.values() if visible(item) and in_range(item)]
-        scheduled = [item for item in source if item.get("startsAt") and not item.get("inLibrary")]
-        library = [item for item in source if item.get("inLibrary") or not item.get("startsAt")]
+        scheduled = [
+            item for item in source
+            if (item.get("startsAt") or item.get("scheduledDate")) and not item.get("inLibrary")
+        ]
+        library = [
+            item for item in source
+            if item.get("inLibrary") or not (item.get("startsAt") or item.get("scheduledDate"))
+        ]
         return {
             "from": planner_range.start.isoformat(),
             "to": planner_range.end.isoformat(),
@@ -355,6 +363,7 @@ class FixtureBackendClient:
             "title": payload.get("title") or "제목 없는 Todo",
             "subject": payload.get("subject") or "미분류",
             "dueAt": payload.get("dueDate") or payload.get("endsAt"),
+            "allDay": payload.get("allDay") if payload.get("allDay") is not None else True,
             "startsAt": None,
             "endsAt": payload.get("endsAt"),
             "completed": bool(payload.get("completed", False)),
@@ -373,7 +382,7 @@ class FixtureBackendClient:
         for key, value in payload.items():
             if key == "dueDate":
                 item["dueAt"] = value
-            elif key in {"title", "subject", "completed", "important", "color", "folderId", "endsAt"}:
+            elif key in {"title", "subject", "completed", "important", "color", "folderId", "endsAt", "allDay"}:
                 item[key] = value
         self._record("todo_mutation", operation="update", id=todo_id)
         return copy.deepcopy(item)
@@ -392,15 +401,19 @@ class FixtureBackendClient:
         operation = payload.get("operation")
         if operation in {"place", "move"}:
             target_date = str(payload.get("date") or (item.get("startsAt") or item.get("dueAt"))[:10])
-            start = str(payload.get("start") or "09:00")
-            if "T" in start:
-                start_dt = _dt(start)
+            if payload.get("start"):
+                start = str(payload["start"])
+                if "T" in start:
+                    start_dt = _dt(start)
+                else:
+                    start_dt = _dt(f"{target_date}T{start}:00+09:00")
+                duration = int(payload.get("duration") or 60)
+                item["startsAt"] = start_dt.isoformat()
+                item["endsAt"] = (start_dt + timedelta(minutes=duration)).isoformat()
             else:
-                start_dt = _dt(f"{target_date}T{start}:00+09:00")
-            duration = int(payload.get("duration") or 60)
-            item["startsAt"] = start_dt.isoformat()
-            item["endsAt"] = (start_dt + timedelta(minutes=duration)).isoformat()
-            item["dueAt"] = item.get("dueAt") or item["endsAt"]
+                item["startsAt"] = None
+                item["endsAt"] = None
+            item["scheduledDate"] = target_date
             item["inLibrary"] = False
         elif operation == "resize":
             start_dt = _dt(item.get("startsAt") or item.get("dueAt"))

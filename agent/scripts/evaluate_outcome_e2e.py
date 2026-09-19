@@ -12,6 +12,7 @@ from __future__ import annotations
 import argparse
 import asyncio
 import copy
+import hashlib
 import json
 import logging
 import sys
@@ -32,6 +33,7 @@ from evaluate_llm_task_plan_e2e import (  # noqa: E402
     _generate_case,
     load_cases,
     redact_trace,
+    replay_evidence,
 )
 from outcome_evaluator import score_case  # noqa: E402
 from serinder_agent.config import Settings  # noqa: E402
@@ -63,9 +65,9 @@ def _apply_hitl_defaults(cases: list[dict[str, Any]], path: Path | None) -> None
         if not isinstance(policy, dict):
             case["hitlReplies"] = copy.deepcopy(defaults)
             continue
-        merged = copy.deepcopy(defaults)
+        merged = {**copy.deepcopy(defaults), **copy.deepcopy(policy)}
         if isinstance(policy.get("selection"), dict):
-            merged["selection"].update(policy["selection"])
+            merged["selection"] = {**defaults["selection"], **policy["selection"]}
         for key in ("approval", "fields"):
             if key in policy:
                 merged[key] = copy.deepcopy(policy[key])
@@ -137,6 +139,7 @@ async def _replay_version(
                 "caseId": case["id"],
                 "question": case["query"],
                 "passed": score["passed"],
+                **replay_evidence(replay),
                 "score": score,
                 "failures": score["outcome"]["failures"] + score["stability"]["failures"],
                 "transcript": replay["transcript"],
@@ -190,6 +193,186 @@ async def _replay_version(
         "byCategory": dict(by_category),
         "results": results,
     }
+
+
+def restore_saved_replay(record: dict[str, Any]) -> dict[str, Any]:
+    """저장 증거만 복원한다. 호출 성공·도구 응답에서 저장 상태를 합성하지 않는다."""
+
+    transcript = copy.deepcopy(record.get("transcript") or [])
+    response = copy.deepcopy(record.get("response"))
+    if response is None and transcript:
+        last = transcript[-1]
+        response = {key: copy.deepcopy(last[key]) for key in ("status", "answer", "data", "evidence", "metadata") if key in last}
+    replay = {"response": response, "transcript": transcript, "calls": copy.deepcopy(record.get("calls") or [])}
+    for key in ("storedState", "initialTodos"):
+        if key in record:
+            replay[key] = copy.deepcopy(record[key])
+    if "storedState" not in replay:
+        # 구 outcome scorer가 client.todos에서 읽어 저장한 target은 실제
+        # 저장 후 snapshot이다. 조회/도구 응답과 달리 이 출처만 재사용한다.
+        mutations = record.get("score", {}).get("outcome", {}).get("observed", {}).get("mutations", [])
+        targets = {str(m["target"]["id"]): copy.deepcopy(m["target"]) for m in mutations
+                   if isinstance(m.get("target"), dict) and m["target"].get("id")}
+        if targets:
+            replay["storedState"] = {"todos": targets, "complete": False, "source": "legacy_score.outcome.observed.mutations.target"}
+    return replay
+
+
+def _manual_decisions(source, cases, review, contract_sha256, trace_sha256):
+    """별도 검토 파일만 허용하며 계약·실행·criterion·증거 위치를 결합한다."""
+    if review is None:
+        return {}
+    if (review.get("schemaVersion") != "v3-blinded-manual-review/1"
+            or not contract_sha256 or not trace_sha256
+            or review.get("contractSha256") != contract_sha256
+            or review.get("traceSha256") != trace_sha256
+            or review.get("blinded") is not True or not review.get("reviewer")
+            or not isinstance(review.get("decisions"), list)):
+        raise ValueError("manual review must be separately authored, blinded and hash-bound")
+    decisions = {}
+    for decision in review["decisions"]:
+        key = (decision.get("runIndex"), decision.get("caseId"), decision.get("criterionId"))
+        case = cases.get(key[1], {})
+        criteria = {item["id"] for item in (case.get("expectedOutcome") or {}).get("manualReview", [])}
+        if (key in decisions or type(key[0]) is not int or not 0 <= key[0] < len(source["replay"])
+                or key[2] not in criteria or decision.get("verdict") not in {"pass", "fail", "unverifiable"}
+                or not str(decision.get("rationale") or "").strip() or not decision.get("evidence")):
+            raise ValueError("manual review has duplicate, unknown or incomplete criterion decision")
+        for evidence in decision["evidence"]:
+            pointer = evidence.get("pointer", "")
+            parts = pointer.split("/")[1:]
+            try:
+                if (not pointer.startswith("/replay/") or len(parts) < 5
+                        or parts[1] != str(key[0]) or parts[2] != "results"
+                        or parts[4] not in {"response", "transcript", "storedState", "initialTodos", "calls"}):
+                    raise ValueError()
+                record = source["replay"][key[0]]["results"][int(parts[3])]
+                if record["caseId"] != key[1]:
+                    raise ValueError()
+                value = record
+                for part in parts[4:]:
+                    part = part.replace("~1", "/").replace("~0", "~")
+                    value = value[int(part)] if isinstance(value, list) else value[part]
+            except (ValueError, TypeError, KeyError, IndexError):
+                raise ValueError("manual review evidence must resolve to this run/case trace") from None
+        decisions[key] = decision
+    return decisions
+
+
+def _adjudicate_manual(score, decisions):
+    """수동 의무만 해소한다. 자동 실패·승인/저장 증거 누락은 덮지 않는다."""
+    result = copy.deepcopy(score)
+    for decision in decisions:
+        if decision["verdict"] == "unverifiable":
+            continue
+        marker = "manual_review:" + decision["criterionId"]
+        for assessment in (result, result["outcome"]):
+            assessment["unverifiable"] = [item for item in assessment["unverifiable"] if item != marker]
+            if decision["verdict"] == "fail":
+                assessment["failures"].append("manual_review_failed:" + decision["criterionId"])
+            assessment["verdict"] = "fail" if assessment["failures"] else (
+                "unverifiable" if assessment["unverifiable"] else "pass")
+            assessment["passed"] = assessment["verdict"] == "pass"
+    return result
+
+
+def rescore_saved_results(source: dict[str, Any], contract: dict[str, Any], *,
+                         manual_review=None, contract_sha256=None, trace_sha256=None) -> dict[str, Any]:
+    """동일 실행의 원래 판정과 교정 판정을 비교한다. 라우터/graph 호출은 없다."""
+
+    for key in ("referenceNow", "fixtureProfile"):
+        if key in contract and source.get(key) != contract[key]:
+            raise ValueError(f"contract {key} differs from source")
+    cases = {case["id"]: case for case in contract["cases"]}
+    originals = {case["id"]: case for case in source["cases"]}
+    if len(cases) != len(contract["cases"]) or set(cases) != set(originals):
+        raise ValueError("contract case ids differ from source")
+    for case_id, case in cases.items():
+        if case["query"] != originals[case_id]["query"]:
+            raise ValueError(f"contract query changed: {case_id}")
+    decisions = _manual_decisions(source, cases, manual_review, contract_sha256, trace_sha256)
+    results = []
+    for run_index, run in enumerate(source["replay"]):
+        ids = [item["caseId"] for item in run["results"]]
+        if len(set(ids)) != len(ids) or set(ids) != set(cases):
+            raise ValueError("saved result case ids differ from contract")
+        for record in run["results"]:
+            case = cases[record["caseId"]]
+            if record.get("question") != case["query"]:
+                raise ValueError(f"saved result query changed: {case['id']}")
+            replay = restore_saved_replay(record)
+            corrected = score_case(case, replay)
+            corrected = _adjudicate_manual(corrected, [value for key, value in decisions.items()
+                                                       if key[:2] == (run_index, case["id"])])
+            results.append({
+                "caseId": case["id"], "question": case["query"], "version": run["version"],
+                "originalRecorded": copy.deepcopy(record.get("score") or {"passed": record.get("passed", False)}),
+                "originalExpectationsRescored": score_case(originals[case["id"]], replay),
+                "corrected": corrected, "audit": copy.deepcopy(case.get("audit")),
+                "storedStateSource": (replay.get("storedState") or {}).get("source"),
+                "finalAnswer": (replay.get("response") or {}).get("answer"),
+                "hitl": [{key: copy.deepcopy(turn[key]) for key in ("turn", "status", "answer", "hitlReply", "writeCallCount") if key in turn}
+                         for turn in replay["transcript"]],
+            })
+    return {
+        "suite": "T21-동일실행-재채점", "newModelCalls": 0,
+        "manualReview": copy.deepcopy(manual_review),
+        "originalScorePolicy": "구 scorer가 동일 trace에 남긴 판정을 원문 그대로 보존. 구 scorer 재실행 아님.",
+        "officialComparisonReady": bool(contract.get("officialComparisonReady", False)),
+        "blockers": copy.deepcopy(contract.get("blockers") or []),
+        "sources": copy.deepcopy(contract.get("sources") or {}),
+        "total": len(results),
+        "originalPassed": sum(bool(item["originalRecorded"]["passed"]) for item in results),
+        "verdictCounts": {value: sum(item["corrected"]["verdict"] == value for item in results)
+                          for value in ("pass", "fail", "unverifiable")},
+        "results": results,
+    }
+
+
+def rescore_markdown(payload: dict[str, Any]) -> str:
+    """재채점 수치와 실패·미확인 근거를 한국어로 제공한다."""
+
+    counts = payload["verdictCounts"]
+    lines = [
+        "# T21 동일 실행 재채점 보고서", "",
+        f"별도 blinded criterion 판정 적용: {'있음' if payload.get('manualReview') is not None else '없음'}. 수동 PASS는 자동 실패·승인/저장 증거 누락을 면제하지 않는다.", "",
+        f"기존 저장 판정 PASS {payload['originalPassed']}/{payload['total']}. 교정 판정은 pass {counts['pass']}, fail {counts['fail']}, unverifiable {counts['unverifiable']}건이다.", "",
+        "이 수치는 동일 trace의 평가 교정이며 모델 성능 개선이 아니다. 기대값 감사가 미완료인 판정은 잠정값이고 공식 정답률로 사용할 수 없다. `unverifiable`은 실패에 합산하지 않는다.", "",
+        "- 새 LLM 호출·graph 실행: 0회",
+        f"- 구 기준: {payload['originalScorePolicy']}",
+        "- originalExpectationsRescored: 같은 trace·기존 기대값에 교정 scorer를 적용한 중간 판정",
+        "- corrected: 같은 trace·교정 기대값·audit 상태에 교정 scorer를 적용한 판정",
+        "- 과거 사용자 답변은 원본 transcript 그대로 사용; 새 HITL 정책을 소급 적용하지 않음",
+        "- 승인 순서: writeCallCount 관측 후 실제 제출된 hitlReply를 사용. 승인 화면만으로 승인 추정 금지",
+        "- 저장 결과: 구 scorer가 client.todos에서 저장한 target만 부분 사용. 전체 pre/post snapshot 없는 삭제는 확인 불가", "",
+        "## 공식 비교 차단 조건", "",
+        *[f"- {item}" for item in payload.get("blockers", [])], "",
+        "## 입력 증거", "",
+    ]
+    for name, source in payload.get("sources", {}).items():
+        lines.append(f"- {name}: `{source['path']}` · SHA-256 `{source['sha256']}`")
+    lines.extend(["", "## 60문항 판정", "", "| ID | 기존 저장 | 교정 scorer·기존 기대값 | 교정 계약 | 감사 |", "|---|---|---|---|---|"])
+    for item in payload["results"]:
+        lines.append(f"| {item['caseId']} | {'pass' if item['originalRecorded']['passed'] else 'fail'} | {item['originalExpectationsRescored']['verdict']} | {item['corrected']['verdict']} | {(item.get('audit') or {}).get('status', '미지정')} |")
+    lines.extend(["", "## 사례별 원문·반환 답변·근거", ""])
+    for item in payload["results"]:
+        lines.extend([f"### {item['caseId']}", "", item["question"], "",
+                      f"최종 답변: {item.get('finalAnswer') or '(기록 없음)'}", "",
+                      f"실패 근거: {'; '.join(item['corrected']['failures']) or '없음'}", "",
+                      f"미확인: {'; '.join(item['corrected']['unverifiable']) or '없음'}", ""])
+        audit = item.get("audit") or {}
+        for correction in audit.get("corrections", []):
+            lines.extend([f"- 교정: {correction}"])
+        for source in audit.get("sources", []):
+            lines.extend([f"- 감사 출처: `{source['path']}{source.get('pointer', '')}` — {source.get('basis', '')}"])
+        for pending in audit.get("pending", []):
+            lines.extend([f"- 남은 감사: {pending}"])
+        lines.append("")
+        for turn in item.get("hitl", []):
+            if "hitlReply" in turn:
+                lines.extend([f"- HITL: {turn.get('answer', '')} → {turn['hitlReply']} (답변 전 쓰기 수: {turn.get('writeCallCount', '미기록')})"])
+        lines.append("")
+    return "\n".join(lines)
 
 
 def _generation_summary(records: list[dict[str, Any]]) -> dict[str, Any]:
@@ -297,7 +480,34 @@ def _markdown(payload: dict[str, Any]) -> str:
 
 
 async def _main(args: argparse.Namespace) -> int:
-    cases = load_cases(args.manifest, limit=args.limit, hitl_replies_path=args.hitl_replies)
+    if args.mode == "rescore":
+        if args.saved_results is None or args.contract is None:
+            raise ValueError("rescore requires --saved-results and --contract")
+        outputs = (args.json_out, args.markdown_out)
+        if outputs[0].resolve() == outputs[1].resolve():
+            raise ValueError("rescore outputs must have different paths")
+        for path in outputs:
+            if path.exists():
+                raise FileExistsError(f"rescore refuses to overwrite: {path}")
+        source = json.loads(args.saved_results.read_text(encoding="utf-8"))
+        contract = json.loads(args.contract.read_text(encoding="utf-8"))
+        review_path = getattr(args, "manual_review", None)
+        review = json.loads(review_path.read_text(encoding="utf-8")) if review_path else None
+        payload = rescore_saved_results(source, contract, manual_review=review,
+            contract_sha256=hashlib.sha256(args.contract.read_bytes()).hexdigest(),
+            trace_sha256=hashlib.sha256(args.saved_results.read_bytes()).hexdigest())
+        payload["sources"].update({
+            name: {"path": str(path), "sha256": hashlib.sha256(path.read_bytes()).hexdigest()}
+            for name, path in (("savedTrace", args.saved_results), ("evaluationContract", args.contract),
+                               ("scorer", SCRIPTS_DIR / "outcome_evaluator.py"))
+        })
+        contents = (json.dumps(payload, ensure_ascii=False, indent=2) + "\n", rescore_markdown(payload))
+        for path, content in zip(outputs, contents):
+            path.parent.mkdir(parents=True, exist_ok=True)
+            with path.open("x", encoding="utf-8") as stream:
+                stream.write(content)
+        return 0
+    cases = load_cases(args.manifest, limit=args.limit, hitl_replies_path=args.hitl_replies, require_audited=True)
     _apply_hitl_defaults(cases, args.hitl_replies)
     runtime_router = create_question_router(Settings())
     records: list[dict[str, Any]] = []
@@ -360,7 +570,10 @@ async def _main(args: argparse.Namespace) -> int:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--mode", choices=("generate", "replay", "both"), default="both")
+    parser.add_argument("--mode", choices=("generate", "replay", "both", "rescore"), default="both")
+    parser.add_argument("--saved-results", type=Path)
+    parser.add_argument("--contract", type=Path)
+    parser.add_argument("--manual-review", type=Path, help="별도 blinded criterion 판정 JSON (rescore 전용)")
     parser.add_argument("--version", choices=("v1", "v2", "both"), default="both")
     parser.add_argument("--judge", choices=("off", "on"), default="off")
     parser.add_argument("--fixture-profile", choices=("base", "outcome", "robust"), default="outcome")

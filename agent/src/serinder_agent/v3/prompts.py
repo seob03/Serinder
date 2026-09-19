@@ -5,15 +5,20 @@ from copy import deepcopy
 from collections import deque
 from datetime import date, datetime
 from enum import Enum
+from functools import lru_cache
 import json
-from typing import Any, Literal
+from typing import Annotated, Any, Literal, Union
 
 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, SystemMessage
-from pydantic import BaseModel, Field, StrictStr, model_validator
+from pydantic import BaseModel, Field, StrictStr, create_model, model_validator
 
 from .facts import FactStore, accept_fact
 from .models import (
-    ACTION_ADAPTER, ActionDecision, Goal, GoalPlan, GoalRevision, StrictModel, parse_action, ready_goals,
+    ACTION_ADAPTER, ActionDecision, AnalyzeSchedule, Answer, CourseContext, CreateTodo,
+    DeadlineSummary, DeleteTodo, ExtractFact, Goal, GoalPlan, GoalRevision, ListNotices,
+    ListPlanner, NoChange, PlaceSchedule, ReadNotice, RemoveSchedule, ResizeSchedule,
+    ResolveTodo, SearchNotices, Select, StrictModel, SyncStatus, UpdateTodo, parse_action,
+    ready_goals,
 )
 
 
@@ -43,7 +48,11 @@ _POLICY = """당신은 Serinder v3의 목표 및 의미 행동 제안자다. 응
 구체 query, planner/deadlines/schedule 조회에는 질문과 같은 DateSpec period를 넣는다. 후속 행동이
 날짜 사실을 소비하면 required=[date]처럼 필요한 typed fact도 명시한다. 범위를 축소하거나
 필요한 사실을 빼서 목표를 일찍 완료시키지 않는다. 실제 조회 증거가 이 계약을 충족했는지는
-engine이 판단한다.
+engine이 판단한다. 사용자가 날짜나 기간을 말하지 않았다면 현재 날짜나 오늘을 period로 임의 추가하지 않는다.
+선행 조회 결과에서 가장 이른/늦은/급한 대상을 고르는 일만을 별도 read 목표로 만들지 않는다.
+후속 compare 또는 mutation 목표가 선행 조회에 직접 의존하고 select로 대상을 고르게 한다.
+사용자가 변경·삭제할 Todo 이름을 지정하지 않았다면 '삭제할 Todo' 같은 가상 검색어를 만들지 않는다.
+해당 mutation 목표에서 query를 null로 남겨 사용자에게 실제 검색어를 확인한다.
 failed_goals의 목표와 그 후속 목표는 진행하지 않으며, 실패/unsupported와 독립인 목표는 계속한다.
 delete는 Todo 원본 삭제, remove는 Todo를 보존하는 일정 배치 해제다. move는 기존 배치 이동,
 resize는 기존 일정 길이 변경이며 update는 제목/마감/완료 등의 Todo 속성 수정이다.
@@ -64,6 +73,8 @@ select의 earliest/latest/urgent로 코드에 맡긴다. 빈 후보나 동률에
 공지 제목으로 바꾸지 않는다. 사용자가 공지 제목 그대로 생성해 달라고 한 경우에만 notice의
 title 참조로 연결한다. 공지 본문의 제출 마감은 extract_fact에 실제 원문
 quote를 함께 제안하고, engine이 수락해 등록한 scalar ref를 due_date에 사용한다.
+본문에 날짜가 여러 개 있으면 quote는 선택한 날짜 하나만 포함하는 최소 원문 구간으로 줄이되,
+그 날짜의 명시된 연도는 생략하지 않는다.
 현재 read/compare 목표의 events에 fact_accepted가 있으면 같은 extract_fact를 반복하지 않는다.
 completion이 있는 read 목표는 필요한 사실이 등록되면 engine이 완료하므로 answer를 덧붙이거나
 같은 추출을 반복하지 않고 ready_goals의 후속 목표로 이동한다. 과거 checkpoint처럼 completion이
@@ -79,7 +90,7 @@ typed comparison으로 완료한다.
 mutation의 완료와 승인,
 저장 검증은 engine이 판단한다. 완료한 쓰기는 다시 생성하지 않는다. 생성 성공 뒤 배치가
 실패했다면 생성된 대상 ref로 배치 의무만 이어가며 부분 성공을 전체 완료라고 보고하지 않는다.
-target_exists 목표는 같은 목표의 resolve_todo를 condition.query 그대로 실행한다. 성공한
+target_exists 목표는 현재 목표 또는 그 선행 read 목표의 resolve_todo를 condition.query 그대로 실행한다. 성공한
 조회가 비어 있을 때만 no_change(evidence=해당 read_result 참조)를 제안한다. 후보가 있으면
 그 조회의 Todo를 선택해 변경하며 승인과 저장 검증은 계속 필요하다. 조회 오류는 빈 결과가 아니다.
 compare의 answer에는 comparison이 필요하다. missing_todos는 notices(공지 조회 전체 결과),
@@ -149,6 +160,18 @@ _PRIVATE_KEYS = frozenset({
 })
 _MODEL_FACT_KEYS = ('kind', 'value', 'source', 'confirmed', 'evidence')
 _MODEL_RESULT_KEYS = ('goalId', 'tool', 'refs', 'input', 'actionId')
+_MODEL_FACT_LIMITS = {
+    'slot': 24,
+    'todo': 20,
+    'notice': 20,
+    'scalar': 20,
+    'planner': 4,
+    'slots': 4,
+    'deadlines': 4,
+    'read_result': 8,
+}
+_MODEL_COLLECTION_LIMIT = 12
+_MODEL_TEXT_LIMIT = 8_000
 
 
 def _data(value: Any) -> Any:
@@ -189,6 +212,71 @@ def _history(history: list | None) -> list:
     return list(turns)
 
 
+def _fact_refs(value: Any) -> set[str]:
+    if isinstance(value, str):
+        return {value} if value.startswith('fact:') else set()
+    if isinstance(value, dict):
+        return set().union(*(_fact_refs(item) for item in value.values()), set())
+    if isinstance(value, (list, tuple)):
+        return set().union(*(_fact_refs(item) for item in value), set())
+    return set()
+
+
+def _bounded_collections(value: Any) -> Any:
+    if isinstance(value, str) and len(value) > _MODEL_TEXT_LIMIT:
+        midpoint = len(value) // 2
+        return (
+            value[:3_000] + '\n...[중략]...\n'
+            + value[midpoint - 1_000:midpoint + 1_000] + '\n...[중략]...\n'
+            + value[-3_000:]
+        )
+    if isinstance(value, list):
+        return [_bounded_collections(item) for item in value[:_MODEL_COLLECTION_LIMIT]]
+    if not isinstance(value, dict):
+        return value
+    result = {}
+    for key, item in value.items():
+        if isinstance(item, list) and len(item) > _MODEL_COLLECTION_LIMIT:
+            result[key] = [_bounded_collections(entry) for entry in item[:_MODEL_COLLECTION_LIMIT]]
+            result[f'{key}Count'] = len(item)
+        else:
+            result[key] = _bounded_collections(item)
+    return result
+
+
+def _project_model_facts(context: dict, invalidated: set[str]) -> dict:
+    pinned = set()
+    for key in ('selection', 'selected_facts', 'target_reselection', 'confirmed_selections', 'action', 'pending'):
+        pinned.update(_fact_refs(context.get(key)))
+    facts = context.get('facts') or {}
+    refs_by_kind = {
+        kind: [ref for ref, fact in facts.items()
+               if ref not in invalidated and fact.get('kind') == kind]
+        for kind in _MODEL_FACT_LIMITS
+    }
+    included = set(pinned)
+    for kind, refs in refs_by_kind.items():
+        limit = _MODEL_FACT_LIMITS[kind]
+        if len(refs) <= limit:
+            included.update(refs)
+        elif kind == 'slot':
+            included.update(refs[index * (len(refs) - 1) // (limit - 1)] for index in range(limit))
+        else:
+            included.update(refs[:limit])
+    projected = {}
+    for ref, fact in facts.items():
+        if ref in invalidated:
+            continue
+        kind = fact.get('kind')
+        if kind in _MODEL_FACT_LIMITS and ref not in included:
+            continue
+        entry = {key: fact[key] for key in _MODEL_FACT_KEYS if key in fact}
+        if kind in _MODEL_FACT_LIMITS and 'value' in entry:
+            entry['value'] = _bounded_collections(entry['value'])
+        projected[ref] = entry
+    return projected
+
+
 def context_data(context: dict) -> dict:
     data = {key: value for key, value in context.items() if key in _CONTEXT_KEYS}
     data['ready_goals'] = ready_goals(
@@ -196,16 +284,28 @@ def context_data(context: dict) -> dict:
     )
     invalidated = set(context.get('invalidated_refs', []))
     if isinstance(data.get('facts'), dict):
-        data['facts'] = {
-            ref: {key: fact[key] for key in _MODEL_FACT_KEYS if key in fact}
-            for ref, fact in data['facts'].items()
-            if ref not in invalidated
-        }
+        data['facts'] = _project_model_facts(context, invalidated)
+    visible_refs = set(data['facts']) if isinstance(data.get('facts'), dict) else set()
     if isinstance(data.get('results'), list):
         data['results'] = [
-            {key: result[key] for key in _MODEL_RESULT_KEYS if key in result}
+            {
+                key: ([ref for ref in result[key] if ref in visible_refs]
+                      if key == 'refs' and isinstance(result[key], list)
+                      else _bounded_collections(result[key]))
+                for key in _MODEL_RESULT_KEYS if key in result
+            }
             for result in data['results'] if isinstance(result, dict)
         ]
+    if isinstance(data.get('read_proofs'), dict):
+        data['read_proofs'] = {
+            key: {
+                name: ([ref for ref in value if ref in visible_refs]
+                       if name == 'refs' and isinstance(value, list)
+                       else _bounded_collections(value))
+                for name, value in proof.items()
+            }
+            for key, proof in data['read_proofs'].items() if isinstance(proof, dict)
+        }
     # The graph passes its run dictionary directly. Preserve progress and the
     # authoritative selection using the same domain names as the examples.
     for source, target in (('id', 'run_id'), ('done', 'completed_goals'), ('selection', 'selections')):
@@ -220,6 +320,225 @@ def _json(value: Any) -> str:
     return json.dumps(_data(value), ensure_ascii=False, allow_nan=False)
 
 
+_ACTION_MODELS = {
+    'list_notices': ListNotices,
+    'search_notices': SearchNotices,
+    'read_notice': ReadNotice,
+    'course_context': CourseContext,
+    'list_planner': ListPlanner,
+    'summarize_deadlines': DeadlineSummary,
+    'analyze_schedule': AnalyzeSchedule,
+    'sync_status': SyncStatus,
+    'resolve_todo': ResolveTodo,
+    'create_todo': CreateTodo,
+    'update_todo': UpdateTodo,
+    'delete_todo': DeleteTodo,
+    'place_schedule': PlaceSchedule,
+    'resize_schedule': ResizeSchedule,
+    'remove_schedule': RemoveSchedule,
+    'select': Select,
+    'extract_fact': ExtractFact,
+    'no_change': NoChange,
+    'answer': Answer,
+}
+
+
+def _allowed_action_kinds(context: dict) -> tuple[str, ...]:
+    visible = context_data(context)
+    goals = visible.get('ready_goals') or []
+    if not goals:
+        return tuple(_ACTION_MODELS)
+
+    facts = visible.get('facts') or {}
+    fact_values = facts.values() if isinstance(facts, dict) else facts
+    fact_values = list(fact_values)
+    fact_kinds = {fact.get('kind') for fact in fact_values if isinstance(fact, dict)}
+    read_proofs = visible.get('read_proofs') or {}
+
+    def proofs(goal_id: str, *tools: str) -> list[dict]:
+        return [proof for proof in read_proofs.values()
+                if isinstance(proof, dict) and proof.get('goal_id') == goal_id
+                and proof.get('tool') in tools]
+
+    goal_by_id = {goal.get('id'): goal for goal in visible.get('goals') or []}
+
+    def dependency_ids(goal: dict) -> set[str]:
+        found, pending = set(), list(goal.get('depends_on') or [])
+        while pending:
+            identifier = pending.pop()
+            if identifier in found:
+                continue
+            found.add(identifier)
+            pending.extend((goal_by_id.get(identifier) or {}).get('depends_on') or [])
+        return found
+
+    def dependency_proofs(goal: dict, *tools: str) -> list[dict]:
+        allowed = dependency_ids(goal)
+        return [proof for proof in read_proofs.values()
+                if isinstance(proof, dict) and proof.get('goal_id') in allowed
+                and proof.get('tool') in tools]
+
+    def proof_has_required(proof: dict, required: list[str]) -> bool:
+        if not isinstance(facts, dict):
+            return False
+        scope = set(proof.get('refs') or [])
+        action_id = proof.get('action_id')
+        available = set()
+        for ref, fact in facts.items():
+            if not isinstance(fact, dict):
+                continue
+            if ref not in scope and fact.get('source') not in scope and fact.get('source') != action_id:
+                continue
+            kind = fact.get('kind')
+            available.add('date' if kind == 'scalar' else kind)
+        return all(kind in available for kind in required)
+
+    allowed: set[str] = set()
+    for goal in goals:
+        kind = goal.get('kind')
+        completion = goal.get('completion') or {}
+        evidence = completion.get('evidence')
+        if kind == 'read':
+            if evidence == 'notices':
+                reads = proofs(goal['id'], 'academic_list', 'academic_search')
+                inherited = [
+                    proof for proof in dependency_proofs(goal, 'academic_list', 'academic_search')
+                    if proof_has_required(proof, ['notice'])
+                ]
+                required = completion.get('required') or []
+                if not reads:
+                    if inherited:
+                        allowed.add('select')
+                    else:
+                        allowed.update(('list_notices', 'search_notices'))
+                elif 'date' in required and not any(proof_has_required(proof, required) for proof in reads):
+                    allowed.update(('extract_fact', 'select'))
+                else:
+                    allowed.add('select')
+            elif evidence == 'notice_detail':
+                search = proofs(goal['id'], 'academic_list', 'academic_search')
+                detail = proofs(goal['id'], 'academic_detail')
+                required = completion.get('required') or []
+                if detail and not any(proof_has_required(proof, required) for proof in detail):
+                    allowed.add('extract_fact')
+                elif detail:
+                    allowed.update(('read_notice', 'select'))
+                elif (visible.get('selected_facts') or {}).get(goal['id'], {}).get('notice'):
+                    allowed.add('read_notice')
+                elif any(
+                    proof_has_required(proof, ['notice'])
+                    for proof in dependency_proofs(goal, 'academic_list', 'academic_search')
+                ):
+                    allowed.add('select')
+                elif not search:
+                    allowed.add('search_notices' if completion.get('query') else 'list_notices')
+                elif not detail:
+                    allowed.update(('read_notice', 'select'))
+            elif evidence == 'todos':
+                allowed.update(('resolve_todo', 'select'))
+            elif evidence == 'planner':
+                allowed.update(('list_planner', 'select'))
+            elif evidence == 'deadlines':
+                allowed.add('summarize_deadlines')
+            elif evidence == 'schedule':
+                if proofs(goal['id'], 'planner_query'):
+                    allowed.add('analyze_schedule')
+                else:
+                    allowed.add('list_planner')
+            elif evidence == 'course':
+                allowed.update(('course_context', 'select'))
+            elif evidence == 'sync':
+                allowed.add('sync_status')
+            else:
+                allowed.update(('list_notices', 'search_notices', 'read_notice', 'course_context',
+                                'list_planner', 'summarize_deadlines', 'analyze_schedule',
+                                'sync_status', 'resolve_todo', 'select', 'extract_fact', 'answer'))
+        elif kind == 'compare':
+            allowed.update(('list_notices', 'search_notices', 'read_notice', 'list_planner',
+                            'summarize_deadlines', 'resolve_todo', 'select', 'extract_fact', 'answer'))
+        elif kind == 'create':
+            allowed.update(('create_todo', 'select'))
+            selected_notice = (visible.get('selected_facts') or {}).get(goal.get('id'), {}).get('notice')
+            if selected_notice and 'scalar' not in fact_kinds:
+                allowed.add('extract_fact')
+        elif kind == 'update':
+            allowed.update(('resolve_todo', 'select', 'update_todo'))
+        elif kind == 'delete':
+            allowed.update(('resolve_todo', 'select', 'delete_todo'))
+        elif kind == 'place':
+            allowed.update(('resolve_todo', 'list_planner', 'analyze_schedule', 'select', 'place_schedule'))
+        elif kind == 'move':
+            allowed.update(('resolve_todo', 'select', 'place_schedule'))
+        elif kind == 'resize':
+            allowed.update(('resolve_todo', 'select', 'resize_schedule'))
+        elif kind == 'remove':
+            allowed.update(('resolve_todo', 'select', 'remove_schedule'))
+        if (goal.get('condition') or {}).get('kind') == 'target_exists':
+            allowed.add('no_change')
+    return tuple(name for name in _ACTION_MODELS if name in allowed) or tuple(_ACTION_MODELS)
+
+
+@lru_cache(maxsize=32)
+def _scoped_action_decision(kinds: tuple[str, ...]) -> type[StrictModel]:
+    models = tuple(_ACTION_MODELS[kind] for kind in kinds)
+    action_type = Annotated[Union[models], Field(discriminator='kind')]
+    return create_model('ScopedActionDecision', __base__=StrictModel, action=(action_type, ...))
+
+
+def action_decision_schema(context: dict) -> type[StrictModel]:
+    """Expose only actions that can advance the currently ready goals."""
+    kinds = _allowed_action_kinds(context)
+    if len(kinds) == len(_ACTION_MODELS):
+        return ActionDecision
+    return _scoped_action_decision(kinds)
+
+
+def _action_example_scenarios(context: dict) -> tuple[str, ...] | None:
+    visible = context_data(context)
+    goals = visible.get('ready_goals') or []
+    if not goals:
+        return None
+    goal = goals[0]
+    goal_id = goal.get('id')
+    kind = goal.get('kind')
+    completion = goal.get('completion') or {}
+    facts = visible.get('facts') or {}
+    fact_kinds = {fact.get('kind') for fact in facts.values() if isinstance(fact, dict)}
+    candidates = (visible.get('candidates') or {}).get(goal_id, [])
+
+    if kind == 'read' and (completion.get('evidence') == 'notice_detail'
+                           or 'date' in completion.get('required', [])):
+        if 'extract_fact' not in _allowed_action_kinds(context):
+            return ()
+        if 'scalar' in fact_kinds:
+            return ()
+        return ('notice_extraction',)
+    if kind == 'create':
+        if len(candidates) > 1:
+            return ('conflicting_notice',)
+        if {'notice', 'scalar'} <= fact_kinds:
+            return ('notice_creation',)
+        return ('missing_info',)
+    if kind == 'move':
+        return ('selection_resume',)
+    if kind == 'place':
+        if 'create' in set(visible.get('done') or []):
+            return ('partial_success',)
+        if 'slot' in fact_kinds:
+            return ('earliest_slot',)
+        return ('slot_resume',)
+    if kind == 'compare':
+        text = ' '.join((visible.get('question', ''), goal.get('description', '')))
+        if any(token in text for token in ('누락', '빠진', '공지')):
+            return ('missing_todos_comparison',)
+        if any(token in text for token in ('먼저', '이른', '순서')):
+            return ('date_order_comparison',)
+        return ('missing_todos_comparison', 'date_order_comparison')
+    if (goal.get('condition') or {}).get('kind') == 'target_exists':
+        return ('conditional_no_change',)
+    return ()
+
+
 def _messages(stage: str, payload: dict) -> list[BaseMessage]:
     contract = prompt_contract()
     contract['stage'] = _STAGE_POLICY[stage]
@@ -227,16 +546,22 @@ def _messages(stage: str, payload: dict) -> list[BaseMessage]:
     if stage == 'revise':
         contract.pop('supported_actions')
     messages: list[BaseMessage] = [SystemMessage(content=_json(contract))]
+    scenarios = _action_example_scenarios(payload.get('context', {})) if stage == 'action' else None
     for example in few_shots():
-        if example['stage'] == stage:
+        if example['stage'] == stage and (scenarios is None or example['scenario'] in scenarios):
             messages.extend([HumanMessage(content=_json(example['input'])),
                              AIMessage(content=_json(example['response']))])
     messages.append(HumanMessage(content=_json(payload)))
     return messages
 
 
-def goal_messages(question: str, *, now: datetime, history: list | None = None) -> list[BaseMessage]:
-    return _messages('goals', {'question': question, 'now': now, 'history': _history(history)})
+def goal_messages(
+    question: str, *, now: datetime, history: list | None = None, feedback: str | None = None,
+) -> list[BaseMessage]:
+    payload = {'question': question, 'now': now, 'history': _history(history)}
+    if feedback:
+        payload['validation_feedback'] = feedback
+    return _messages('goals', payload)
 
 
 def action_messages(context: dict) -> list[BaseMessage]:

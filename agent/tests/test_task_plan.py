@@ -8,9 +8,11 @@ from serinder_agent.task_plan import (
     TaskPlan,
     TaskPlanGenerationRequest,
     TaskStep,
+    compile_task_plan,
     compile_task_step,
     task_plan_step_adapter,
 )
+from serinder_agent.plan_validator import validate_task_plan
 
 
 def test_task_plan_serializes_dependency_and_binding() -> None:
@@ -89,6 +91,72 @@ def test_llm_task_plan_decision_uses_typed_step_without_runtime_status() -> None
     assert decision.steps[0].kind == "academic_search"
     assert "status" not in decision.steps[0].model_dump()
     assert "outputKeys" not in decision.steps[0].model_dump(by_alias=True)
+
+
+def test_typed_task_plan_normalizes_legacy_runtime_fields() -> None:
+    decision = LLMTaskPlanDecision.model_validate(
+        {
+            "goal": "notice_search",
+            "summary": "공지 검색",
+            "confidence": 0.8,
+            "steps": [
+                {
+                    "kind": "academic_search",
+                    "id": "search",
+                    "tool": "academic_search",
+                    "operation": "search",
+                    "args": {"query": "장학"},
+                    "outputKeys": ["candidates", "selectedNotice.id"],
+                }
+            ],
+        }
+    )
+
+    dumped = decision.steps[0].model_dump(by_alias=True)
+    assert dumped["kind"] == "academic_search"
+    assert "tool" not in dumped
+    assert "operation" not in dumped
+    assert "outputKeys" not in dumped
+
+
+@pytest.mark.parametrize(
+    ("step", "missing_field"),
+    [
+        (
+            {"kind": "academic_search", "id": "search", "args": {}},
+            "search.query",
+        ),
+        (
+            {
+                "kind": "todo_create",
+                "id": "create",
+                "args": {},
+                "requiresApproval": True,
+            },
+            "create.title",
+        ),
+    ],
+)
+def test_missing_typed_required_arg_reaches_hitl_validation(
+    step: dict[str, object],
+    missing_field: str,
+) -> None:
+    decision = LLMTaskPlanDecision.model_validate(
+        {
+            "goal": "clarify_required_input",
+            "summary": "필수 입력 확인",
+            "confidence": 0.7,
+            "steps": [step],
+        }
+    )
+
+    result = validate_task_plan(
+        compile_task_plan(decision, source="llm"),
+        allow_deferred_inputs=True,
+    )
+
+    assert result.status == "clarify"
+    assert result.missing_fields == [missing_field]
 
 
 def test_task_plan_generation_request_keeps_current_plan_and_feedback() -> None:

@@ -82,8 +82,10 @@ class DateSpec(BaseModel):
     day: int | None = Field(default=None, ge=1, le=31)
     day_offset: int | None = Field(default=None, alias="dayOffset")
     week_offset: int | None = Field(default=None, alias="weekOffset")
-    # weekday는 월요일=0, 일요일=6으로 고정한다.
-    weekday: int | None = Field(default=None, ge=0, le=6)
+    weekday: int | None = Field(
+        default=None, ge=0, le=6,
+        description="요일 번호: 월요일=0, 화요일=1, 수요일=2, 목요일=3, 금요일=4, 토요일=5, 일요일=6",
+    )
     start_date: str | None = Field(default=None, alias="startDate")
     end_date: str | None = Field(default=None, alias="endDate")
     time: str | None = None
@@ -115,7 +117,7 @@ class AgentThreadCreateRequest(BaseModel):
     """채팅방 생성 요청."""
 
     title: str | None = None
-    graph_version: Literal["v1", "v2"] = Field(default="v1", alias="graphVersion")
+    graph_version: Literal["v1", "v2", "v3"] = Field(default="v1", alias="graphVersion")
 
     model_config = ConfigDict(populate_by_name=True)
 
@@ -138,7 +140,7 @@ class AgentThread(BaseModel):
     created_at: datetime = Field(alias="createdAt")
     updated_at: datetime = Field(alias="updatedAt")
     message_count: int = Field(default=0, alias="messageCount")
-    graph_version: Literal["v1", "v2"] = Field(default="v1", alias="graphVersion")
+    graph_version: Literal["v1", "v2", "v3"] = Field(default="v1", alias="graphVersion")
 
     model_config = ConfigDict(populate_by_name=True)
 

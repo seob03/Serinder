@@ -59,3 +59,35 @@ async def test_graph_v2_waits_for_approval_and_reports_partial_failure() -> None
     assert final.status == "completed"
     assert final.metadata["finalStatus"] == "partial"
     assert backend.calls == ["create", "place"]
+
+
+@pytest.mark.asyncio
+async def test_graph_v2_accepts_frontend_approval_payload_before_writing() -> None:
+    backend = Backend()
+    saver = MemorySaver()
+
+    pending = await run_agent_v2(
+        "회의를 내일 오전 10시에 추가해줘",
+        "cookie",
+        backend,
+        router=Router(),
+        checkpointer=saver,
+        thread_id="v2-frontend-approval",
+    )
+
+    assert pending.status == "awaiting_approval"
+    assert backend.calls == []
+
+    final = await run_agent_v2(
+        "승인",
+        "cookie",
+        backend,
+        router=Router(),
+        checkpointer=saver,
+        thread_id="v2-frontend-approval",
+        resume={"approved": True},
+    )
+
+    assert final.status == "completed"
+    assert final.metadata["finalStatus"] == "partial"
+    assert backend.calls == ["create", "place"]
