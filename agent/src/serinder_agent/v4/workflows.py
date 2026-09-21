@@ -48,6 +48,18 @@ class Candidate(StrictModel):
     title: StrictStr = Field(min_length=1)
     date: StrictStr | None = None
     course_name: StrictStr | None = None
+    planned_start: StrictStr | None = None
+    planned_end: StrictStr | None = None
+
+
+class NoticeTaskEvidence(StrictModel):
+    """검증된 공지 ref와 마감 근거를 변경 준비까지 보존한다."""
+
+    notice_ref: StrictStr = Field(min_length=1)
+    title: StrictStr = Field(min_length=1)
+    deadline: StrictStr = Field(min_length=1)
+    evidence_quote: StrictStr = Field(min_length=1)
+    course_name: StrictStr | None = None
 
 
 class WorkflowContext(StrictModel):
@@ -55,6 +67,7 @@ class WorkflowContext(StrictModel):
     timezone: StrictStr = "Asia/Seoul"
     candidates: list[Candidate] = Field(default_factory=list)
     read_results: list[ReadResult] = Field(default_factory=list)
+    notice_tasks: list[NoticeTaskEvidence] = Field(default_factory=list)
 
 
 class GatherOutcome(StrictModel):
@@ -242,6 +255,7 @@ def _missing_prompt(fields: list[str]) -> str:
 __all__ = [
     "Candidate",
     "GatherOutcome",
+    "NoticeTaskEvidence",
     "RunTrace",
     "WorkflowContext",
     "gather",
