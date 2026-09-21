@@ -1,0 +1,249 @@
+"""등록된 v4 workflow의 결정적 context 수집 단계."""
+
+from __future__ import annotations
+
+from datetime import date, datetime, time, timedelta
+from typing import Any, Literal
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+
+from pydantic import Field, StrictInt, StrictStr
+
+from .models import (
+    ListNoticesRequest,
+    ListScheduleRequest,
+    ListTodosRequest,
+    Request,
+    SearchNoticesRequest,
+)
+from .reads import (
+    AcademicReadQuery,
+    NoticeFact,
+    PlannerReadQuery,
+    ReadResult,
+    read_academic,
+    read_planner,
+)
+from .registry import WorkflowId
+from .routing import route_request
+from .models import StrictModel
+
+
+class RunTrace(StrictModel):
+    """논리 workflow 비용과 물리 호출 비용을 섞지 않는 실행 계측."""
+
+    model_calls: StrictInt = Field(default=0, ge=0)
+    composer_calls: StrictInt = Field(default=0, ge=0)
+    analyzer_calls: StrictInt = Field(default=0, ge=0)
+    logical_reads: StrictInt = Field(default=0, ge=0)
+    physical_reads: StrictInt = Field(default=0, ge=0)
+    prompt_tokens: StrictInt = Field(default=0, ge=0)
+    completion_tokens: StrictInt = Field(default=0, ge=0)
+
+
+class Candidate(StrictModel):
+    """내부 대상 ID와 사용자에게 전달할 일회성 선택 token의 매핑."""
+
+    selection_token: StrictStr = Field(min_length=1)
+    backend_id: StrictStr = Field(min_length=1)
+    title: StrictStr = Field(min_length=1)
+    date: StrictStr | None = None
+    course_name: StrictStr | None = None
+
+
+class WorkflowContext(StrictModel):
+    reference_now: datetime
+    timezone: StrictStr = "Asia/Seoul"
+    candidates: list[Candidate] = Field(default_factory=list)
+    read_results: list[ReadResult] = Field(default_factory=list)
+
+
+class GatherOutcome(StrictModel):
+    status: Literal["success", "failed", "needs_input", "unsupported"]
+    workflow_id: WorkflowId | None = None
+    read_result: ReadResult | None = None
+    candidates: list[Candidate] = Field(default_factory=list)
+    prompt: StrictStr | None = None
+    missing_fields: list[StrictStr] = Field(default_factory=list)
+    timezone: StrictStr = "Asia/Seoul"
+    trace: RunTrace = Field(default_factory=RunTrace)
+
+
+class PeriodResolutionError(ValueError):
+    pass
+
+
+async def gather(
+    request: Request,
+    context: WorkflowContext,
+    client: Any,
+) -> GatherOutcome:
+    """Request 종류에 해당하는 read 하나만 실행한다."""
+
+    decision = route_request(request)
+    if decision.route == "needs_input":
+        return GatherOutcome(
+            status="needs_input",
+            workflow_id=decision.workflow_id,
+            missing_fields=decision.missing_fields,
+            prompt=_missing_prompt(decision.missing_fields),
+            timezone=context.timezone,
+        )
+    if decision.route != "fixed" or decision.workflow_id is None:
+        return GatherOutcome(
+            status="unsupported",
+            workflow_id=decision.workflow_id,
+            prompt="이 요청은 아직 지원하지 않아요.",
+            timezone=context.timezone,
+        )
+
+    try:
+        if isinstance(request, (ListTodosRequest, ListScheduleRequest)):
+            period = request.inputs.period
+            start, end = resolve_period(period, context.reference_now, context.timezone)
+            is_todos = isinstance(request, ListTodosRequest)
+            result = await read_planner(
+                PlannerReadQuery(
+                    mode="todos" if is_todos else "schedule",
+                    start=start,
+                    end=end,
+                    completed=request.inputs.completed if is_todos else "exclude",
+                    title_query=request.inputs.title_query if is_todos else None,
+                    include_undated=request.inputs.include_undated if is_todos else False,
+                ),
+                client,
+            )
+            course_query = request.inputs.course_query
+            if course_query and result.status == "success":
+                result = _filter_course(result, course_query)
+        elif isinstance(request, (ListNoticesRequest, SearchNoticesRequest)):
+            start, end = _optional_period(
+                request.inputs.period,
+                context.reference_now,
+                context.timezone,
+            )
+            if isinstance(request, SearchNoticesRequest):
+                result = await read_academic(
+                    AcademicReadQuery(
+                        operation="search",
+                        query=request.inputs.query,
+                        period_start=start,
+                        period_end=end,
+                    ),
+                    client,
+                )
+            else:
+                result = await read_academic(
+                    AcademicReadQuery(
+                        operation="list",
+                        period_start=start,
+                        period_end=end,
+                    ),
+                    client,
+                )
+            course_query = request.inputs.course_query
+            if course_query and result.status == "success":
+                result = _filter_course(result, course_query)
+        else:
+            return GatherOutcome(
+                status="unsupported",
+                workflow_id=decision.workflow_id,
+                prompt="이 변경 workflow의 context 수집은 아직 준비 중이에요.",
+                timezone=context.timezone,
+            )
+    except PeriodResolutionError:
+        return GatherOutcome(
+            status="needs_input",
+            workflow_id=decision.workflow_id,
+            prompt="조회할 기간을 날짜로 알려주세요.",
+            missing_fields=["inputs.period"],
+            timezone=context.timezone,
+        )
+
+    trace = RunTrace(
+        logical_reads=result.coverage.logical_reads,
+        physical_reads=result.coverage.physical_reads,
+    )
+    return GatherOutcome(
+        status="success" if result.status == "success" else "failed",
+        workflow_id=decision.workflow_id,
+        read_result=result,
+        timezone=context.timezone,
+        trace=trace,
+    )
+
+
+def resolve_period(
+    period: str | None,
+    reference_now: datetime,
+    timezone_name: str,
+) -> tuple[datetime, datetime]:
+    """제한된 기간 표현을 요청의 기준 시각으로 결정한다."""
+
+    try:
+        zone = ZoneInfo(timezone_name)
+    except ZoneInfoNotFoundError as exc:
+        raise PeriodResolutionError("unknown timezone") from exc
+    current = reference_now.astimezone(zone)
+    normalized = "".join((period or "이번 주").strip().casefold().split())
+    today = current.date()
+    week_start = today - timedelta(days=today.weekday())
+
+    if normalized in {"이번주", "thisweek"}:
+        return _day_start(week_start, zone), _day_start(week_start + timedelta(days=7), zone)
+    if normalized in {"다음주", "nextweek"}:
+        start = week_start + timedelta(days=7)
+        return _day_start(start, zone), _day_start(start + timedelta(days=7), zone)
+    if normalized in {"오늘", "today"}:
+        return _day_start(today, zone), _day_start(today + timedelta(days=1), zone)
+    if normalized in {"내일", "tomorrow"}:
+        start = today + timedelta(days=1)
+        return _day_start(start, zone), _day_start(start + timedelta(days=1), zone)
+    if normalized in {"이번달", "thismonth"}:
+        start = today.replace(day=1)
+        end = date(start.year + (start.month == 12), 1 if start.month == 12 else start.month + 1, 1)
+        return _day_start(start, zone), _day_start(end, zone)
+    try:
+        exact = date.fromisoformat((period or "").strip())
+    except ValueError as exc:
+        raise PeriodResolutionError("unsupported period") from exc
+    return _day_start(exact, zone), _day_start(exact + timedelta(days=1), zone)
+
+
+def _optional_period(
+    period: str | None,
+    reference_now: datetime,
+    timezone_name: str,
+) -> tuple[datetime | None, datetime | None]:
+    if period is None:
+        return None, None
+    return resolve_period(period, reference_now, timezone_name)
+
+
+def _day_start(value: date, zone: ZoneInfo) -> datetime:
+    return datetime.combine(value, time.min, tzinfo=zone)
+
+
+def _filter_course(result: ReadResult, query: str) -> ReadResult:
+    needle = query.strip().casefold()
+    items = [
+        item for item in result.items
+        if needle in str(getattr(item, "course_name", None) or "").casefold()
+        or needle == str(getattr(item, "course_id", None) or "").casefold()
+    ]
+    return result.model_copy(update={"items": items})
+
+
+def _missing_prompt(fields: list[str]) -> str:
+    if any(field.endswith("period") for field in fields):
+        return "조회할 기간을 알려주세요."
+    return "요청을 처리하려면 정보가 더 필요해요."
+
+
+__all__ = [
+    "Candidate",
+    "GatherOutcome",
+    "RunTrace",
+    "WorkflowContext",
+    "gather",
+    "resolve_period",
+]
