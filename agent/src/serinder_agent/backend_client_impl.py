@@ -319,7 +319,14 @@ class BackendClient:
         if not target:
             raise BackendError("FIELD_REQUIRED", "Todo 식별자가 필요합니다.")
         operation = str(payload.get("operation") or "place")
-        if operation == "remove":
+        if operation == "clear_time":
+            result = await self._mutate_json(
+                "PATCH",
+                f"/api/calendar-items/PERSONAL_TODO/{target}/schedule",
+                cookie,
+                {"plannedStartAt": None, "plannedEndAt": None},
+            )
+        elif operation in {"remove", "move_to_library"}:
             result = await self._mutate_json(
                 "PATCH",
                 f"/api/calendar-items/PERSONAL_TODO/{target}/placement",

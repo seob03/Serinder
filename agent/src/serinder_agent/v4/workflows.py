@@ -6,7 +6,7 @@ from datetime import date, datetime, time, timedelta
 from typing import Any, Literal
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from pydantic import Field, StrictInt, StrictStr
+from pydantic import Field, StrictBool, StrictInt, StrictStr
 
 from .models import (
     ListNoticesRequest,
@@ -50,6 +50,7 @@ class Candidate(StrictModel):
     course_name: StrictStr | None = None
     planned_start: StrictStr | None = None
     planned_end: StrictStr | None = None
+    completed: StrictBool = False
 
 
 class NoticeTaskEvidence(StrictModel):

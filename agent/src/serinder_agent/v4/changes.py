@@ -99,13 +99,31 @@ Operation: TypeAlias = Annotated[
 ]
 
 
+class CandidatePrecondition(StrictModel):
+    candidate_ref: StrictStr = Field(min_length=1)
+    fingerprint: StrictStr = Field(min_length=1)
+
+
 class ChangeSet(StrictModel):
     id: StrictStr = Field(default_factory=lambda: str(uuid4()), min_length=1)
     request_id: StrictStr = Field(min_length=1)
     request_revision: StrictInt = Field(ge=1)
     revision: StrictInt = Field(default=1, ge=1)
-    status: Literal["awaiting_approval", "needs_input", "invalid"]
+    status: Literal[
+        "awaiting_approval",
+        "approved",
+        "executing",
+        "completed",
+        "partial",
+        "failed",
+        "unknown",
+        "cancelled",
+        "superseded",
+        "needs_input",
+        "invalid",
+    ]
     operations: list[Operation] = Field(default_factory=list)
+    preconditions: list[CandidatePrecondition] = Field(default_factory=list)
     defaults: list[DefaultValue] = Field(default_factory=list)
     candidate_refs: list[StrictStr] = Field(default_factory=list)
     summary: StrictStr = ""
@@ -166,6 +184,9 @@ def prepare_changes(request: Request, context: WorkflowContext) -> ChangeSet:
         )
 
     if change_set.status == "awaiting_approval":
+        change_set = change_set.model_copy(update={
+            "preconditions": _candidate_preconditions(change_set, context),
+        })
         validation = validate_changes(change_set, context)
         if validation.status != "valid":
             change_set = change_set.model_copy(update={
@@ -175,7 +196,7 @@ def prepare_changes(request: Request, context: WorkflowContext) -> ChangeSet:
             })
         else:
             change_set = change_set.model_copy(update={
-                "approval_digest": _digest(change_set),
+                "approval_digest": change_set_digest(change_set),
             })
     return change_set
 
@@ -656,13 +677,51 @@ def _candidate_duration(candidate: Candidate) -> int | None:
     return int((end - start).total_seconds() // 60)
 
 
-def _digest(change_set: ChangeSet) -> str:
-    payload = change_set.model_dump(
-        mode="json",
-        exclude={"approval_digest"},
-    )
+def change_set_digest(change_set: ChangeSet) -> str:
+    payload = {
+        "id": change_set.id,
+        "request_id": change_set.request_id,
+        "request_revision": change_set.request_revision,
+        "revision": change_set.revision,
+        "operations": [operation.model_dump(mode="json") for operation in change_set.operations],
+        "preconditions": [item.model_dump(mode="json") for item in change_set.preconditions],
+        "defaults": [item.model_dump(mode="json") for item in change_set.defaults],
+    }
     canonical = json.dumps(payload, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
     return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+
+
+def candidate_fingerprint(candidate: Candidate) -> str:
+    payload = {
+        "title": candidate.title,
+        "date": candidate.date,
+        "course_name": candidate.course_name,
+        "planned_start": candidate.planned_start,
+        "planned_end": candidate.planned_end,
+        "completed": candidate.completed,
+    }
+    canonical = json.dumps(payload, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+
+
+def _candidate_preconditions(
+    change_set: ChangeSet,
+    context: WorkflowContext,
+) -> list[CandidatePrecondition]:
+    by_ref = {item.selection_token: item for item in context.candidates}
+    refs: list[str] = []
+    for operation in change_set.operations:
+        target = getattr(operation, "target", None)
+        if isinstance(target, CandidateTarget) and target.candidate_ref not in refs:
+            refs.append(target.candidate_ref)
+    return [
+        CandidatePrecondition(
+            candidate_ref=ref,
+            fingerprint=candidate_fingerprint(by_ref[ref]),
+        )
+        for ref in refs
+        if ref in by_ref
+    ]
 
 
 __all__ = [
@@ -673,4 +732,6 @@ __all__ = [
     "extract_notice_tasks",
     "prepare_changes",
     "validate_changes",
+    "candidate_fingerprint",
+    "change_set_digest",
 ]

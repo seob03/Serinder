@@ -2,11 +2,14 @@
 
 from __future__ import annotations
 
+from datetime import date, datetime, time, timedelta
 from typing import Any
+from zoneinfo import ZoneInfo
 
 from pydantic import Field, StrictInt
 
 from .models import StrictModel
+from ..models import PlannerRange
 
 
 class AdapterResult(StrictModel):
@@ -52,3 +55,65 @@ class BackendAdapter:
     async def sync_status(self, **_kwargs: Any) -> AdapterResult:
         data = await self._client.get_sync_status(self._cookie)
         return AdapterResult(data=data, physical_reads=1)
+
+    async def create_todo(self, payload: dict[str, Any]) -> dict[str, Any]:
+        return await self._client.create_todo(self._cookie, payload)
+
+    async def update_todo(self, todo_id: str, payload: dict[str, Any]) -> dict[str, Any]:
+        return await self._client.update_todo(self._cookie, todo_id, payload)
+
+    async def delete_todo(self, todo_id: str) -> dict[str, Any]:
+        return await self._client.delete_todo(self._cookie, todo_id)
+
+    async def mutate_schedule(self, todo_id: str, payload: dict[str, Any]) -> dict[str, Any]:
+        return await self._client.mutate_schedule(self._cookie, todo_id, payload)
+
+    async def get_todo(self, todo_id: str) -> dict[str, Any] | None:
+        result = await self._client.get_todo_candidates(self._cookie)
+        items = result.get("items") if isinstance(result, dict) else None
+        if not isinstance(items, list):
+            return None
+        base = next(
+            (item for item in items if isinstance(item, dict) and str(item.get("id")) == str(todo_id)),
+            None,
+        )
+        if base is None:
+            return None
+
+        # /api/todos/all은 배치 필드를 완전히 주지 않을 수 있으므로 같은 Todo의
+        # calendar/library 표현을 합쳐 precondition과 readback을 검증한다.
+        seoul = ZoneInfo("Asia/Seoul")
+        day = _candidate_day(base) or datetime.now(seoul).date()
+        planner = await self._client.get_planner_items(
+            self._cookie,
+            PlannerRange(
+                start=datetime.combine(day, time.min, tzinfo=seoul),
+                end=datetime.combine(day + timedelta(days=1), time.min, tzinfo=seoul),
+            ),
+            include_completed=True,
+        )
+        merged = dict(base)
+        if isinstance(planner, dict):
+            records = [
+                *planner.get("scheduled", []),
+                *planner.get("library", []),
+            ]
+            matching = next(
+                (item for item in records if isinstance(item, dict) and str(item.get("id")) == str(todo_id)),
+                None,
+            )
+            if matching is not None:
+                merged.update(matching)
+        return merged
+
+
+def _candidate_day(raw: dict[str, Any]) -> date | None:
+    value = raw.get("scheduledDate") or raw.get("plannedStartAt") or raw.get("originalStartsAt")
+    if not value:
+        return None
+    try:
+        if len(str(value)) == 10:
+            return date.fromisoformat(str(value))
+        return datetime.fromisoformat(str(value).replace("Z", "+00:00")).date()
+    except ValueError:
+        return None

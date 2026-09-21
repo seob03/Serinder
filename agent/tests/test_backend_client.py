@@ -134,3 +134,40 @@ async def test_resize_without_start_is_rejected_instead_of_clearing_placement():
 
     assert error.value.code == "SCHEDULE_START_REQUIRED"
     assert transport.requests == []
+
+
+@pytest.mark.asyncio
+async def test_clear_time_preserves_placement_and_clears_only_planned_fields():
+    transport = ScheduleMutationTransport()
+    client = BackendClient("http://java.test", transport=httpx.MockTransport(transport))
+
+    await client.mutate_schedule(
+        "JSESSIONID=abc; XSRF-TOKEN=token",
+        "todo-1",
+        {"operation": "clear_time"},
+    )
+    await client.aclose()
+
+    request = transport.requests[0]
+    assert request.url.path == "/api/calendar-items/PERSONAL_TODO/todo-1/schedule"
+    assert json.loads(request.content) == {
+        "plannedStartAt": None,
+        "plannedEndAt": None,
+    }
+
+
+@pytest.mark.asyncio
+async def test_move_to_library_uses_placement_endpoint():
+    transport = ScheduleMutationTransport()
+    client = BackendClient("http://java.test", transport=httpx.MockTransport(transport))
+
+    await client.mutate_schedule(
+        "JSESSIONID=abc; XSRF-TOKEN=token",
+        "todo-1",
+        {"operation": "move_to_library"},
+    )
+    await client.aclose()
+
+    request = transport.requests[0]
+    assert request.url.path == "/api/calendar-items/PERSONAL_TODO/todo-1/placement"
+    assert json.loads(request.content)["scheduledDate"] is None
