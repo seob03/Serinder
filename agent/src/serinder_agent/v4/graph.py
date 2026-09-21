@@ -12,6 +12,8 @@ from .workflows import GatherOutcome, RunTrace, WorkflowContext, gather
 
 
 class GraphV4State(TypedDict, total=False):
+    owner: str
+    thread_id: str
     request: Request
     context: WorkflowContext
     outcome: GatherOutcome
@@ -25,6 +27,7 @@ def build_graph_v4(
     composer: Any | None = None,
     analyzer: Any | None = None,
     checkpointer: Any | None = None,
+    state_store: Any | None = None,
 ):
     """고정 workflow 읽기를 model helper 없이 실행하는 compiled graph를 만든다.
 
@@ -44,7 +47,16 @@ def build_graph_v4(
         return {"context": context, "outcome": outcome, "trace": outcome.trace}
 
     def present_result(state: GraphV4State) -> dict[str, PublicResponse]:
-        return {"response": present(state["outcome"])}
+        response = present(state["outcome"])
+        if state_store is not None and state.get("owner") and state.get("thread_id"):
+            state_store.save(state["owner"], state["thread_id"], {
+                "request": state["request"],
+                "context": state["context"],
+                "outcome": state["outcome"],
+                "trace": state["trace"],
+                "response": response,
+            })
+        return {"response": response}
 
     builder = StateGraph(GraphV4State)
     builder.add_node("gather_context", gather_context)

@@ -57,6 +57,12 @@ class MutationLedger:
     def register_candidate(self, candidate: Candidate) -> None:
         self._candidates[candidate.selection_token] = candidate
 
+    def claim(self, operation_id: str) -> bool:
+        return True
+
+    def persist(self, record: OperationRecord) -> None:
+        pass
+
 
 class ExecutionResult(StrictModel):
     status: Literal[
@@ -102,6 +108,9 @@ async def execute_changes(
         if record.status in {"failed", "unknown"}:
             break
 
+        if record.status == "dispatched":
+            return ExecutionResult(status="unknown", error_code="DISPATCH_UNKNOWN")
+
         target_id = _target_id(operation, ledger)
         if not isinstance(operation, TodoCreateOperation) and target_id is None:
             outcome = OperationOutcome(
@@ -112,8 +121,11 @@ async def execute_changes(
             outcomes.append(outcome)
             break
 
+        if not ledger.claim(operation.id):
+            return ExecutionResult(status="unknown", error_code="OPERATION_IN_PROGRESS")
         record.status = "dispatched"
         record.attempts += 1
+        ledger.persist(record)
         try:
             response = await _dispatch(operation, target_id, client)
         except BackendError as exc:
@@ -126,6 +138,7 @@ async def execute_changes(
                 saved_ref=record.saved_id,
                 error_code=exc.code,
             )
+            ledger.persist(record)
             outcomes.append(record.outcome)
             break
         except TimeoutError:
@@ -136,6 +149,7 @@ async def execute_changes(
                 status="unknown",
                 error_code="DISPATCH_UNKNOWN",
             )
+            ledger.persist(record)
             outcomes.append(record.outcome)
             break
 
@@ -148,6 +162,7 @@ async def execute_changes(
                 status="unknown",
                 error_code="SAVED_ID_UNKNOWN",
             )
+            ledger.persist(record)
             outcomes.append(record.outcome)
             break
         record.saved_id = saved_id
@@ -163,6 +178,7 @@ async def execute_changes(
         else:
             record.status = "unknown"
             record.error_code = outcome.error_code
+        ledger.persist(record)
         outcomes.append(outcome)
         if record.status != "success":
             break
@@ -260,6 +276,8 @@ def _saved_id(operation: Operation, target_id: str | None, response: Any) -> str
 
 def _terminal_result(change_set: ChangeSet, ledger: MutationLedger) -> ExecutionResult | None:
     records = [ledger.operation(operation.id) for operation in change_set.operations]
+    if any(record.status == "dispatched" for record in records):
+        return ExecutionResult(status="unknown", error_code="DISPATCH_UNKNOWN")
     if all(record.status == "pending" for record in records):
         return None
     if any(record.status in {"dispatched", "pending"} for record in records) and not any(
