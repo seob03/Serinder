@@ -6940,6 +6940,91 @@ button:disabled {
   font-weight: 700;
 }
 
+.agent-compare-button {
+  padding: 0.35rem 0.65rem;
+  border: 1px solid #2563eb;
+  border-radius: 999px;
+  color: #1d4ed8;
+  background: #eff6ff;
+  font-size: 0.72rem;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.agent-compare-button:disabled {
+  cursor: not-allowed;
+  opacity: 0.45;
+}
+
+.agent-comparison-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.8rem;
+}
+
+.agent-comparison-card {
+  min-width: 0;
+  padding: 1rem;
+  border: 1px solid var(--color-border);
+  border-radius: 14px;
+  background: #fff;
+}
+
+.agent-comparison-card header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding-bottom: 0.55rem;
+  border-bottom: 1px solid var(--color-border);
+  color: #1d4ed8;
+}
+
+.agent-comparison-card header span {
+  color: var(--color-muted);
+  font-size: 0.72rem;
+}
+
+.agent-comparison-summary {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+}
+
+.agent-status-badge {
+  padding: 0.15rem 0.45rem;
+  border-radius: 999px;
+  color: #166534 !important;
+  background: #dcfce7;
+  font-weight: 800;
+}
+
+.agent-status-badge.is-error,
+.agent-status-badge.is-cancelled {
+  color: #991b1b !important;
+  background: #fee2e2;
+}
+
+.agent-status-badge.is-needs_input,
+.agent-status-badge.is-awaiting_approval {
+  color: #92400e !important;
+  background: #fef3c7;
+}
+
+.agent-comparison-warning {
+  margin-top: 0.75rem;
+  padding: 0.65rem;
+  border-radius: 8px;
+  color: #92400e;
+  background: #fffbeb;
+  font-size: 0.78rem;
+}
+
+@media (max-width: 760px) {
+  .agent-comparison-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
 .agent-thread-sidebar {
   display: flex;
   flex: 0 0 clamp(13rem, 18vw, 17rem);
@@ -7392,6 +7477,42 @@ button:disabled {
   margin: 0;
   color: var(--color-burgundy);
   font-size: 0.75rem;
+}
+
+.agent-approval-actions {
+  display: flex;
+  gap: 0.5rem;
+  margin-top: 0.8rem;
+}
+
+.agent-approval-actions button {
+  min-width: 4.5rem;
+  padding: 0.52rem 0.85rem;
+  border: 1px solid var(--color-burgundy);
+  border-radius: 0.55rem;
+  font: inherit;
+  font-size: 0.7rem;
+  font-weight: 800;
+}
+
+.agent-approval-approve {
+  color: white;
+  background: var(--color-burgundy);
+}
+
+.agent-approval-cancel {
+  color: var(--color-burgundy);
+  background: white;
+}
+
+.agent-approval-actions button:hover,
+.agent-approval-actions button:focus-visible {
+  outline: 3px solid #7b23362b;
+}
+
+.agent-approval-actions button:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
 }
 
 .agent-todo-candidates {

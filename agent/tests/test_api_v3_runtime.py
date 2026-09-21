@@ -1,3 +1,5 @@
+from contextlib import contextmanager
+
 from fastapi.testclient import TestClient
 
 from serinder_agent.chat_store import ChatStore, owner_key_from_cookie
@@ -42,6 +44,7 @@ def test_query_always_runs_v3_with_v3_dependencies(tmp_path, monkeypatch):
     import serinder_agent.main as main
 
     calls = []
+    traced = []
 
     async def run_v3(question, cookie, backend, **kwargs):
         calls.append((question, cookie, backend, kwargs))
@@ -54,6 +57,17 @@ def test_query_always_runs_v3_with_v3_dependencies(tmp_path, monkeypatch):
         )
 
     monkeypatch.setattr(main, "run_agent_v3", run_v3, raising=False)
+
+    @contextmanager
+    def query_span(provider, **kwargs):
+        traced.append(("start", provider, kwargs))
+        yield "query-span"
+
+    def record_response(span, **kwargs):
+        traced.append(("result", span, kwargs))
+
+    monkeypatch.setattr(main, "agent_query_span", query_span, raising=False)
+    monkeypatch.setattr(main, "record_agent_response", record_response, raising=False)
     planner = object()
     store = ChatStore(tmp_path / "agent.sqlite3")
     app = create_app(
@@ -62,6 +76,7 @@ def test_query_always_runs_v3_with_v3_dependencies(tmp_path, monkeypatch):
         chat_store=store,
         v3_planner=planner,
     )
+    app.state.phoenix_provider = "phoenix-provider"
     client = TestClient(app)
     headers = {"Cookie": "JSESSIONID=v3-only-query"}
     created = client.post("/agent/threads", json={}, headers=headers)
@@ -69,7 +84,10 @@ def test_query_always_runs_v3_with_v3_dependencies(tmp_path, monkeypatch):
 
     response = client.post(
         "/agent/query",
-        json={"threadId": thread_id, "question": "공지 목록 보여줘"},
+        json={
+            "threadId": thread_id,
+            "question": "공지 목록 보여줘",
+        },
         headers=headers,
     )
 
@@ -83,4 +101,191 @@ def test_query_always_runs_v3_with_v3_dependencies(tmp_path, monkeypatch):
     assert kwargs["journal"] is store.v3_journal
     assert kwargs["owner"] == owner_key_from_cookie(headers["Cookie"])
     assert kwargs["checkpointer"] is app.state.checkpointer
+    assert traced == [
+        ("start", "phoenix-provider", {
+            "thread_id": thread_id,
+            "engine": "v3",
+            "comparison_id": None,
+        }),
+        ("result", "query-span", {"status": "completed", "intent": "unsupported"}),
+    ]
+    store.close()
+
+
+def test_app_lifespan_owns_manual_phoenix_provider(tmp_path, monkeypatch):
+    import serinder_agent.main as main
+
+    events = []
+
+    @contextmanager
+    def tracing():
+        events.append("start")
+        yield "manual-provider"
+        events.append("stop")
+
+    monkeypatch.setattr(main, "phoenix_tracing", tracing, raising=False)
+    store = ChatStore(tmp_path / "agent.sqlite3")
+    app = create_app(
+        ReadBackend(),
+        settings=Settings(openai_api_key=None),
+        chat_store=store,
+        v3_planner=object(),
+    )
+
+    with TestClient(app):
+        assert app.state.phoenix_provider == "manual-provider"
+        assert events == ["start"]
+
+    assert events == ["start", "stop"]
+    store.close()
+
+
+def test_comparison_query_creates_engine_labeled_room(tmp_path, monkeypatch):
+    import serinder_agent.main as main
+
+    async def run_v3(question, cookie, backend, **kwargs):
+        return AgentResponse(
+            intent=AgentIntent.UNSUPPORTED,
+            answer="v3 실행",
+            status="completed",
+            threadId=kwargs["thread_id"],
+        )
+
+    monkeypatch.setattr(main, "run_agent_v3", run_v3)
+    store = ChatStore(tmp_path / "agent.sqlite3")
+    client = TestClient(create_app(
+        ReadBackend(),
+        settings=Settings(openai_api_key=None),
+        chat_store=store,
+        v3_planner=object(),
+    ))
+    headers = {"Cookie": "JSESSIONID=comparison-room"}
+
+    response = client.post("/agent/query", json={
+        "question": "공지 목록 보여줘",
+        "engine": "v3",
+        "comparisonId": "3e27d981-5078-40af-9a17-9a04be243c2c",
+    }, headers=headers)
+
+    assert response.status_code == 200
+    assert response.json()["metadata"]["comparisonId"] == "3e27d981-5078-40af-9a17-9a04be243c2c"
+    rooms = client.get("/agent/threads", headers=headers).json()
+    assert rooms[0]["title"] == "[v3] 공지 목록 보여줘"
+    messages = client.get(
+        f"/agent/threads/{response.json()['threadId']}/messages",
+        headers=headers,
+    ).json()
+    assert messages[-1]["payload"]["metadata"]["comparisonId"] == "3e27d981-5078-40af-9a17-9a04be243c2c"
+    store.close()
+
+
+def test_comparison_request_rejects_existing_thread_and_resume(tmp_path):
+    store = ChatStore(tmp_path / "agent.sqlite3")
+    client = TestClient(create_app(
+        ReadBackend(),
+        settings=Settings(openai_api_key=None),
+        chat_store=store,
+        v3_planner=object(),
+    ))
+    headers = {"Cookie": "JSESSIONID=invalid-comparison"}
+    comparison_id = "3e27d981-5078-40af-9a17-9a04be243c2c"
+
+    with_thread = client.post("/agent/query", json={
+        "question": "질문",
+        "threadId": "existing",
+        "comparisonId": comparison_id,
+    }, headers=headers)
+    with_resume = client.post("/agent/query", json={
+        "question": "승인",
+        "resume": {"approved": True},
+        "comparisonId": comparison_id,
+    }, headers=headers)
+
+    assert with_thread.status_code == 422
+    assert with_resume.status_code == 422
+    store.close()
+
+
+def test_comparison_room_cannot_resume_a_pending_mutation(tmp_path, monkeypatch):
+    import serinder_agent.main as main
+
+    calls = []
+
+    async def run_v3(question, cookie, backend, **kwargs):
+        calls.append(kwargs)
+        if len(calls) > 1:
+            return AgentResponse(
+                intent=AgentIntent.UNSUPPORTED,
+                answer="일반 조회 완료",
+                status="completed",
+                threadId=kwargs["thread_id"],
+            )
+        return AgentResponse(
+            intent=AgentIntent.TODO_CREATE,
+            answer="승인해 주세요.",
+            status="awaiting_approval",
+            threadId=kwargs["thread_id"],
+            metadata={"interruptId": "interrupt-1", "pendingKind": "approval"},
+        )
+
+    monkeypatch.setattr(main, "run_agent_v3", run_v3)
+    store = ChatStore(tmp_path / "agent.sqlite3")
+    client = TestClient(create_app(
+        ReadBackend(),
+        settings=Settings(openai_api_key=None),
+        chat_store=store,
+        v3_planner=object(),
+    ))
+    headers = {"Cookie": "JSESSIONID=comparison-safety"}
+    first = client.post("/agent/query", json={
+        "question": "내일 10시에 미팅 잡아줘",
+        "comparisonId": "3e27d981-5078-40af-9a17-9a04be243c2c",
+    }, headers=headers)
+    thread_id = first.json()["threadId"]
+    ordinary = client.post("/agent/query", json={
+        "threadId": thread_id,
+        "question": "일반 조회",
+    }, headers=headers)
+
+    resumed = client.post("/agent/query", json={
+        "threadId": thread_id,
+        "question": "승인",
+        "resume": {"interruptId": "interrupt-1", "approved": True},
+    }, headers=headers)
+
+    assert ordinary.status_code == 200
+    assert store.is_comparison_thread(owner_key_from_cookie(headers["Cookie"]), thread_id)
+    assert resumed.status_code == 409
+    assert "비교 실행" in resumed.json()["detail"]
+    assert len(calls) == 2
+    store.close()
+
+
+def test_comparison_origin_is_persisted_before_graph_failure(tmp_path, monkeypatch):
+    import serinder_agent.main as main
+
+    async def fail_v3(*args, **kwargs):
+        raise RuntimeError("provider failed")
+
+    monkeypatch.setattr(main, "run_agent_v3", fail_v3)
+    store = ChatStore(tmp_path / "agent.sqlite3")
+    client = TestClient(create_app(
+        ReadBackend(),
+        settings=Settings(openai_api_key=None),
+        chat_store=store,
+        v3_planner=object(),
+    ), raise_server_exceptions=False)
+    headers = {"Cookie": "JSESSIONID=comparison-failure"}
+
+    response = client.post("/agent/query", json={
+        "question": "실패 비교",
+        "comparisonId": "3e27d981-5078-40af-9a17-9a04be243c2c",
+    }, headers=headers)
+    room = client.get("/agent/threads", headers=headers).json()[0]
+
+    assert response.status_code == 500
+    assert store.is_comparison_thread(
+        owner_key_from_cookie(headers["Cookie"]),
+        room["threadId"],
+    )
     store.close()

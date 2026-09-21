@@ -3,6 +3,7 @@
 from datetime import datetime
 from enum import StrEnum
 from typing import Any, Literal
+from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
@@ -94,6 +95,7 @@ class AgentQueryRequest(BaseModel):
     thread_id: str | None = Field(default=None, alias="threadId") # for MemorySavor
     resume: Any | None = None # HITL로 받아온 사용자 2차 답변 저장
     engine: Literal["v3", "v4"] = "v3"
+    comparison_id: UUID | None = Field(default=None, alias="comparisonId")
 
     model_config = ConfigDict(populate_by_name=True)
 
@@ -106,6 +108,15 @@ class AgentQueryRequest(BaseModel):
         if not normalized:
             raise ValueError("question must not be blank")
         return normalized
+
+    @model_validator(mode="after")
+    def validate_comparison_is_independent(self) -> "AgentQueryRequest":
+        """비교 실행은 기존 대화 상태나 HITL 재개를 상속하지 않는다."""
+        if self.comparison_id is not None and (
+            self.thread_id is not None or self.resume is not None
+        ):
+            raise ValueError("comparisonId cannot be combined with threadId or resume")
+        return self
 
 
 class AgentThreadCreateRequest(BaseModel):

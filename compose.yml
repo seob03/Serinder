@@ -15,5 +15,17 @@ services:
       timeout: 5s
       retries: 10
 
+  phoenix:
+    image: arizephoenix/phoenix@sha256:c47aaff2e130461a013503f3379a4db4ac0d5552430e7e10bcb45dc0581556e8
+    environment:
+      PHOENIX_WORKING_DIR: /mnt/data
+      PHOENIX_ALLOW_EXTERNAL_RESOURCES: "false"
+    ports:
+      - "127.0.0.1:6006:6006"
+      - "127.0.0.1:4317:4317"
+    volumes:
+      - phoenix_data:/mnt/data
+
 volumes:
   postgres_data:
+  phoenix_data:

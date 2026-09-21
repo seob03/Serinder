@@ -146,6 +146,29 @@ def test_existing_todo_update_uses_registered_candidate_reference(empty_context)
     assert "private-todo-id" not in changes.model_dump_json()
 
 
+def test_update_resolves_relative_weekday_before_backend_operation(empty_context):
+    context = empty_context.model_copy(update={
+        "candidates": [Candidate(
+            selection_token="candidate-1",
+            backend_id="private-todo-id",
+            title="과제 복습",
+            date="2026-09-23",
+        )],
+    })
+    request = UpdateTodoRequest(
+        request_id="update-relative-date",
+        status="ready",
+        kind="update_todo",
+        reference_now=NOW,
+        inputs={"target_query": "과제 복습", "date": "이번 주 금요일"},
+    )
+
+    changes = prepare_changes(request, context)
+
+    assert changes.status == "awaiting_approval"
+    assert changes.operations[0].date == "2026-09-25"
+
+
 def test_tied_titles_require_user_selection(empty_context):
     context = empty_context.model_copy(update={
         "candidates": [

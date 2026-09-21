@@ -9,8 +9,10 @@ from zoneinfo import ZoneInfo
 from pydantic import Field, StrictBool, StrictStr
 
 from .models import StrictModel
+from .changes import ChangeSet
+from .executor import ExecutionResult
 from .reads import NoticeFact, ReadResult, SyncStatusFact, TodoFact
-from .workflows import GatherOutcome
+from .workflows import Candidate, GatherOutcome
 
 
 class PublicItem(StrictModel):
@@ -48,7 +50,14 @@ class MissingInputInteraction(StrictModel):
 
 
 class PublicResponse(StrictModel):
-    status: Literal["success", "failed", "needs_input", "unsupported"]
+    status: Literal[
+        "success",
+        "failed",
+        "needs_input",
+        "unsupported",
+        "awaiting_approval",
+        "cancelled",
+    ]
     message: StrictStr
     sections: list[PublicSection] = Field(default_factory=list)
     interaction: ChooseCandidateInteraction | MissingInputInteraction | None = None
@@ -95,6 +104,103 @@ def present(result: ReadResult | GatherOutcome) -> PublicResponse:
             timezone_name=result.timezone,
         )
     return _present_read(result, workflow_id=None, timezone_name="Asia/Seoul")
+
+
+def present_change_set(
+    change_set: ChangeSet,
+    candidates: list[Candidate],
+) -> PublicResponse:
+    """승인안과 대상 선택 요청을 사용자 공개 정보만으로 표현한다."""
+
+    if change_set.status == "awaiting_approval":
+        return PublicResponse(
+            status="awaiting_approval",
+            message=f"다음 변경을 승인하시겠어요?\n{change_set.summary}",
+        )
+    if change_set.status == "cancelled":
+        return PublicResponse(status="cancelled", message="변경을 취소했어요.")
+    if change_set.status == "needs_input":
+        prompt = change_set.prompt or "정보를 더 알려주세요."
+        by_ref = {candidate.selection_token: candidate for candidate in candidates}
+        choices = [by_ref[ref] for ref in change_set.candidate_refs if ref in by_ref]
+        if choices:
+            return PublicResponse(
+                status="needs_input",
+                message=prompt,
+                interaction=ChooseCandidateInteraction(
+                    prompt=prompt,
+                    candidates=[PublicCandidate(
+                        selection_token=item.selection_token,
+                        title=item.title,
+                        date=item.date,
+                        course_name=item.course_name,
+                    ) for item in choices],
+                ),
+            )
+        return PublicResponse(
+            status="needs_input",
+            message=prompt,
+            interaction=MissingInputInteraction(prompt=prompt),
+        )
+    return PublicResponse(
+        status="failed",
+        message="변경안을 준비하지 못했어요. 요청을 다시 확인해 주세요.",
+    )
+
+
+def present_execution(
+    result: ExecutionResult,
+    *,
+    request_kind: str,
+    timezone_name: str,
+) -> PublicResponse:
+    """검증된 저장 결과에서 내부 저장 ID를 제거해 응답한다."""
+
+    if result.status != "success":
+        error_codes = {
+            code for code in [
+                result.error_code,
+                *(outcome.error_code for outcome in result.outcomes),
+            ] if code
+        }
+        if "AUTH_REQUIRED" in error_codes:
+            message = "로그인이 만료됐거나 쓰기 권한을 확인할 수 없어요. 다시 로그인한 뒤 재시도해 주세요."
+        elif result.status == "partial":
+            message = "일부 변경만 저장됐어요. 저장된 작업은 다시 실행하지 않아요."
+        elif result.status == "reapproval_required":
+            message = "대상 Todo가 바뀌어 다시 확인이 필요해요."
+        elif result.status == "unknown":
+            message = "저장 여부를 확정하지 못했어요. 같은 변경을 자동으로 다시 보내지 않았어요."
+        else:
+            message = "변경을 저장하지 못했어요."
+        return PublicResponse(status="failed", message=message)
+
+    if request_kind == "delete_todo":
+        return PublicResponse(status="success", message="Todo를 삭제했어요.")
+
+    items = []
+    for item in result.items:
+        date_value, start = _display_datetime(item.planned_start, timezone_name)
+        _, end = _display_datetime(item.planned_end, timezone_name)
+        items.append(PublicItem(
+            title=item.title,
+            date=item.scheduled_date or date_value,
+            date_label="날짜",
+            start=start,
+            end=end,
+            completed=item.completed,
+            course_name=item.course_name,
+        ))
+    message = (
+        "Todo를 만들고 저장 결과도 확인했어요."
+        if request_kind == "create_todo"
+        else "Todo를 수정하고 저장 결과도 확인했어요."
+    )
+    return PublicResponse(
+        status="success",
+        message=message,
+        sections=[PublicSection(kind="todos", items=items)] if items else [],
+    )
 
 
 def _present_read(
@@ -192,4 +298,9 @@ def _display_datetime(value: str | None, timezone_name: str) -> tuple[str | None
         return None, None
 
 
-__all__ = ["PublicResponse", "present"]
+__all__ = [
+    "PublicResponse",
+    "present",
+    "present_change_set",
+    "present_execution",
+]

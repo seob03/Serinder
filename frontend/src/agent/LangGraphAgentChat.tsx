@@ -33,15 +33,36 @@ const QUICK_PROMPTS = [
   '이번 주 시간표와 Todo 보여줘',
 ];
 
+type AgentEngine = 'v3' | 'v4';
+
+interface AgentComparisonOutcome {
+  response?: AgentResponse;
+  error?: string;
+  durationMs?: number;
+}
+
+interface AgentComparison {
+  comparisonId: string;
+  outcomes: Record<AgentEngine, AgentComparisonOutcome>;
+}
+
 interface AgentExchange {
   id: number;
   question: string;
   response?: AgentResponse;
   error?: string;
+  comparison?: AgentComparison;
 }
 
-type AgentEngine = 'v3' | 'v4';
 const AGENT_ENGINE_STORAGE_KEY = 'serinder-agent-engine';
+const COMPARISON_TIMEOUT_MS = 60_000;
+const AGENT_STATUS_LABEL: Record<AgentResponse['status'], string> = {
+  completed: '완료',
+  needs_input: '입력 필요',
+  awaiting_approval: '승인 대기',
+  cancelled: '취소됨',
+  error: '오류',
+};
 
 export function LangGraphAgentChat({ threadSidebarMount }: {
   threadSidebarMount?: HTMLElement | null;
@@ -52,6 +73,7 @@ export function LangGraphAgentChat({ threadSidebarMount }: {
   ));
   const [exchanges, setExchanges] = useState<AgentExchange[]>([]);
   const [loading, setLoading] = useState(false);
+  const [comparisonLoading, setComparisonLoading] = useState(false);
   const [error, setError] = useState('');
   const [threads, setThreads] = useState<AgentThread[]>([]);
   const [activeThreadId, setActiveThreadId] = useState<string | undefined>();
@@ -62,6 +84,7 @@ export function LangGraphAgentChat({ threadSidebarMount }: {
   const threadIdRef = useRef<string | undefined>(undefined);
   const activeResponseRef = useRef<AgentResponse | undefined>(undefined);
   const loadingRef = useRef(false);
+  const comparisonLoadingRef = useRef(false);
   const hasSentRef = useRef(false);
   const requestGeneration = useRef(0);
   const exchangeSequence = useRef(0);
@@ -90,6 +113,7 @@ export function LangGraphAgentChat({ threadSidebarMount }: {
   function isActiveFollowUp(response: AgentResponse | undefined): boolean {
     return Boolean(response && response === activeResponseRef.current
       && response.threadId && response.threadId === threadIdRef.current
+      && !isComparisonResponse(response)
       && (response.status === 'needs_input' || response.status === 'awaiting_approval'));
   }
 
@@ -98,6 +122,10 @@ export function LangGraphAgentChat({ threadSidebarMount }: {
     if (!submitted || loadingRef.current || roomLoading) return;
     if (sourceResponse && !isActiveFollowUp(sourceResponse)) return;
     const latestResponse = sourceResponse ?? activeResponseRef.current;
+    if (!sourceResponse && isPendingComparisonResponse(latestResponse)) {
+      setError('비교 실행으로 생성된 변경 요청은 승인할 수 없어요. 새 채팅방에서 요청해 주세요.');
+      return;
+    }
     const options: AgentRequestOptions = {
       threadId: threadIdRef.current,
       ...(engine === 'v4' ? { engine } : {}),
@@ -146,10 +174,97 @@ export function LangGraphAgentChat({ threadSidebarMount }: {
     }
   }
 
+  async function sendComparison(value: string) {
+    const submitted = value.trim();
+    if (!submitted || loadingRef.current || roomLoading) return;
+    const generation = ++requestGeneration.current;
+    const comparisonId = crypto.randomUUID();
+    const pendingComparison: AgentComparison = {
+      comparisonId,
+      outcomes: { v3: {}, v4: {} },
+    };
+
+    loadingRef.current = true;
+    comparisonLoadingRef.current = true;
+    hasSentRef.current = true;
+    threadIdRef.current = undefined;
+    activeResponseRef.current = undefined;
+    setActiveThreadId(undefined);
+    setLoading(true);
+    setComparisonLoading(true);
+    setError('');
+    setExchanges([{ id: generation, question: submitted, comparison: pendingComparison }]);
+    setQuestion('');
+
+    const runEngine = async (targetEngine: AgentEngine): Promise<AgentComparisonOutcome> => {
+      const startedAt = performance.now();
+      const controller = new AbortController();
+      const timeout = window.setTimeout(() => controller.abort(), COMPARISON_TIMEOUT_MS);
+      try {
+        const response = await askSerinderAgent(submitted, {
+          engine: targetEngine,
+          comparisonId,
+          signal: controller.signal,
+        });
+        return { response, durationMs: performance.now() - startedAt };
+      } catch (cause) {
+        return {
+          error: controller.signal.aborted
+            ? '60초 안에 응답하지 않아 비교를 중단했어요.'
+            : cause instanceof AgentRequestError
+            ? cause.message
+            : '답변을 가져오지 못했어요. 다시 시도해 주세요.',
+          durationMs: performance.now() - startedAt,
+        };
+      } finally {
+        window.clearTimeout(timeout);
+      }
+    };
+
+    const settle = async (targetEngine: AgentEngine) => {
+      const outcome = await runEngine(targetEngine);
+      if (generation === requestGeneration.current) {
+        setExchanges((current) => current.map((exchange) => {
+          if (exchange.id !== generation || !exchange.comparison) return exchange;
+          return {
+            ...exchange,
+            comparison: {
+              ...exchange.comparison,
+              outcomes: { ...exchange.comparison.outcomes, [targetEngine]: outcome },
+            },
+          };
+        }));
+      }
+      return outcome;
+    };
+
+    try {
+      const [v3, v4] = await Promise.all([settle('v3'), settle('v4')]);
+      if (generation !== requestGeneration.current) return;
+      setThreads((current) => {
+        let updated = current;
+        for (const targetEngine of ['v3', 'v4'] as const) {
+          const threadId = ({ v3, v4 })[targetEngine].response?.threadId;
+          if (threadId) updated = upsertThread(updated, threadId, `[${targetEngine}] ${submitted}`);
+        }
+        return updated;
+      });
+    } finally {
+      if (generation === requestGeneration.current) {
+        loadingRef.current = false;
+        comparisonLoadingRef.current = false;
+        setLoading(false);
+        setComparisonLoading(false);
+      }
+    }
+  }
+
   async function hydrateRooms() {
+    const generation = requestGeneration.current;
     setRoomLoading(true);
     try {
       const loaded = await listAgentThreads();
+      if (generation !== requestGeneration.current || loadingRef.current || hasSentRef.current) return;
       setThreads(loaded);
       if (loaded.length > 0 && !threadIdRef.current) {
         await selectThread(loaded[0].threadId);
@@ -166,6 +281,7 @@ export function LangGraphAgentChat({ threadSidebarMount }: {
   }
 
   async function selectThread(threadId: string) {
+    if (comparisonLoadingRef.current) return;
     const generation = ++requestGeneration.current;
     threadIdRef.current = threadId;
     activeResponseRef.current = undefined;
@@ -285,7 +401,7 @@ export function LangGraphAgentChat({ threadSidebarMount }: {
   const threadSidebar = <AgentThreadSidebar
     threads={threads}
     activeThreadId={activeThreadId}
-    loading={roomLoading}
+    loading={roomLoading || comparisonLoading}
     openMenuId={openThreadMenuId}
     editingThreadId={editingThreadId}
     editingTitle={editingThreadTitle}
@@ -343,7 +459,10 @@ export function LangGraphAgentChat({ threadSidebarMount }: {
         </button>
       </div>
       <div className="agent-composer-footer">
-        <span>읽기 전용으로 현재 계정의 데이터를 조회합니다.</span>
+        <button className="agent-compare-button" type="button"
+          disabled={!question.trim() || loading || roomLoading}
+          onClick={() => void sendComparison(question)}>v3/v4 비교 실행</button>
+        <span>비교 실행은 변경을 승인하지 않습니다.</span>
         <span>{question.length}/1000</span>
       </div>
       {error && <p className="form-error" role="alert">{error}</p>}
@@ -513,13 +632,30 @@ function EmptyState({ onPrompt }: { onPrompt(prompt: string): void }) {
   </div>;
 }
 
+function ApprovalActions({ disabled, onSubmit }: {
+  disabled: boolean;
+  onSubmit(value: string, resume: unknown): void;
+}) {
+  return <div className="agent-approval-actions" role="group" aria-label="변경 승인">
+    <button type="button" className="agent-approval-approve" disabled={disabled}
+      onClick={() => onSubmit('승인', { approved: true })}>승인</button>
+    <button type="button" className="agent-approval-cancel" disabled={disabled}
+      onClick={() => onSubmit('취소', { cancel: true })}>취소</button>
+  </div>;
+}
+
 function AgentExchangeView({ exchange, followUpDisabled, onFollowUp }: {
   exchange: AgentExchange;
   followUpDisabled: boolean;
   onFollowUp(value: string, resume?: unknown): void;
 }) {
+  if (exchange.comparison) {
+    return <ComparisonExchangeView question={exchange.question} comparison={exchange.comparison} />;
+  }
   const response = exchange.response;
   const isFollowUp = response?.status === 'needs_input' || response?.status === 'awaiting_approval';
+  const comparisonPending = isPendingComparisonResponse(response);
+  const actionableFollowUp = isFollowUp && !comparisonPending;
   const inputSchema = response ? getInputSchema(response) : null;
   return <article className="agent-exchange">
     <div className="agent-message agent-user-message">
@@ -538,16 +674,60 @@ function AgentExchangeView({ exchange, followUpDisabled, onFollowUp }: {
           ? <p className="agent-inline-error">{exchange.error}</p>
           : <div className="agent-pending" role="status"><span className="agent-loading-dots" aria-hidden="true">•••</span> Agent가 자료를 확인하고 있어요</div>}
       {response && !isFollowUp && <AgentResult response={response} />}
-      {response && isFollowUp && response.status === 'needs_input' && inputSchema && (
+      {comparisonPending && <p className="agent-comparison-warning">변경 요청은 비교 실행에서 승인할 수 없어요.</p>}
+      {response && actionableFollowUp && response.status === 'needs_input' && inputSchema && (
         <AgentFieldsForm formId={exchange.id} schema={inputSchema} disabled={followUpDisabled} onSubmit={(value, fields) =>
           onFollowUp(value, buildV3FieldsResume(value, fields))} />
       )}
-      {response && isFollowUp && <TodoCandidatePicker response={response} disabled={followUpDisabled} onSelect={onFollowUp} />}
-      {response && isFollowUp && <small>
-        취소하려면 “취소”, 요청을 바꾸려면 “요청 변경: 새 요청”을 입력해 주세요.
-      </small>}
+      {response && actionableFollowUp && <TodoCandidatePicker response={response} disabled={followUpDisabled} onSelect={onFollowUp} />}
+      {response && actionableFollowUp && response.status === 'awaiting_approval' && (
+        <ApprovalActions disabled={followUpDisabled} onSubmit={onFollowUp} />
+      )}
     </div>
   </article>;
+}
+
+function ComparisonExchangeView({ question, comparison }: {
+  question: string;
+  comparison: AgentComparison;
+}) {
+  return <article className="agent-exchange agent-comparison-exchange">
+    <div className="agent-message agent-user-message"><p>{question}</p></div>
+    <div className="agent-comparison-grid">
+      {(['v3', 'v4'] as const).map((targetEngine) => {
+        const outcome = comparison.outcomes[targetEngine];
+        const response = outcome.response;
+        const needsApproval = response?.status === 'needs_input' || response?.status === 'awaiting_approval';
+        return <section className="agent-comparison-card" role="region"
+          aria-label={`${targetEngine} 비교 결과`} key={targetEngine}>
+          <header>
+            <strong>{targetEngine}</strong>
+            <div className="agent-comparison-summary">
+              {response && <span className={`agent-status-badge is-${response.status}`}>{AGENT_STATUS_LABEL[response.status]}</span>}
+              {outcome.durationMs !== undefined && <span>{Math.round(outcome.durationMs)}ms</span>}
+            </div>
+          </header>
+          {response ? <>
+            <p className="agent-answer">{response.answer}</p>
+            {needsApproval
+              ? <p className="agent-comparison-warning">변경 요청은 비교 실행에서 승인할 수 없어요.</p>
+              : response.status === 'completed' ? <AgentResult response={response} /> : null}
+          </> : outcome.error
+            ? <p className="agent-inline-error">{outcome.error}</p>
+            : <div className="agent-pending" role="status">비교 중…</div>}
+        </section>;
+      })}
+    </div>
+  </article>;
+}
+
+function isComparisonResponse(response: AgentResponse | undefined): boolean {
+  return typeof response?.metadata.comparisonId === 'string' && Boolean(response.metadata.comparisonId);
+}
+
+function isPendingComparisonResponse(response: AgentResponse | undefined): boolean {
+  return Boolean(isComparisonResponse(response)
+    && (response?.status === 'needs_input' || response?.status === 'awaiting_approval'));
 }
 
 function getInputSchema(response: AgentResponse): AgentInputSchema | null {

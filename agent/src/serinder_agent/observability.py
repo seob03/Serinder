@@ -51,7 +51,7 @@ def setup_phoenix_from_env() -> Any | None:
         raise RuntimeError(_OPTIONAL_DEPENDENCY_ERROR) from exc
 
     return register(
-        project_name=env.get("PHOENIX_PROJECT_NAME", "serinder-v3-evaluation"),
+        project_name=env.get("PHOENIX_PROJECT_NAME", "serinder-manual-test"),
         endpoint=env.get(
             "PHOENIX_COLLECTOR_ENDPOINT",
             "http://127.0.0.1:6006/v1/traces",
@@ -139,6 +139,58 @@ def evaluation_case_span(
             attributes=attributes,
         ) as span:
             yield span
+
+
+@contextmanager
+def agent_query_span(
+    provider: Any | None,
+    *,
+    thread_id: str,
+    engine: str,
+    comparison_id: str | None = None,
+) -> Iterator[Any | None]:
+    """Group one manual UI request and expose safe comparison filters."""
+    if provider is None:
+        yield None
+        return
+
+    from phoenix.otel import (
+        OpenInferenceSpanKindValues,
+        SpanAttributes,
+        using_metadata,
+        using_session,
+    )
+
+    metadata = {"graph.version": engine}
+    attributes = {
+        SpanAttributes.OPENINFERENCE_SPAN_KIND: OpenInferenceSpanKindValues.AGENT.value,
+        "serinder.graph.version": engine,
+    }
+    if comparison_id:
+        metadata["comparison.id"] = comparison_id
+        attributes["serinder.comparison.id"] = comparison_id
+
+    tracer = provider.get_tracer("serinder_agent.query")
+    with using_session(thread_id):
+        with using_metadata(metadata):
+            with tracer.start_as_current_span(
+                "serinder.agent.query",
+                attributes=attributes,
+            ) as span:
+                yield span
+
+
+def record_agent_response(
+    span: Any | None,
+    *,
+    status: str,
+    intent: str,
+) -> None:
+    """Record non-content outcome fields for a completed manual request."""
+    if span is None:
+        return
+    span.set_attribute("serinder.agent.status", status)
+    span.set_attribute("serinder.agent.intent", intent)
 
 
 def record_evaluation_result(span: Any | None, record: Mapping[str, Any]) -> None:

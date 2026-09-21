@@ -1,8 +1,8 @@
 # Serinder LangGraph Agent
 
-Serinder의 Python Agent는 **Graph v3 단일 실행 경로**를 사용한다. LLM은 목표와 다음 행동의 의미만 선택하고, 도구 매핑·인자 정규화·승인·실행·저장 결과 검증은 코드가 담당한다. 데이터와 권한의 기준은 로그인된 사용자의 Java 백엔드다.
+Serinder의 Python Agent는 수동 테스트를 위해 **Graph v3와 v4 실행 경로**를 제공한다. 요청의 `engine` 값으로 경로를 고르며 기본값은 v3다. 데이터와 권한의 기준은 로그인된 사용자의 Java 백엔드다.
 
-외부 API는 별도 버전 접두사 없이 `/agent/*` 경로를 사용하며, 모든 요청은 Graph v3로 실행된다.
+외부 API는 별도 버전 접두사 없이 `/agent/*` 경로를 사용한다. 비교 실행은 동일한 `comparisonId`를 가진 v3·v4 요청 두 개를 생성한다.
 
 ## 실행 구조
 
@@ -47,7 +47,7 @@ Java 백엔드의 `get_notice_list`, `get_planner_items` 등 실제 메서드는
 cd /Users/seob/Desktop/Serinder/agent
 python3.13 -m venv .venv
 source .venv/bin/activate
-pip install -e '.[dev]'
+pip install -e '.[dev,observability]'
 export JAVA_BACKEND_URL=http://localhost:8080
 export OPENAI_API_KEY=직접_입력
 export OPENAI_AGENT_MODEL=gpt-5.6-luna
@@ -83,7 +83,20 @@ cd /Users/seob/Desktop/Serinder/agent
 
 ## Phoenix 추적
 
-Phoenix는 점수를 높이는 도구가 아니라, 목표 생성·LLM 호출·도구 실행·HITL·저장 검증 중 어디서 실패했는지 확인하는 로컬 추적 도구다.
+Phoenix는 점수를 높이는 도구가 아니라, 목표 생성·LLM 호출·도구 실행·HITL·저장 검증 중 어디서 실패했는지 확인하는 로컬 추적 도구다. 저장소 루트에서 `docker compose up -d phoenix`로 실행하고 `http://127.0.0.1:6006`에서 확인한다.
+
+프론트 수동 테스트를 추적하려면 Agent 서버 자체에 추적을 켠다.
+
+```bash
+SERINDER_PHOENIX_ENABLED=1 \
+PHOENIX_PROJECT_NAME=serinder-manual-test \
+PHOENIX_COLLECTOR_ENDPOINT=http://127.0.0.1:6006/v1/traces \
+uvicorn serinder_agent.main:app --reload --host 127.0.0.1 --port 8200
+```
+
+비교 실행의 두 trace에는 같은 `comparison.id`와 각각의 `graph.version`이 기록된다. Phoenix에서 `comparison.id`로 한 쌍을 찾고 `graph.version`으로 v3·v4를 구분한다. 질문·응답 원문은 기본적으로 숨긴다.
+
+평가 스크립트도 같은 collector를 사용할 수 있다.
 
 ```bash
 SERINDER_PHOENIX_ENABLED=1 \
@@ -94,4 +107,4 @@ PHOENIX_COLLECTOR_ENDPOINT=http://127.0.0.1:6006/v1/traces \
   --output evaluations/phoenix-v3-DC01.json
 ```
 
-기본값은 질문·응답 원문을 숨긴다. 로컬 Phoenix에서만 원문이 필요하면 `SERINDER_PHOENIX_CAPTURE_CONTENT=1`을 추가한다.
+로컬 Phoenix에서만 원문이 필요하면 `SERINDER_PHOENIX_CAPTURE_CONTENT=1`을 추가한다.

@@ -11,10 +11,10 @@
 
 ## 로컬 실행
 
-저장소 루트에서 PostgreSQL을 시작합니다.
+저장소 루트에서 PostgreSQL과 로컬 Agent 추적용 Phoenix를 시작합니다.
 
 ```bash
-docker compose up -d db
+docker compose up -d db phoenix
 ```
 
 저장소 루트에서 로컬 환경 파일을 준비합니다. `.env`는 Git에서 제외됩니다.
@@ -59,13 +59,18 @@ npm run dev -- --host 127.0.0.1
 cd agent
 python3.13 -m venv .venv
 source .venv/bin/activate
-pip install -e '.[dev]'
+pip install -e '.[dev,observability]'
 export JAVA_BACKEND_URL=http://localhost:8080
 export PYTHONPATH=src
+export SERINDER_PHOENIX_ENABLED=1
+export PHOENIX_PROJECT_NAME=serinder-manual-test
+export PHOENIX_COLLECTOR_ENDPOINT=http://127.0.0.1:6006/v1/traces
 uvicorn serinder_agent.main:app --reload --port 8200
 ```
 
 실제 LLM 라우팅을 사용하려면 `OPENAI_API_KEY`와 `OPENAI_AGENT_MODEL`을 설정합니다. `OPENAI_CHAT_MODEL`은 Java 백엔드의 기존 답변 모델과 분리되어 있습니다. 키가 없으면 제한적인 로컬 fallback 라우터로 실행됩니다. 파일별 구조와 Cookie 전달 방식은 [Agent 코드 설명서](agent/README.md)를 참고하세요.
+
+Serinder AI에서 `v3/v4 비교 실행`을 누르면 같은 질문을 두 엔진에 별도 채팅방으로 보내고 하나의 비교 ID를 붙입니다. 결과는 화면에서 나란히 보이며, `http://127.0.0.1:6006`의 `serinder-manual-test` 프로젝트에서 `graph.version`과 `comparison.id`로 필터링할 수 있습니다. 비교 실행은 변경 승인을 이어서 수행하지 않습니다. 나란히 보는 비교 카드는 현재 실행 화면에 유지되고, 새로고침 뒤에는 `[v3]`·`[v4]`로 표시된 개별 채팅방에서 성공 응답을 다시 확인합니다.
 
 ## 환경 변수
 
@@ -88,6 +93,10 @@ uvicorn serinder_agent.main:app --reload --port 8200
 | `JAVA_BACKEND_URL` | `http://localhost:8080` | Python Agent가 호출할 Java 백엔드 주소 |
 | `CORS_ORIGINS` | `http://localhost:5173,http://127.0.0.1:5173` | Python Agent에 접근할 프론트엔드 origin 목록(쉼표 구분) |
 | `VITE_AGENT_API_URL` | `http://localhost:8200` | 프론트엔드가 호출할 Python Agent 주소 |
+| `SERINDER_PHOENIX_ENABLED` | 비활성 | `1`이면 Agent 요청 trace를 Phoenix로 전송 |
+| `PHOENIX_PROJECT_NAME` | `serinder-manual-test` | Phoenix에서 trace를 모을 프로젝트 이름 |
+| `PHOENIX_COLLECTOR_ENDPOINT` | `http://127.0.0.1:6006/v1/traces` | Phoenix OTLP HTTP 수집 주소 |
+| `SERINDER_PHOENIX_CAPTURE_CONTENT` | 비활성 | `1`일 때만 질문·응답 원문 수집. 로컬 디버깅 외에는 비권장 |
 | `ECAMPUS_PORTAL_LOGIN_PAGE_URL` | 세종 포털 로그인 페이지 | 포털 로그인 준비 URL |
 | `ECAMPUS_PORTAL_LOGIN_ACTION_URL` | 세종 포털 로그인 처리 페이지 | 포털 로그인 Form 전송 URL |
 | `ECAMPUS_PORTAL_REDIRECT_URL` | 빈 값 | 포털의 `rtUrl` 값. 필요할 때 환경별로 설정 |

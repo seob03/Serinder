@@ -56,11 +56,20 @@ class BackendAdapter:
         data = await self._client.get_sync_status(self._cookie)
         return AdapterResult(data=data, physical_reads=1)
 
+    async def list_todo_candidates(self) -> AdapterResult:
+        """수정·삭제 대상 탐색용 Todo 목록을 한 번 읽는다."""
+
+        data = await self._client.get_todo_candidates(self._cookie)
+        return AdapterResult(data=data, physical_reads=1)
+
     async def create_todo(self, payload: dict[str, Any]) -> dict[str, Any]:
         return await self._client.create_todo(self._cookie, payload)
 
     async def update_todo(self, todo_id: str, payload: dict[str, Any]) -> dict[str, Any]:
-        return await self._client.update_todo(self._cookie, todo_id, payload)
+        backend_payload = dict(payload)
+        if "date" in backend_payload:
+            backend_payload["dueDate"] = backend_payload.pop("date")
+        return await self._client.update_todo(self._cookie, todo_id, backend_payload)
 
     async def delete_todo(self, todo_id: str) -> dict[str, Any]:
         return await self._client.delete_todo(self._cookie, todo_id)

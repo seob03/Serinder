@@ -126,6 +126,7 @@ class ChangeSet(StrictModel):
     preconditions: list[CandidatePrecondition] = Field(default_factory=list)
     defaults: list[DefaultValue] = Field(default_factory=list)
     candidate_refs: list[StrictStr] = Field(default_factory=list)
+    missing_fields: list[StrictStr] = Field(default_factory=list)
     summary: StrictStr = ""
     prompt: StrictStr | None = None
     approval_digest: StrictStr = ""
@@ -338,9 +339,20 @@ async def extract_notice_tasks(
 def _prepare_create(request: CreateTodoRequest, context: WorkflowContext, base: dict) -> ChangeSet:
     inputs = request.inputs
     if not inputs.title:
-        return ChangeSet(**base, status="needs_input", prompt="Todo 제목을 알려주세요.")
+        return ChangeSet(
+            **base,
+            status="needs_input",
+            missing_fields=["inputs.title"],
+            prompt="Todo 제목을 알려주세요.",
+        )
     timing = inputs.timing
     original_date = getattr(timing, "date", None)
+    if original_date and not isinstance(timing, ScheduledTiming):
+        try:
+            today = context.reference_now.astimezone(ZoneInfo(request.timezone)).date()
+            original_date = _resolve_date(original_date, today).isoformat()
+        except (ValueError, ZoneInfoNotFoundError):
+            return ChangeSet(**base, status="needs_input", prompt="날짜를 다시 알려주세요.")
     create = TodoCreateOperation(
         id="create",
         title=inputs.title,
@@ -364,15 +376,28 @@ def _prepare_create(request: CreateTodoRequest, context: WorkflowContext, base: 
         return ChangeSet(
             **base,
             status="needs_input",
+            missing_fields=[
+                path for value, path in (
+                    (timing.date, "inputs.timing.date"),
+                    (timing.start, "inputs.timing.start"),
+                ) if not value
+            ],
             prompt="시간표에 배치할 날짜와 시작 시간을 알려주세요.",
         )
     start = _local_datetime(timing.date, timing.start, request.timezone, context.reference_now)
     if start is None:
-        return ChangeSet(**base, status="needs_input", prompt="날짜와 시작 시간을 다시 알려주세요.")
+        return ChangeSet(
+            **base,
+            status="needs_input",
+            missing_fields=["inputs.timing.date", "inputs.timing.start"],
+            prompt="날짜와 시작 시간을 다시 알려주세요.",
+        )
+    create = create.model_copy(update={"original_date": start.date().isoformat()})
     if not _is_half_hour(start):
         return ChangeSet(
             **base,
             status="needs_input",
+            missing_fields=["inputs.timing.start"],
             prompt="현재 시간표는 30분 단위예요. 가능한 시작 시간을 다시 선택해 주세요.",
         )
     duration = timing.duration_minutes or 60
@@ -381,6 +406,7 @@ def _prepare_create(request: CreateTodoRequest, context: WorkflowContext, base: 
         return ChangeSet(
             **base,
             status="needs_input",
+            missing_fields=["inputs.timing.duration_minutes"],
             prompt="현재 시간표는 30분 단위예요. 가능한 종료 시간이 되도록 길이를 알려주세요.",
         )
     defaults = [] if timing.duration_minutes is not None else [
@@ -411,19 +437,40 @@ def _prepare_update(request: UpdateTodoRequest, context: WorkflowContext, base: 
         return _selection_change_set(base, target)
     if target is None:
         return ChangeSet(**base, status="needs_input", prompt="수정할 Todo를 찾지 못했어요.")
+    date_value = request.inputs.date
+    if date_value:
+        try:
+            today = context.reference_now.astimezone(ZoneInfo(request.timezone)).date()
+            date_value = _resolve_date(date_value, today).isoformat()
+        except (ValueError, ZoneInfoNotFoundError):
+            return ChangeSet(
+                **base,
+                status="needs_input",
+                missing_fields=["inputs.date"],
+                prompt="변경할 날짜를 다시 알려주세요.",
+            )
     operation = TodoUpdateOperation(
         id="update",
         target=CandidateTarget(candidate_ref=target.selection_token),
         title=request.inputs.title,
         subject=request.inputs.subject,
-        date=request.inputs.date,
+        date=date_value,
         completed=request.inputs.completed,
     )
+    descriptions = []
+    if operation.title is not None:
+        descriptions.append(f"제목 → {operation.title}")
+    if operation.subject is not None:
+        descriptions.append(f"과목 → {operation.subject}")
+    if operation.date is not None:
+        descriptions.append(f"날짜 → {operation.date}")
+    if operation.completed is not None:
+        descriptions.append("상태 → 완료" if operation.completed else "상태 → 미완료")
     return ChangeSet(
         **base,
         status="awaiting_approval",
         operations=[operation],
-        summary=f"{target.title} 수정",
+        summary=f"{target.title} 수정 · " + " · ".join(descriptions),
     )
 
 
@@ -650,6 +697,30 @@ def _resolve_date(value: str, today: date) -> date:
         return today
     if normalized in {"내일", "tomorrow"}:
         return today + timedelta(days=1)
+    if normalized == "모레":
+        return today + timedelta(days=2)
+    weekdays = {
+        "월요일": 0,
+        "화요일": 1,
+        "수요일": 2,
+        "목요일": 3,
+        "금요일": 4,
+        "토요일": 5,
+        "일요일": 6,
+    }
+    for label, weekday in weekdays.items():
+        if not normalized.endswith(label):
+            continue
+        prefix = normalized[:-len(label)]
+        if prefix == "이번주":
+            monday = today - timedelta(days=today.weekday())
+            return monday + timedelta(days=weekday)
+        if prefix == "다음주":
+            monday = today - timedelta(days=today.weekday()) + timedelta(days=7)
+            return monday + timedelta(days=weekday)
+        if not prefix:
+            return today + timedelta(days=(weekday - today.weekday()) % 7)
+        break
     return date.fromisoformat(value)
 
 

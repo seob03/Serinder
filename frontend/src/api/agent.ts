@@ -157,6 +157,8 @@ export interface AgentRequestOptions {
   threadId?: string;
   resume?: unknown;
   engine?: 'v3' | 'v4';
+  comparisonId?: string;
+  signal?: AbortSignal;
 }
 
 export type AgentV3Resume = { interruptId: string } & (
@@ -213,6 +215,7 @@ export async function askSerinderAgent(
 
   const body: Record<string, unknown> = { question: normalized };
   if (options.engine) body.engine = options.engine;
+  if (options.comparisonId) body.comparisonId = options.comparisonId;
   if (options.threadId) body.threadId = options.threadId;
   if (options.resume !== undefined) body.resume = options.resume;
 
@@ -223,6 +226,7 @@ export async function askSerinderAgent(
       credentials: 'include',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(body),
+      signal: options.signal,
     });
   } catch (cause) {
     throw new AgentRequestError(

@@ -134,6 +134,44 @@ class ChatStore:
             ).fetchall()
         return [self._row_to_thread(row) for row in rows]
 
+    def mark_thread_comparison(
+        self,
+        owner_key: str,
+        thread_id: str,
+        comparison_id: str,
+    ) -> bool:
+        """Persist immutable comparison origin before graph execution starts."""
+        active_owner = _require_owner(owner_key)
+        active_id = _normalize_thread_id(thread_id)
+        normalized_comparison_id = str(comparison_id).strip()
+        if not normalized_comparison_id:
+            raise ValueError("comparison_id must not be blank")
+        with self._lock:
+            cursor = self._connection.execute(
+                """
+                UPDATE chat_threads
+                SET comparison_id = COALESCE(comparison_id, ?)
+                WHERE thread_id = ? AND owner_key = ?
+                """,
+                (normalized_comparison_id, active_id, active_owner),
+            )
+            self._connection.commit()
+        return cursor.rowcount > 0
+
+    def is_comparison_thread(self, owner_key: str, thread_id: str) -> bool:
+        """Check the durable room marker instead of mutable message history."""
+        active_owner = _require_owner(owner_key)
+        active_id = _normalize_thread_id(thread_id)
+        with self._lock:
+            row = self._connection.execute(
+                """
+                SELECT comparison_id FROM chat_threads
+                WHERE thread_id = ? AND owner_key = ?
+                """,
+                (active_id, active_owner),
+            ).fetchone()
+        return bool(row is not None and row["comparison_id"])
+
     def append_message(
         self,
         thread_id: str,
@@ -243,6 +281,7 @@ class ChatStore:
                     thread_id TEXT PRIMARY KEY,
                     owner_key TEXT NOT NULL,
                     title TEXT NOT NULL,
+                    comparison_id TEXT,
                     created_at TEXT NOT NULL,
                     updated_at TEXT NOT NULL
                 );
@@ -262,6 +301,16 @@ class ChatStore:
                     ON chat_messages(thread_id, created_at);
                 """
             )
+            columns = {
+                row["name"]
+                for row in self._connection.execute(
+                    "PRAGMA table_info(chat_threads)"
+                ).fetchall()
+            }
+            if "comparison_id" not in columns:
+                self._connection.execute(
+                    "ALTER TABLE chat_threads ADD COLUMN comparison_id TEXT"
+                )
             self._connection.commit()
 
     @staticmethod

@@ -23,12 +23,18 @@ from .config import Settings
 from .chat_store import ChatStore, owner_key_from_cookie
 from .graph_v3 import run_agent_v3
 from .models import AgentIntent, AgentMessage, AgentQueryRequest, AgentResponse, AgentThread, AgentThreadCreateRequest
+from .observability import agent_query_span, phoenix_tracing, record_agent_response
 from .v3.planner import create_v3_planner
 from .v4.backend_adapter import BackendAdapter
+from .v4.approval import Approval, approve
+from .v4.changes import ChangeSet, prepare_changes
+from .v4.executor import ExecutionResult, execute_changes
 from .v4.graph import build_graph_v4
-from .v4.persistence import StateStore
+from .v4.models import REQUEST_ADAPTER, UpdateTodoRequest
+from .v4.persistence import Ledger, SqliteMutationLedger, StateStore
+from .v4.presenter import PublicResponse, present_change_set, present_execution
 from .v4.request_parser import parse_request
-from .v4.workflows import WorkflowContext
+from .v4.workflows import GatherOutcome, RunTrace, WorkflowContext
 
 
 def configure_agent_logging() -> None:
@@ -71,6 +77,7 @@ def create_app(
     active_v3_planner = v3_planner if v3_planner is not None else create_v3_planner(active_settings)
     active_v4_model = v4_model if v4_model is not None else getattr(active_v3_planner, "model", None)
     v4_state_store = StateStore(active_chat_store.path)
+    v4_ledger = Ledger(active_chat_store.path)
 
     # 테스트에서는 client/planner를 직접 주입할 수 있고, 운영 앱만 자체 client를
     # 생성한다. 이 구분 덕분에 테스트가 실제 네트워크에 의존하지 않는다.
@@ -78,12 +85,17 @@ def create_app(
     async def lifespan(app: FastAPI):
         """앱 수명 동안 client를 공유하고 자체 생성 client만 종료한다."""
 
-        yield
-        if owns_client:
-            await active_client.aclose()
-        if owns_chat_store:
-            active_chat_store.close()
-        v4_state_store.close()
+        with phoenix_tracing() as provider:
+            app.state.phoenix_provider = provider
+            try:
+                yield
+            finally:
+                if owns_client:
+                    await active_client.aclose()
+                if owns_chat_store:
+                    active_chat_store.close()
+                v4_state_store.close()
+                v4_ledger.close()
 
     app = FastAPI(
         title="Serinder Agent",
@@ -101,10 +113,12 @@ def create_app(
     app.state.v3_planner = active_v3_planner
     app.state.v4_model = active_v4_model
     app.state.v4_state_store = v4_state_store
+    app.state.v4_ledger = v4_ledger
     # MemorySaver는 thread_id별 상태를 프로세스 메모리에 보존한다. 서버 재시작
     # 뒤까지 영구 보존하려면 이 지점을 DB checkpointer로 교체하면 된다.
     app.state.checkpointer = MemorySaver()
     app.state.chat_store = active_chat_store
+    app.state.phoenix_provider = None
 
     @app.get("/health")
     async def health() -> dict[str, str]:
@@ -127,11 +141,28 @@ def create_app(
                 active_chat_store,
                 owner_key,
                 payload.thread_id,
-                title=_thread_title(payload.question),
+                title=_thread_title(
+                    f"[{payload.engine}] {payload.question}"
+                    if payload.comparison_id else payload.question
+                ),
             )
         if thread is None:
             raise HTTPException(status_code=404, detail="채팅방을 찾을 수 없습니다.")
+        if payload.comparison_id is not None:
+            active_chat_store.mark_thread_comparison(
+                owner_key,
+                thread.thread_id,
+                str(payload.comparison_id),
+            )
         previous_messages = active_chat_store.list_messages(owner_key, thread.thread_id)
+        if payload.resume is not None and active_chat_store.is_comparison_thread(
+            owner_key,
+            thread.thread_id,
+        ):
+            raise HTTPException(
+                status_code=409,
+                detail="비교 실행으로 생성된 채팅방에서는 변경을 승인하거나 재개할 수 없습니다.",
+            )
         request_message_id = uuid.uuid4().hex
         # Store the user message before invoking the graph so a provider failure
         # still leaves an auditable question in the selected room.
@@ -159,38 +190,51 @@ def create_app(
                 message_id=record.get("id"),
             )
 
-        if payload.engine == "v4":
-            response = await _run_agent_v4(
-                payload.question,
-                cookie,
-                owner_key,
-                thread.thread_id,
-                app.state.backend_client,
-                app.state.v4_model,
-                app.state.v4_state_store,
-                resume=payload.resume,
+        with agent_query_span(
+            app.state.phoenix_provider,
+            thread_id=thread.thread_id,
+            engine=payload.engine,
+            comparison_id=str(payload.comparison_id) if payload.comparison_id else None,
+        ) as query_span:
+            if payload.engine == "v4":
+                response = await _run_agent_v4(
+                    payload.question,
+                    cookie,
+                    owner_key,
+                    thread.thread_id,
+                    app.state.backend_client,
+                    app.state.v4_model,
+                    app.state.v4_state_store,
+                    app.state.v4_ledger,
+                    resume=payload.resume,
+                )
+            else:
+                response = await run_agent_v3(
+                    payload.question,
+                    cookie,
+                    app.state.backend_client,
+                    planner=app.state.v3_planner,
+                    journal=active_chat_store.v3_journal,
+                    owner=owner_key,
+                    checkpointer=app.state.checkpointer,
+                    # The HTTP layer creates the room before execution. Pass that
+                    # concrete id into MemorySaver so graph state and SQLite history
+                    # share exactly one conversation thread on the first request too.
+                    thread_id=thread.thread_id,
+                    resume=payload.resume,
+                    history=[message.model_dump(by_alias=True, mode="json") for message in previous_messages],
+                    message_id=request_message_id,
+                    message_sink=persist_graph_message,
+                )
+            response_metadata = {**response.metadata, "graphVersion": payload.engine}
+            if payload.comparison_id is not None:
+                response_metadata["comparisonId"] = str(payload.comparison_id)
+            response = response.model_copy(update={"metadata": response_metadata})
+            record_agent_response(
+                query_span,
+                status=response.status,
+                intent=response.intent.value,
             )
-        else:
-            response = await run_agent_v3(
-                payload.question,
-                cookie,
-                app.state.backend_client,
-                planner=app.state.v3_planner,
-                journal=active_chat_store.v3_journal,
-                owner=owner_key,
-                checkpointer=app.state.checkpointer,
-                # The HTTP layer creates the room before execution. Pass that
-                # concrete id into MemorySaver so graph state and SQLite history
-                # share exactly one conversation thread on the first request too.
-                thread_id=thread.thread_id,
-                resume=payload.resume,
-                history=[message.model_dump(by_alias=True, mode="json") for message in previous_messages],
-                message_id=request_message_id,
-                message_sink=persist_graph_message,
-            )
-        response = response.model_copy(update={
-            "metadata": {**response.metadata, "graphVersion": payload.engine},
-        })
         # An interrupt or an exceptional graph run has no final AIMessage. Keep
         # the visible Agent response in the same message stream in that case;
         # INSERT OR IGNORE also enriches a graph AIMessage with full response JSON.
@@ -273,18 +317,23 @@ async def _run_agent_v4(
     client,
     model,
     state_store: StateStore,
+    ledger: Ledger,
     *,
     resume=None,
 ) -> AgentResponse:
     """테스트 선택기로 호출한 v4의 고정 workflow slice를 실행한다."""
 
     if resume is not None:
-        return AgentResponse(
-            intent=AgentIntent.UNSUPPORTED,
-            answer="현재 v4 테스트 경로는 후속 승인 입력 연결을 준비 중이에요.",
-            status="error",
-            threadId=thread_id,
-            metadata={"graphVersion": "v4", "executionStatus": "unsupported_resume"},
+        return await _resume_agent_v4(
+            question,
+            cookie,
+            owner,
+            thread_id,
+            client,
+            model,
+            state_store,
+            ledger,
+            resume,
         )
     now = datetime.now(ZoneInfo("Asia/Seoul"))
     request = await parse_request(
@@ -305,32 +354,439 @@ async def _run_agent_v4(
             timezone=request.timezone,
         ),
     })
+    return _v4_response(state, thread_id)
+
+
+async def _resume_agent_v4(
+    question: str,
+    cookie: str,
+    owner: str,
+    thread_id: str,
+    client,
+    model,
+    state_store: StateStore,
+    ledger: Ledger,
+    resume,
+) -> AgentResponse:
+    snapshot = state_store.load(owner, thread_id)
+    if snapshot is None:
+        return _v4_resume_error(thread_id, "재개할 v4 작업을 찾지 못했어요.", "STATE_NOT_FOUND")
+
+    interrupt_id = snapshot.get("interrupt_id")
+    if not isinstance(resume, dict) or resume.get("interruptId") != interrupt_id:
+        return _v4_resume_error(thread_id, "현재 확인 요청과 일치하지 않아요.", "INTERRUPT_MISMATCH")
+
+    request = REQUEST_ADAPTER.validate_python(snapshot["request"])
+    context = WorkflowContext.model_validate(snapshot["context"])
+    change_set_raw = snapshot.get("change_set")
+    change_set = ChangeSet.model_validate(change_set_raw) if change_set_raw else None
+
+    completed = snapshot.get("execution_result")
+    if completed is not None:
+        result = ExecutionResult.model_validate(completed)
+        public = present_execution(
+            result,
+            request_kind=request.kind,
+            timezone_name=request.timezone,
+        )
+        return _v4_response({
+            **snapshot,
+            "request": request,
+            "context": context,
+            "response": public,
+        }, thread_id)
+
+    if resume.get("cancel") is True or resume.get("approved") is False:
+        cancelled = change_set.model_copy(update={"status": "cancelled"}) if change_set else None
+        public = (
+            present_change_set(cancelled, context.candidates)
+            if cancelled is not None
+            else PublicResponse(status="cancelled", message="요청을 취소했어요.")
+        )
+        state_store.save(owner, thread_id, {
+            **snapshot,
+            "change_set": cancelled,
+            "response": public,
+        })
+        return _v4_response({
+            **snapshot,
+            "request": request,
+            "context": context,
+            "change_set": cancelled,
+            "response": public,
+        }, thread_id)
+
+    intent_change = resume.get("intentChange")
+    if isinstance(intent_change, str) and intent_change.strip():
+        return await _run_agent_v4(
+            intent_change.strip(),
+            cookie,
+            owner,
+            thread_id,
+            client,
+            model,
+            state_store,
+            ledger,
+        )
+
+    if change_set is not None and change_set.status == "needs_input":
+        requery = resume.get("requery")
+        if isinstance(requery, str) and requery.strip():
+            inputs = request.inputs.model_copy(update={"target_query": requery.strip()})
+            request = request.model_copy(update={
+                "inputs": inputs,
+                "revision": request.revision + 1,
+                "status": "ready",
+            })
+            graph = build_graph_v4(
+                BackendAdapter(client, cookie),
+                state_store=state_store,
+            )
+            next_state = await graph.ainvoke({
+                "owner": owner,
+                "thread_id": thread_id,
+                "request": request,
+                "context": context,
+            })
+            return _v4_response(next_state, thread_id)
+        selection = resume.get("selection")
+        if type(selection) is int and 1 <= selection <= len(change_set.candidate_refs):
+            selected_ref = change_set.candidate_refs[selection - 1]
+            inputs = request.inputs.model_copy(update={"target_query": selected_ref})
+            request = request.model_copy(update={
+                "inputs": inputs,
+                "revision": request.revision + 1,
+                "status": "ready",
+            })
+            next_change_set = prepare_changes(request, context)
+            next_interrupt_id = uuid.uuid4().hex
+            public = present_change_set(next_change_set, context.candidates)
+            next_state = {
+                **snapshot,
+                "request": request,
+                "context": context,
+                "change_set": next_change_set,
+                "interrupt_id": next_interrupt_id,
+                "response": public,
+            }
+            state_store.save(owner, thread_id, next_state)
+            return _v4_response(next_state, thread_id)
+        updated_request = _apply_v4_fields(request, resume, change_set.missing_fields)
+        if updated_request is not None:
+            graph = build_graph_v4(
+                BackendAdapter(client, cookie),
+                state_store=state_store,
+            )
+            next_state = await graph.ainvoke({
+                "owner": owner,
+                "thread_id": thread_id,
+                "request": updated_request,
+                "context": context,
+            })
+            return _v4_response(next_state, thread_id)
+
+    if change_set is None:
+        outcome_raw = snapshot.get("outcome")
+        outcome = GatherOutcome.model_validate(outcome_raw) if outcome_raw else None
+        if outcome is not None and outcome.status == "needs_input":
+            change_request = resume.get("change_request")
+            if (
+                "inputs.changes" in outcome.missing_fields
+                and isinstance(change_request, str)
+                and change_request.strip()
+                and isinstance(request, UpdateTodoRequest)
+            ):
+                supplemented = await parse_request(
+                    (
+                        f"{request.inputs.target_query or '대상 미지정'} Todo 수정. "
+                        f"변경 내용: {change_request.strip()}"
+                    ),
+                    {
+                        "reference_now": context.reference_now,
+                        "timezone": context.timezone,
+                    },
+                    model,
+                )
+                if isinstance(supplemented, UpdateTodoRequest):
+                    supplemented_inputs = supplemented.inputs.model_copy(update={
+                        "target_query": (
+                            supplemented.inputs.target_query
+                            or request.inputs.target_query
+                        ),
+                    })
+                    updated_request = supplemented.model_copy(update={
+                        "request_id": request.request_id,
+                        "revision": request.revision + 1,
+                        "status": "ready",
+                        "timezone": request.timezone,
+                        "reference_now": request.reference_now,
+                        "inputs": supplemented_inputs,
+                    })
+                    graph = build_graph_v4(
+                        BackendAdapter(client, cookie),
+                        state_store=state_store,
+                    )
+                    next_state = await graph.ainvoke({
+                        "owner": owner,
+                        "thread_id": thread_id,
+                        "request": updated_request,
+                        "context": context,
+                    })
+                    return _v4_response(next_state, thread_id)
+            updated_request = _apply_v4_fields(request, resume, outcome.missing_fields)
+            if updated_request is not None:
+                graph = build_graph_v4(
+                    BackendAdapter(client, cookie),
+                    state_store=state_store,
+                )
+                next_state = await graph.ainvoke({
+                    "owner": owner,
+                    "thread_id": thread_id,
+                    "request": updated_request,
+                    "context": context,
+                })
+                return _v4_response(next_state, thread_id)
+
+    if resume.get("approved") is True and change_set is not None:
+        decision = approve(
+            change_set,
+            Approval(
+                change_set_id=change_set.id,
+                request_revision=change_set.request_revision,
+                change_set_revision=change_set.revision,
+                digest=change_set.approval_digest,
+                owner=owner,
+            ),
+            owner,
+        )
+        if decision.status != "approved":
+            return _v4_resume_error(
+                thread_id,
+                "승인할 변경안이 더 이상 유효하지 않아요.",
+                decision.reason or "APPROVAL_REJECTED",
+            )
+        result = await execute_changes(
+            decision.change_set,
+            BackendAdapter(client, cookie),
+            SqliteMutationLedger(
+                ledger,
+                owner=owner,
+                thread_id=thread_id,
+                change_set_id=change_set.id,
+                candidates=context.candidates,
+            ),
+        )
+        final_status = {
+            "success": "completed",
+            "partial": "partial",
+            "failed": "failed",
+            "unknown": "unknown",
+            "reapproval_required": "failed",
+        }[result.status]
+        final_change_set = decision.change_set.model_copy(update={"status": final_status})
+        public = present_execution(
+            result,
+            request_kind=request.kind,
+            timezone_name=request.timezone,
+        )
+        next_state = {
+            **snapshot,
+            "request": request,
+            "context": context,
+            "change_set": final_change_set,
+            "execution_result": result,
+            "response": public,
+        }
+        state_store.save(owner, thread_id, next_state)
+        return _v4_response(next_state, thread_id)
+
+    return _v4_resume_error(thread_id, "입력 내용을 이해하지 못했어요.", "INVALID_RESUME")
+
+
+def _v4_response(state: dict, thread_id: str) -> AgentResponse:
+    request = state["request"]
     public = state["response"]
+    if isinstance(request, dict):
+        request = REQUEST_ADAPTER.validate_python(request)
+    if isinstance(public, dict):
+        public = PublicResponse.model_validate(public)
+    trace = state.get("trace", RunTrace())
+    if isinstance(trace, dict):
+        trace = RunTrace.model_validate(trace)
     status_map = {
         "success": "completed",
         "failed": "error",
         "needs_input": "needs_input",
         "unsupported": "error",
+        "awaiting_approval": "awaiting_approval",
+        "cancelled": "cancelled",
     }
     intent_map = {
         "list_todos": AgentIntent.PLANNER_LIST,
         "list_schedule": AgentIntent.PLANNER_LIST,
         "list_notices": AgentIntent.NOTICE_LIST,
         "search_notices": AgentIntent.NOTICE_SEARCH,
+        "create_todo": AgentIntent.TODO_CREATE,
+        "update_todo": AgentIntent.TODO_UPDATE,
+        "delete_todo": AgentIntent.TODO_DELETE,
     }
+    metadata = {
+        "graphVersion": "v4",
+        "requestKind": request.kind,
+        "trace": trace.model_dump(mode="json"),
+    }
+    interrupt_id = state.get("interrupt_id")
+    if public.status in {"needs_input", "awaiting_approval"} and interrupt_id:
+        metadata["interruptId"] = interrupt_id
+    if public.status == "awaiting_approval":
+        metadata["pendingKind"] = "approval"
+    elif public.status == "needs_input":
+        change_set = state.get("change_set")
+        if isinstance(change_set, dict):
+            change_set = ChangeSet.model_validate(change_set)
+        context = state.get("context")
+        if isinstance(context, dict):
+            context = WorkflowContext.model_validate(context)
+        if change_set is not None and change_set.candidate_refs and context is not None:
+            by_ref = {item.selection_token: item for item in context.candidates}
+            choices = [by_ref[ref] for ref in change_set.candidate_refs if ref in by_ref]
+            metadata.update({
+                "pendingKind": "selection",
+                "selectionType": "todo",
+                "allowRequery": True,
+                "candidates": [{
+                    "choice": index,
+                    "title": item.title,
+                    "courseName": item.course_name,
+                    "scheduledDate": item.date,
+                    "startsAt": item.planned_start,
+                    "endsAt": item.planned_end,
+                    "location": "시간표" if item.planned_start or item.date else "보관함",
+                    "completed": item.completed,
+                } for index, item in enumerate(choices, start=1)],
+            })
+        elif change_set is not None and change_set.missing_fields:
+            fields = [
+                spec for path in change_set.missing_fields
+                if (spec := _v4_field_spec(path)) is not None
+            ]
+            if fields:
+                metadata.update({
+                    "pendingKind": "fields",
+                    "inputSchema": {"type": "fields", "fields": fields},
+                })
+        elif change_set is not None and request.kind in {"update_todo", "delete_todo"}:
+            metadata.update({
+                "pendingKind": "selection",
+                "selectionType": "todo",
+                "allowRequery": True,
+                "candidates": [],
+            })
+        else:
+            outcome = state.get("outcome")
+            if isinstance(outcome, dict):
+                outcome = GatherOutcome.model_validate(outcome)
+            if outcome is not None and outcome.missing_fields:
+                fields = [
+                    spec for path in outcome.missing_fields
+                    if (spec := _v4_field_spec(path)) is not None
+                ]
+                if fields:
+                    metadata.update({
+                        "pendingKind": "fields",
+                        "inputSchema": {"type": "fields", "fields": fields},
+                    })
     return AgentResponse(
         intent=intent_map.get(request.kind, AgentIntent.UNSUPPORTED),
         answer=public.message,
         data=public.model_dump(mode="json"),
         status=status_map[public.status],
         threadId=thread_id,
-        pendingQuestion=public.message if public.status == "needs_input" else None,
-        metadata={
-            "graphVersion": "v4",
-            "requestKind": request.kind,
-            "trace": state["trace"].model_dump(mode="json"),
-        },
+        pendingQuestion=public.message if public.status in {"needs_input", "awaiting_approval"} else None,
+        metadata=metadata,
     )
+
+
+def _v4_resume_error(thread_id: str, message: str, code: str) -> AgentResponse:
+    return AgentResponse(
+        intent=AgentIntent.UNSUPPORTED,
+        answer=message,
+        status="error",
+        threadId=thread_id,
+        metadata={"graphVersion": "v4", "executionStatus": code},
+    )
+
+
+def _apply_v4_fields(request, resume: dict, missing_fields: list[str]):
+    inputs = request.inputs
+    input_updates = {}
+    timing_updates = {}
+    for path in missing_fields:
+        name = path.rsplit(".", 1)[-1]
+        value = resume.get(name)
+        if value is None or (isinstance(value, str) and not value.strip()):
+            continue
+        if path.startswith("inputs.timing."):
+            timing_updates[name] = value
+        elif hasattr(inputs, name):
+            input_updates[name] = value
+    if timing_updates and hasattr(inputs, "timing"):
+        input_updates["timing"] = inputs.timing.model_copy(update=timing_updates)
+    if not input_updates:
+        return None
+    return request.model_copy(update={
+        "inputs": inputs.model_copy(update=input_updates),
+        "revision": request.revision + 1,
+        "status": "ready",
+    })
+
+
+def _v4_field_spec(path: str) -> dict | None:
+    specs = {
+        "inputs.title": {
+            "name": "title",
+            "label": "Todo 제목",
+            "type": "text",
+            "placeholder": "예: 장보기",
+        },
+        "inputs.target_query": {
+            "name": "target_query",
+            "label": "대상 Todo",
+            "type": "text",
+            "placeholder": "Todo 제목이나 구분할 단서",
+        },
+        "inputs.timing.date": {
+            "name": "date",
+            "label": "날짜",
+            "type": "date",
+        },
+        "inputs.timing.start": {
+            "name": "start",
+            "label": "시작 시간",
+            "type": "time",
+            "step": 1800,
+        },
+        "inputs.timing.duration_minutes": {
+            "name": "duration_minutes",
+            "label": "소요 시간(분)",
+            "type": "number",
+            "min": 30,
+            "max": 1440,
+            "step": 30,
+        },
+        "inputs.date": {
+            "name": "date",
+            "label": "날짜",
+            "type": "date",
+        },
+        "inputs.changes": {
+            "name": "change_request",
+            "label": "변경 내용",
+            "type": "textarea",
+            "placeholder": "예: 제목을 과제 최종 복습으로 변경",
+        },
+    }
+    return specs.get(path)
 
 
 def _chat_db_path(settings: Settings) -> Path:

@@ -8,12 +8,17 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from pydantic import Field, StrictBool, StrictInt, StrictStr
 
+from ..backend_client import BackendError
+from ..todo_resolver import rank_todo_candidates
 from .models import (
+    CreateTodoRequest,
+    DeleteTodoRequest,
     ListNoticesRequest,
     ListScheduleRequest,
     ListTodosRequest,
     Request,
     SearchNoticesRequest,
+    UpdateTodoRequest,
 )
 from .reads import (
     AcademicReadQuery,
@@ -111,6 +116,30 @@ async def gather(
         )
 
     try:
+        if isinstance(request, CreateTodoRequest):
+            return GatherOutcome(
+                status="success",
+                workflow_id=decision.workflow_id,
+                timezone=context.timezone,
+            )
+        if isinstance(request, (UpdateTodoRequest, DeleteTodoRequest)):
+            source = await client.list_todo_candidates()
+            ranked = rank_todo_candidates(
+                source.data,
+                query=request.inputs.target_query,
+            )
+            candidates = [
+                _candidate_from_ranked(item)
+                for item in ranked.get("candidates", [])
+                if isinstance(item, dict)
+            ]
+            return GatherOutcome(
+                status="success",
+                workflow_id=decision.workflow_id,
+                candidates=candidates,
+                timezone=context.timezone,
+                trace=RunTrace(logical_reads=1, physical_reads=source.physical_reads),
+            )
         if isinstance(request, (ListTodosRequest, ListScheduleRequest)):
             period = request.inputs.period
             start, end = resolve_period(period, context.reference_now, context.timezone)
@@ -172,6 +201,20 @@ async def gather(
             missing_fields=["inputs.period"],
             timezone=context.timezone,
         )
+    except BackendError:
+        return GatherOutcome(
+            status="failed",
+            workflow_id=decision.workflow_id,
+            timezone=context.timezone,
+            trace=RunTrace(logical_reads=1),
+        )
+    except (KeyError, TypeError, ValueError):
+        return GatherOutcome(
+            status="failed",
+            workflow_id=decision.workflow_id,
+            timezone=context.timezone,
+            trace=RunTrace(logical_reads=1),
+        )
 
     trace = RunTrace(
         logical_reads=result.coverage.logical_reads,
@@ -184,6 +227,24 @@ async def gather(
         timezone=context.timezone,
         trace=trace,
     )
+
+
+def _candidate_from_ranked(raw: dict[str, Any]) -> Candidate:
+    choice = int(raw.get("choice") or 0)
+    return Candidate(
+        selection_token=f"candidate-{choice}",
+        backend_id=str(raw["id"]),
+        title=str(raw.get("title") or "제목 없는 Todo"),
+        date=_string_or_none(raw.get("scheduledDate")),
+        course_name=_string_or_none(raw.get("courseName") or raw.get("subject")),
+        planned_start=_string_or_none(raw.get("plannedStartAt")),
+        planned_end=_string_or_none(raw.get("plannedEndAt")),
+        completed=bool(raw.get("completed", False)),
+    )
+
+
+def _string_or_none(value: Any) -> str | None:
+    return None if value is None else str(value)
 
 
 def resolve_period(

@@ -8,8 +8,10 @@ from types import ModuleType
 import pytest
 
 from serinder_agent.observability import (
+    agent_query_span,
     evaluation_case_span,
     phoenix_tracing,
+    record_agent_response,
     record_evaluation_result,
     setup_phoenix_from_env,
 )
@@ -56,6 +58,7 @@ def install_fake_phoenix(monkeypatch):
         "metadata": [],
         "providers": [],
         "register_calls": [],
+        "sessions": [],
     }
     package = ModuleType("phoenix")
     package.__path__ = []
@@ -74,6 +77,10 @@ def install_fake_phoenix(monkeypatch):
 
     def using_metadata(value):
         state["metadata"].append(value)
+        return nullcontext()
+
+    def using_session(value):
+        state["sessions"].append(value)
         return nullcontext()
 
     class TraceConfig:
@@ -99,11 +106,16 @@ def install_fake_phoenix(monkeypatch):
     class ChainValue:
         value = "CHAIN"
 
+    class AgentValue:
+        value = "AGENT"
+
     class OpenInferenceSpanKindValues:
         CHAIN = ChainValue()
+        AGENT = AgentValue()
 
     otel.register = register
     otel.using_metadata = using_metadata
+    otel.using_session = using_session
     otel.SpanAttributes = SpanAttributes
     otel.OpenInferenceSpanKindValues = OpenInferenceSpanKindValues
     instrumentation.TraceConfig = TraceConfig
@@ -320,3 +332,31 @@ def test_case_span_is_a_noop_when_tracing_is_disabled():
     with evaluation_case_span(None, case_id="DC01", version="v3", repeat=1) as span:
         assert span is None
         record_evaluation_result(span, {"score": {"passed": False}})
+
+
+def test_agent_query_span_groups_manual_comparisons_without_prompt_content(monkeypatch):
+    state = install_fake_phoenix(monkeypatch)
+    provider = FakeProvider()
+
+    with agent_query_span(
+        provider,
+        thread_id="thread-v3",
+        engine="v3",
+        comparison_id="comparison-1",
+    ) as span:
+        record_agent_response(span, status="completed", intent="planner_list")
+
+    assert state["sessions"] == ["thread-v3"]
+    assert state["metadata"] == [{
+        "graph.version": "v3",
+        "comparison.id": "comparison-1",
+    }]
+    assert provider.tracer_name == "serinder_agent.query"
+    assert provider.span.name == "serinder.agent.query"
+    assert provider.span.attributes == {
+        "openinference.span.kind": "AGENT",
+        "serinder.graph.version": "v3",
+        "serinder.comparison.id": "comparison-1",
+        "serinder.agent.status": "completed",
+        "serinder.agent.intent": "planner_list",
+    }

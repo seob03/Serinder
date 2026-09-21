@@ -50,6 +50,82 @@ it('resumes an approval in the same thread when the user answers', async () => {
   });
 });
 
+it('renders approval as approve and cancel buttons and resumes from the approve button', async () => {
+  fetchMock
+    .mockResolvedValueOnce(new Response(JSON.stringify({
+      intent: 'todo_create',
+      tool: null,
+      answer: '다음 변경을 승인하시겠어요? 장보기',
+      data: null,
+      metadata: { graphVersion: 'v4', interruptId: 'approval-id', pendingKind: 'approval' },
+      status: 'awaiting_approval',
+      threadId: 'thread-approval-buttons',
+    }), { status: 200, headers: { 'Content-Type': 'application/json' } }))
+    .mockResolvedValueOnce(new Response(JSON.stringify({
+      intent: 'todo_create',
+      tool: null,
+      answer: 'Todo를 만들었어요.',
+      data: null,
+      metadata: { graphVersion: 'v4' },
+      status: 'completed',
+      threadId: 'thread-approval-buttons',
+    }), { status: 200, headers: { 'Content-Type': 'application/json' } }));
+
+  render(<LangGraphAgentChat />);
+  const input = screen.getByLabelText('Serinder AI 질문');
+  fireEvent.change(input, { target: { value: '장보기 Todo 만들어줘' } });
+  fireEvent.click(screen.getByRole('button', { name: '질문 보내기' }));
+
+  expect(await screen.findByRole('button', { name: '승인' })).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: '취소' })).toBeInTheDocument();
+  expect(screen.queryByText(/요청 변경/)).not.toBeInTheDocument();
+  expect(screen.queryByText(/취소하려면/)).not.toBeInTheDocument();
+
+  fireEvent.click(screen.getByRole('button', { name: '승인' }));
+
+  expect(await screen.findByText('Todo를 만들었어요.')).toBeInTheDocument();
+  expect(JSON.parse(fetchMock.mock.calls[1][1].body)).toEqual({
+    question: '승인',
+    threadId: 'thread-approval-buttons',
+    resume: { interruptId: 'approval-id', approved: true },
+  });
+});
+
+it('resumes an approval cancellation from the cancel button', async () => {
+  fetchMock
+    .mockResolvedValueOnce(new Response(JSON.stringify({
+      intent: 'todo_create',
+      tool: null,
+      answer: '다음 변경을 승인하시겠어요? 장보기',
+      data: null,
+      metadata: { graphVersion: 'v4', interruptId: 'approval-id', pendingKind: 'approval' },
+      status: 'awaiting_approval',
+      threadId: 'thread-approval-cancel',
+    }), { status: 200, headers: { 'Content-Type': 'application/json' } }))
+    .mockResolvedValueOnce(new Response(JSON.stringify({
+      intent: 'todo_create',
+      tool: null,
+      answer: '변경을 취소했어요.',
+      data: null,
+      metadata: { graphVersion: 'v4' },
+      status: 'cancelled',
+      threadId: 'thread-approval-cancel',
+    }), { status: 200, headers: { 'Content-Type': 'application/json' } }));
+
+  render(<LangGraphAgentChat />);
+  const input = screen.getByLabelText('Serinder AI 질문');
+  fireEvent.change(input, { target: { value: '장보기 Todo 만들어줘' } });
+  fireEvent.click(screen.getByRole('button', { name: '질문 보내기' }));
+  fireEvent.click(await screen.findByRole('button', { name: '취소' }));
+
+  expect(await screen.findByText('변경을 취소했어요.')).toBeInTheDocument();
+  expect(JSON.parse(fetchMock.mock.calls[1][1].body)).toEqual({
+    question: '취소',
+    threadId: 'thread-approval-cancel',
+    resume: { interruptId: 'approval-id', cancel: true },
+  });
+});
+
 it('renders Todo candidates and resumes with the selected choice', async () => {
   fetchMock
     .mockResolvedValueOnce(new Response(JSON.stringify({

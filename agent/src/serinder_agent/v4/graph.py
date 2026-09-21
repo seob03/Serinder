@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 from typing import Any, TypedDict
+from uuid import uuid4
 
 from langgraph.graph import END, START, StateGraph
 
+from .changes import ChangeSet, prepare_changes
 from .models import Request
-from .presenter import PublicResponse, present
+from .presenter import PublicResponse, present, present_change_set
 from .workflows import GatherOutcome, RunTrace, WorkflowContext, gather
 
 
@@ -17,6 +19,8 @@ class GraphV4State(TypedDict, total=False):
     request: Request
     context: WorkflowContext
     outcome: GatherOutcome
+    change_set: ChangeSet
+    interrupt_id: str
     response: PublicResponse
     trace: RunTrace
 
@@ -44,25 +48,54 @@ def build_graph_v4(
             context = context.model_copy(update={
                 "read_results": [*context.read_results, outcome.read_result],
             })
+        if state["request"].kind in {"update_todo", "delete_todo"}:
+            context = context.model_copy(update={"candidates": outcome.candidates})
         return {"context": context, "outcome": outcome, "trace": outcome.trace}
 
-    def present_result(state: GraphV4State) -> dict[str, PublicResponse]:
-        response = present(state["outcome"])
+    def prepare_change(state: GraphV4State) -> dict[str, Any]:
+        change_set = prepare_changes(state["request"], state["context"])
+        return {
+            "change_set": change_set,
+            "interrupt_id": uuid4().hex,
+        }
+
+    def next_after_gather(state: GraphV4State) -> str:
+        if (
+            state["outcome"].status == "success"
+            and state["request"].kind in {"create_todo", "update_todo", "delete_todo"}
+        ):
+            return "prepare_change"
+        return "present_result"
+
+    def present_result(state: GraphV4State) -> dict[str, Any]:
+        change_set = state.get("change_set")
+        response = (
+            present_change_set(change_set, state["context"].candidates)
+            if change_set is not None
+            else present(state["outcome"])
+        )
+        interrupt_id = state.get("interrupt_id")
+        if response.status == "needs_input" and not interrupt_id:
+            interrupt_id = uuid4().hex
         if state_store is not None and state.get("owner") and state.get("thread_id"):
             state_store.save(state["owner"], state["thread_id"], {
                 "request": state["request"],
                 "context": state["context"],
                 "outcome": state["outcome"],
+                "change_set": change_set,
+                "interrupt_id": interrupt_id,
                 "trace": state["trace"],
                 "response": response,
             })
-        return {"response": response}
+        return {"response": response, "interrupt_id": interrupt_id}
 
     builder = StateGraph(GraphV4State)
     builder.add_node("gather_context", gather_context)
+    builder.add_node("prepare_change", prepare_change)
     builder.add_node("present_result", present_result)
     builder.add_edge(START, "gather_context")
-    builder.add_edge("gather_context", "present_result")
+    builder.add_conditional_edges("gather_context", next_after_gather)
+    builder.add_edge("prepare_change", "present_result")
     builder.add_edge("present_result", END)
     return builder.compile(checkpointer=checkpointer)
 
