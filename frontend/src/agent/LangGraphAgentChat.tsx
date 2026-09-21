@@ -528,7 +528,8 @@ function AgentExchangeView({ exchange, followUpDisabled, onFollowUp }: {
     <div className="agent-message agent-assistant-message">
       <div className="agent-message-meta">
         <span className="agent-message-agent"><span className="agent-mini-avatar" aria-hidden="true">✦</span>Serinder AI</span>
-        {response?.metadata.graphVersion === 'v4' && <span className="agent-engine-badge">v4 엔진</span>}
+        {(response?.metadata.graphVersion === 'v3' || response?.metadata.graphVersion === 'v4')
+          && <span className="agent-engine-badge">{response.metadata.graphVersion} 엔진</span>}
       </div>
       {response
         ? <p className={isFollowUp ? 'agent-answer agent-follow-up' : 'agent-answer'}

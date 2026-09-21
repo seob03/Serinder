@@ -42,10 +42,14 @@ async def parse_request(text: str, context: dict[str, Any] | None, model) -> Req
         runnable = model.with_structured_output(RequestOutput, method="function_calling")
 
     raw = _structured_value(await runnable.ainvoke(request_messages(text, context)))
+    if hasattr(raw, "request"):
+        raw = raw.request
     if hasattr(raw, "root"):
         raw = raw.root
     if hasattr(raw, "model_dump"):
         raw = raw.model_dump()
+    if isinstance(raw, dict) and set(raw) == {"request"}:
+        raw = raw["request"]
     if isinstance(raw, dict) and set(raw) == {"root"}:
         raw = raw["root"]
     if not isinstance(raw, dict):

@@ -48,3 +48,37 @@ it('selects v4, starts a clean conversation, and sends the engine', async () => 
   });
   expect(screen.getByText('v4 엔진')).toBeInTheDocument();
 });
+
+it('shows the recorded v3 engine after reopening a saved conversation', async () => {
+  fetchMock.mockImplementation((input: string | URL) => {
+    const url = String(input);
+    if (url.endsWith('/agent/threads')) {
+      return Promise.resolve(new Response(JSON.stringify([{
+        threadId: 'saved-v3', title: 'v3 테스트', messageCount: 2,
+        createdAt: '2026-09-21T12:00:00+09:00', updatedAt: '2026-09-21T12:00:00+09:00',
+      }]), { status: 200 }));
+    }
+    if (url.endsWith('/agent/threads/saved-v3/messages')) {
+      return Promise.resolve(new Response(JSON.stringify([
+        {
+          id: 'human-1', threadId: 'saved-v3', role: 'human', content: '이번 주 Todo 보여줘',
+          createdAt: '2026-09-21T12:00:00+09:00',
+        },
+        {
+          id: 'ai-1', threadId: 'saved-v3', role: 'ai', content: 'v3 조회 결과',
+          payload: {
+            intent: 'planner_list', answer: 'v3 조회 결과', status: 'completed',
+            metadata: { graphVersion: 'v3' }, threadId: 'saved-v3',
+          },
+          createdAt: '2026-09-21T12:00:01+09:00',
+        },
+      ]), { status: 200 }));
+    }
+    throw new Error(`unexpected request: ${url}`);
+  });
+
+  render(<LangGraphAgentChat />);
+
+  expect(await screen.findByText('v3 조회 결과')).toBeInTheDocument();
+  expect(screen.getByText('v3 엔진')).toBeInTheDocument();
+});

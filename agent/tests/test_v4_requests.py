@@ -3,6 +3,7 @@ from __future__ import annotations
 from datetime import datetime
 
 import pytest
+from langchain_core.utils.function_calling import convert_to_openai_tool
 from pydantic import ValidationError
 
 from serinder_agent.v4.models import (
@@ -16,6 +17,7 @@ from serinder_agent.v4.models import (
     ListTodosRequest,
     MoveScheduleRequest,
     ResizeScheduleRequest,
+    RequestOutput,
     ScheduledTiming,
     Timing,
     UnsupportedRequest,
@@ -26,6 +28,12 @@ from serinder_agent.v4.routing import route_request
 
 
 NOW = datetime.fromisoformat("2026-09-21T12:00:00+09:00")
+
+
+def test_request_output_converts_to_an_openai_object_schema():
+    parameters = convert_to_openai_tool(RequestOutput)["function"]["parameters"]
+
+    assert parameters["type"] == "object"
 
 
 @pytest.fixture
@@ -256,6 +264,25 @@ async def test_parse_request_validates_structured_model_output():
     assert isinstance(request, CreateTodoRequest)
     assert isinstance(request.inputs.timing, ScheduledTiming)
     assert model.schema is not None
+
+
+@pytest.mark.asyncio
+async def test_parse_request_unwraps_the_openai_object_envelope():
+    model = StubModel(RequestOutput.model_validate({
+        "request": {
+            "kind": "list_todos",
+            "inputs": {"period": "이번 주"},
+        },
+    }))
+
+    request = await parse_request(
+        "이번 주 Todo 보여줘",
+        {"reference_now": NOW, "timezone": "Asia/Seoul"},
+        model,
+    )
+
+    assert isinstance(request, ListTodosRequest)
+    assert request.inputs.period == "이번 주"
 
 
 @pytest.mark.asyncio

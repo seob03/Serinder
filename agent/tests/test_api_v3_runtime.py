@@ -50,7 +50,7 @@ def test_query_always_runs_v3_with_v3_dependencies(tmp_path, monkeypatch):
             answer="v3 실행",
             status="completed",
             threadId=kwargs["thread_id"],
-            metadata={"graphVersion": "v3"},
+            metadata={},
         )
 
     monkeypatch.setattr(main, "run_agent_v3", run_v3, raising=False)
@@ -75,6 +75,8 @@ def test_query_always_runs_v3_with_v3_dependencies(tmp_path, monkeypatch):
 
     assert response.status_code == 200
     assert response.json()["metadata"]["graphVersion"] == "v3"
+    messages = client.get(f"/agent/threads/{thread_id}/messages", headers=headers).json()
+    assert messages[-1]["payload"]["metadata"]["graphVersion"] == "v3"
     assert len(calls) == 1
     kwargs = calls[0][3]
     assert kwargs["planner"] is planner

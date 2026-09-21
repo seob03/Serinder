@@ -188,6 +188,9 @@ def create_app(
                 message_id=request_message_id,
                 message_sink=persist_graph_message,
             )
+        response = response.model_copy(update={
+            "metadata": {**response.metadata, "graphVersion": payload.engine},
+        })
         # An interrupt or an exceptional graph run has no final AIMessage. Keep
         # the visible Agent response in the same message stream in that case;
         # INSERT OR IGNORE also enriches a graph AIMessage with full response JSON.

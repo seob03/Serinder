@@ -13,7 +13,6 @@ from pydantic import (
     BaseModel,
     ConfigDict,
     Field,
-    RootModel,
     StrictBool,
     StrictInt,
     StrictStr,
@@ -241,8 +240,10 @@ Request: TypeAlias = Annotated[
 REQUEST_ADAPTER = TypeAdapter(Request)
 
 
-class RequestOutput(RootModel[Request]):
-    """모델 structured output에 전달할 root schema."""
+class RequestOutput(StrictModel):
+    """OpenAI function schema가 object root를 유지하도록 Request를 감싼다."""
+
+    request: Request
 
 
 class RouteDecision(StrictModel):
