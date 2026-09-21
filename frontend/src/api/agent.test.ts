@@ -43,6 +43,19 @@ it('forwards a conversation thread and HITL resume value', async () => {
   });
 });
 
+it('forwards the explicitly selected graph engine', async () => {
+  fetchMock.mockResolvedValueOnce(new Response(JSON.stringify({
+    intent: 'planner_list', answer: 'v4 결과', status: 'completed',
+    metadata: { graphVersion: 'v4' }, threadId: 'thread-v4',
+  }), { status: 200 }));
+
+  await askSerinderAgent('이번 주 Todo 보여줘', { engine: 'v4' });
+
+  expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({
+    question: '이번 주 Todo 보여줘', engine: 'v4',
+  });
+});
+
 it.each([
   { fields: { title: '과제', duration: 30 } }, { selection: 2 }, { approved: true },
   { approved: false }, { cancel: true }, { intentChange: '공지 보여줘' }, { text: '내일로 해줘' },

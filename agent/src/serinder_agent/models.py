@@ -93,6 +93,7 @@ class AgentQueryRequest(BaseModel):
     question: str # 초기 질문 쿼리
     thread_id: str | None = Field(default=None, alias="threadId") # for MemorySavor
     resume: Any | None = None # HITL로 받아온 사용자 2차 답변 저장
+    engine: Literal["v3", "v4"] = "v3"
 
     model_config = ConfigDict(populate_by_name=True)
 

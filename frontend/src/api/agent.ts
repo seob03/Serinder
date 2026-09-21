@@ -156,6 +156,7 @@ export interface AgentResponse {
 export interface AgentRequestOptions {
   threadId?: string;
   resume?: unknown;
+  engine?: 'v3' | 'v4';
 }
 
 export type AgentV3Resume = { interruptId: string } & (
@@ -211,6 +212,7 @@ export async function askSerinderAgent(
   }
 
   const body: Record<string, unknown> = { question: normalized };
+  if (options.engine) body.engine = options.engine;
   if (options.threadId) body.threadId = options.threadId;
   if (options.resume !== undefined) body.resume = options.resume;
 

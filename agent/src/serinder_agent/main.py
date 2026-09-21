@@ -10,6 +10,8 @@ from contextlib import asynccontextmanager
 import logging
 from pathlib import Path
 import uuid
+from datetime import datetime
+from zoneinfo import ZoneInfo
 
 from fastapi import FastAPI, HTTPException, Request, status
 from fastapi.middleware.cors import CORSMiddleware
@@ -20,8 +22,13 @@ from .backend_client import BackendClient
 from .config import Settings
 from .chat_store import ChatStore, owner_key_from_cookie
 from .graph_v3 import run_agent_v3
-from .models import AgentMessage, AgentQueryRequest, AgentResponse, AgentThread, AgentThreadCreateRequest
+from .models import AgentIntent, AgentMessage, AgentQueryRequest, AgentResponse, AgentThread, AgentThreadCreateRequest
 from .v3.planner import create_v3_planner
+from .v4.backend_adapter import BackendAdapter
+from .v4.graph import build_graph_v4
+from .v4.persistence import StateStore
+from .v4.request_parser import parse_request
+from .v4.workflows import WorkflowContext
 
 
 def configure_agent_logging() -> None:
@@ -48,6 +55,7 @@ def create_app(
     settings: Settings | None = None,
     chat_store: ChatStore | None = None,
     v3_planner=None,
+    v4_model=None,
 ) -> FastAPI:
     """의존성을 주입한 FastAPI 앱을 만들고 종료 시 소유 client를 닫는다."""
 
@@ -60,6 +68,9 @@ def create_app(
     owns_client = backend_client is None
     active_chat_store = chat_store or ChatStore(_chat_db_path(active_settings))
     owns_chat_store = chat_store is None
+    active_v3_planner = v3_planner if v3_planner is not None else create_v3_planner(active_settings)
+    active_v4_model = v4_model if v4_model is not None else getattr(active_v3_planner, "model", None)
+    v4_state_store = StateStore(active_chat_store.path)
 
     # 테스트에서는 client/planner를 직접 주입할 수 있고, 운영 앱만 자체 client를
     # 생성한다. 이 구분 덕분에 테스트가 실제 네트워크에 의존하지 않는다.
@@ -72,6 +83,7 @@ def create_app(
             await active_client.aclose()
         if owns_chat_store:
             active_chat_store.close()
+        v4_state_store.close()
 
     app = FastAPI(
         title="Serinder Agent",
@@ -86,7 +98,9 @@ def create_app(
         allow_headers=["*"],
     )
     app.state.backend_client = active_client
-    app.state.v3_planner = v3_planner if v3_planner is not None else create_v3_planner(active_settings)
+    app.state.v3_planner = active_v3_planner
+    app.state.v4_model = active_v4_model
+    app.state.v4_state_store = v4_state_store
     # MemorySaver는 thread_id별 상태를 프로세스 메모리에 보존한다. 서버 재시작
     # 뒤까지 영구 보존하려면 이 지점을 DB checkpointer로 교체하면 된다.
     app.state.checkpointer = MemorySaver()
@@ -145,23 +159,35 @@ def create_app(
                 message_id=record.get("id"),
             )
 
-        response = await run_agent_v3(
-            payload.question,
-            cookie,
-            app.state.backend_client,
-            planner=app.state.v3_planner,
-            journal=active_chat_store.v3_journal,
-            owner=owner_key,
-            checkpointer=app.state.checkpointer,
-            # The HTTP layer creates the room before execution. Pass that
-            # concrete id into MemorySaver so graph state and SQLite history
-            # share exactly one conversation thread on the first request too.
-            thread_id=thread.thread_id,
-            resume=payload.resume,
-            history=[message.model_dump(by_alias=True, mode="json") for message in previous_messages],
-            message_id=request_message_id,
-            message_sink=persist_graph_message,
-        )
+        if payload.engine == "v4":
+            response = await _run_agent_v4(
+                payload.question,
+                cookie,
+                owner_key,
+                thread.thread_id,
+                app.state.backend_client,
+                app.state.v4_model,
+                app.state.v4_state_store,
+                resume=payload.resume,
+            )
+        else:
+            response = await run_agent_v3(
+                payload.question,
+                cookie,
+                app.state.backend_client,
+                planner=app.state.v3_planner,
+                journal=active_chat_store.v3_journal,
+                owner=owner_key,
+                checkpointer=app.state.checkpointer,
+                # The HTTP layer creates the room before execution. Pass that
+                # concrete id into MemorySaver so graph state and SQLite history
+                # share exactly one conversation thread on the first request too.
+                thread_id=thread.thread_id,
+                resume=payload.resume,
+                history=[message.model_dump(by_alias=True, mode="json") for message in previous_messages],
+                message_id=request_message_id,
+                message_sink=persist_graph_message,
+            )
         # An interrupt or an exceptional graph run has no final AIMessage. Keep
         # the visible Agent response in the same message stream in that case;
         # INSERT OR IGNORE also enriches a graph AIMessage with full response JSON.
@@ -234,6 +260,74 @@ def create_app(
             raise HTTPException(status_code=404, detail="채팅방을 찾을 수 없습니다.")
 
     return app
+
+
+async def _run_agent_v4(
+    question: str,
+    cookie: str,
+    owner: str,
+    thread_id: str,
+    client,
+    model,
+    state_store: StateStore,
+    *,
+    resume=None,
+) -> AgentResponse:
+    """테스트 선택기로 호출한 v4의 고정 workflow slice를 실행한다."""
+
+    if resume is not None:
+        return AgentResponse(
+            intent=AgentIntent.UNSUPPORTED,
+            answer="현재 v4 테스트 경로는 후속 승인 입력 연결을 준비 중이에요.",
+            status="error",
+            threadId=thread_id,
+            metadata={"graphVersion": "v4", "executionStatus": "unsupported_resume"},
+        )
+    now = datetime.now(ZoneInfo("Asia/Seoul"))
+    request = await parse_request(
+        question,
+        {"reference_now": now, "timezone": "Asia/Seoul"},
+        model,
+    )
+    graph = build_graph_v4(
+        BackendAdapter(client, cookie),
+        state_store=state_store,
+    )
+    state = await graph.ainvoke({
+        "owner": owner,
+        "thread_id": thread_id,
+        "request": request,
+        "context": WorkflowContext(
+            reference_now=request.reference_now or now,
+            timezone=request.timezone,
+        ),
+    })
+    public = state["response"]
+    status_map = {
+        "success": "completed",
+        "failed": "error",
+        "needs_input": "needs_input",
+        "unsupported": "error",
+    }
+    intent_map = {
+        "list_todos": AgentIntent.PLANNER_LIST,
+        "list_schedule": AgentIntent.PLANNER_LIST,
+        "list_notices": AgentIntent.NOTICE_LIST,
+        "search_notices": AgentIntent.NOTICE_SEARCH,
+    }
+    return AgentResponse(
+        intent=intent_map.get(request.kind, AgentIntent.UNSUPPORTED),
+        answer=public.message,
+        data=public.model_dump(mode="json"),
+        status=status_map[public.status],
+        threadId=thread_id,
+        pendingQuestion=public.message if public.status == "needs_input" else None,
+        metadata={
+            "graphVersion": "v4",
+            "requestKind": request.kind,
+            "trace": state["trace"].model_dump(mode="json"),
+        },
+    )
 
 
 def _chat_db_path(settings: Settings) -> Path:

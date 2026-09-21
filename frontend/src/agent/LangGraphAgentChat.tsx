@@ -40,10 +40,16 @@ interface AgentExchange {
   error?: string;
 }
 
+type AgentEngine = 'v3' | 'v4';
+const AGENT_ENGINE_STORAGE_KEY = 'serinder-agent-engine';
+
 export function LangGraphAgentChat({ threadSidebarMount }: {
   threadSidebarMount?: HTMLElement | null;
 } = {}) {
   const [question, setQuestion] = useState('');
+  const [engine, setEngine] = useState<AgentEngine>(() => (
+    typeof window !== 'undefined' && window.localStorage.getItem(AGENT_ENGINE_STORAGE_KEY) === 'v4' ? 'v4' : 'v3'
+  ));
   const [exchanges, setExchanges] = useState<AgentExchange[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
@@ -92,7 +98,10 @@ export function LangGraphAgentChat({ threadSidebarMount }: {
     if (!submitted || loadingRef.current || roomLoading) return;
     if (sourceResponse && !isActiveFollowUp(sourceResponse)) return;
     const latestResponse = sourceResponse ?? activeResponseRef.current;
-    const options: AgentRequestOptions = { threadId: threadIdRef.current };
+    const options: AgentRequestOptions = {
+      threadId: threadIdRef.current,
+      ...(engine === 'v4' ? { engine } : {}),
+    };
     try {
       const resume = buildResume(latestResponse, submitted, resumeOverride);
       if (resume !== undefined) options.resume = resume;
@@ -258,6 +267,21 @@ export function LangGraphAgentChat({ threadSidebarMount }: {
     void sendQuestion(question);
   }
 
+  function selectEngine(next: AgentEngine) {
+    if (next === engine || loadingRef.current) return;
+    requestGeneration.current += 1;
+    threadIdRef.current = undefined;
+    activeResponseRef.current = undefined;
+    loadingRef.current = false;
+    hasSentRef.current = false;
+    setLoading(false);
+    setActiveThreadId(undefined);
+    setExchanges([]);
+    setError('');
+    setEngine(next);
+    window.localStorage.setItem(AGENT_ENGINE_STORAGE_KEY, next);
+  }
+
   const threadSidebar = <AgentThreadSidebar
     threads={threads}
     activeThreadId={activeThreadId}
@@ -284,6 +308,17 @@ export function LangGraphAgentChat({ threadSidebarMount }: {
       ? createPortal(threadSidebar, threadSidebarMount)
       : renderInlineSidebar ? threadSidebar : null}
     <div className="agent-chat-main">
+        <div className="agent-engine-toolbar">
+          <span>테스트 엔진</span>
+          <div className="agent-engine-switch" role="radiogroup" aria-label="Agent 엔진 선택">
+            {(['v3', 'v4'] as const).map((value) => <label key={value}
+              className={engine === value ? 'is-selected' : ''}>
+              <input type="radio" name="agent-engine" value={value} checked={engine === value}
+                disabled={loading} onChange={() => selectEngine(value)} />
+              {value}
+            </label>)}
+          </div>
+        </div>
         <div className="agent-conversation" ref={conversationRef} aria-live="polite">
           {exchanges.length === 0 && !loading && <EmptyState onPrompt={(prompt) => void sendQuestion(prompt)} />}
           {exchanges.map((exchange) => <AgentExchangeView key={exchange.id} exchange={exchange}
@@ -493,6 +528,7 @@ function AgentExchangeView({ exchange, followUpDisabled, onFollowUp }: {
     <div className="agent-message agent-assistant-message">
       <div className="agent-message-meta">
         <span className="agent-message-agent"><span className="agent-mini-avatar" aria-hidden="true">✦</span>Serinder AI</span>
+        {response?.metadata.graphVersion === 'v4' && <span className="agent-engine-badge">v4 엔진</span>}
       </div>
       {response
         ? <p className={isFollowUp ? 'agent-answer agent-follow-up' : 'agent-answer'}
@@ -685,6 +721,24 @@ function formatCandidateLocation(candidate: AgentTodoCandidate): string {
 }
 
 function AgentResult({ response }: { response: AgentResponse }) {
+  if (response.metadata.graphVersion === 'v4' && isResultRecord(response.data)
+    && Array.isArray(response.data.sections)) {
+    return <div className="agent-composite-results">
+      {response.data.sections.filter(isResultRecord).map((section, index) => {
+        const items = Array.isArray(section.items) ? section.items.filter(isResultRecord) : [];
+        const label = section.kind === 'notices' ? '공지' : section.kind === 'schedule' ? '시간표 일정' : 'Todo';
+        return <section className="agent-result-group" aria-label={label} key={`${String(section.kind)}-${index}`}>
+          <header><strong>{label}</strong><span>{items.length}개</span></header>
+          <ul className="agent-planner-list">{items.map((item, itemIndex) => <li key={`${String(item.title)}-${itemIndex}`}>
+            <span className="agent-planner-bullet" aria-hidden="true" />
+            <div><strong>{String(item.title || '제목 없음')}</strong><span>{[
+              item.date, item.start && item.end ? `${item.start}–${item.end}` : item.start, item.course_name,
+            ].filter(Boolean).join(' · ')}</span></div>
+          </li>)}</ul>
+        </section>;
+      })}
+    </div>;
+  }
   if (isResultRecord(response.data) && Array.isArray(response.data.results)) {
     return <div className="agent-composite-results">
       {response.data.results.map((result, index) => <V3ToolResult key={index} result={result} />)}
