@@ -11,14 +11,13 @@ from pydantic import Field, StrictBool, StrictInt, StrictStr
 from ..backend_client import BackendError
 from ..todo_resolver import rank_todo_candidates
 from .models import (
+    TARGETED_TODO_CHANGE_REQUEST_TYPES,
     CreateTodoRequest,
-    DeleteTodoRequest,
     ListNoticesRequest,
     ListScheduleRequest,
     ListTodosRequest,
     Request,
     SearchNoticesRequest,
-    UpdateTodoRequest,
 )
 from .reads import (
     AcademicReadQuery,
@@ -122,7 +121,7 @@ async def gather(
                 workflow_id=decision.workflow_id,
                 timezone=context.timezone,
             )
-        if isinstance(request, (UpdateTodoRequest, DeleteTodoRequest)):
+        if isinstance(request, TARGETED_TODO_CHANGE_REQUEST_TYPES):
             source = await client.list_todo_candidates()
             ranked = rank_todo_candidates(
                 source.data,

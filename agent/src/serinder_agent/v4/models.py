@@ -239,6 +239,22 @@ Request: TypeAlias = Annotated[
 ]
 REQUEST_ADAPTER = TypeAdapter(Request)
 
+SCHEDULE_CHANGE_REQUEST_TYPES = (
+    SetScheduleRequest,
+    MoveScheduleRequest,
+    ResizeScheduleRequest,
+    ClearScheduleRequest,
+)
+TARGETED_TODO_CHANGE_REQUEST_TYPES = (
+    UpdateTodoRequest,
+    DeleteTodoRequest,
+    *SCHEDULE_CHANGE_REQUEST_TYPES,
+)
+CONNECTED_CHANGE_REQUEST_TYPES = (
+    CreateTodoRequest,
+    *TARGETED_TODO_CHANGE_REQUEST_TYPES,
+)
+
 
 class RequestOutput(StrictModel):
     """OpenAI function schema가 object root를 유지하도록 Request를 감싼다."""
@@ -267,6 +283,7 @@ class RouteDecision(StrictModel):
 
 __all__ = [
     "ClearScheduleRequest",
+    "CONNECTED_CHANGE_REQUEST_TYPES",
     "CompoundRequest",
     "CreateTodoRequest",
     "CreateTodosFromNoticesRequest",
@@ -282,10 +299,12 @@ __all__ = [
     "RequestOutput",
     "ResizeScheduleRequest",
     "RouteDecision",
+    "SCHEDULE_CHANGE_REQUEST_TYPES",
     "ScheduledTiming",
     "SearchNoticesRequest",
     "SetScheduleRequest",
     "Timing",
+    "TARGETED_TODO_CHANGE_REQUEST_TYPES",
     "UnscheduledTiming",
     "UnsupportedRequest",
     "UpdateTodoRequest",

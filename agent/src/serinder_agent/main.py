@@ -30,10 +30,18 @@ from .v4.approval import Approval, approve
 from .v4.changes import ChangeSet, prepare_changes
 from .v4.executor import ExecutionResult, execute_changes
 from .v4.graph import build_graph_v4
-from .v4.models import REQUEST_ADAPTER, UpdateTodoRequest
+from .v4.interpretation import decide_interpretation, to_legacy_request
+from .v4.interpretation_models import Interpretation
+from .v4.interpretation_state import InterpretationSnapshot, load_interpretation_snapshot
+from .v4.models import (
+    REQUEST_ADAPTER,
+    SCHEDULE_CHANGE_REQUEST_TYPES,
+    TARGETED_TODO_CHANGE_REQUEST_TYPES,
+    UpdateTodoRequest,
+)
 from .v4.persistence import Ledger, SqliteMutationLedger, StateStore
-from .v4.presenter import PublicResponse, present_change_set, present_execution
-from .v4.request_parser import parse_request
+from .v4.presenter import PublicResponse, present_change_set, present_execution, present_interpretation
+from .v4.request_parser import InterpretationError, parse_interpretation, parse_request
 from .v4.workflows import GatherOutcome, RunTrace, WorkflowContext
 
 
@@ -207,6 +215,7 @@ def create_app(
                     app.state.v4_state_store,
                     app.state.v4_ledger,
                     resume=payload.resume,
+                    interpretation_mode=active_settings.v4_interpretation_mode,
                 )
             else:
                 response = await run_agent_v3(
@@ -320,6 +329,7 @@ async def _run_agent_v4(
     ledger: Ledger,
     *,
     resume=None,
+    interpretation_mode: str = "legacy",
 ) -> AgentResponse:
     """테스트 선택기로 호출한 v4의 고정 workflow slice를 실행한다."""
 
@@ -334,13 +344,29 @@ async def _run_agent_v4(
             state_store,
             ledger,
             resume,
+            interpretation_mode,
         )
     now = datetime.now(ZoneInfo("Asia/Seoul"))
-    request = await parse_request(
-        question,
-        {"reference_now": now, "timezone": "Asia/Seoul"},
-        model,
-    )
+    parser_context = {"reference_now": now, "timezone": "Asia/Seoul"}
+    if interpretation_mode == "atomic":
+        try:
+            interpretation = await parse_interpretation(question, parser_context, model)
+        except InterpretationError as exc:
+            return _v4_resume_error(thread_id, "요청을 해석하지 못했어요. 다시 입력해 주세요.", exc.code)
+        decision = decide_interpretation(interpretation)
+        if decision.action != "dispatch_single":
+            interrupt_id = uuid.uuid4().hex if decision.action in {"clarify", "confirm_scope"} else None
+            if interrupt_id:
+                state_store.save(owner, thread_id, InterpretationSnapshot(
+                    original_question=question, interpretation=interpretation,
+                    reference_now=now, timezone="Asia/Seoul", interrupt_id=interrupt_id,
+                ))
+            return _v4_interpretation_response(
+                interpretation, decision.action, decision.reason, thread_id, interrupt_id,
+            )
+        request = to_legacy_request(decision.operation, parser_context)
+    else:
+        request = await parse_request(question, parser_context, model)
     graph = build_graph_v4(
         BackendAdapter(client, cookie),
         state_store=state_store,
@@ -367,6 +393,7 @@ async def _resume_agent_v4(
     state_store: StateStore,
     ledger: Ledger,
     resume,
+    interpretation_mode: str = "legacy",
 ) -> AgentResponse:
     snapshot = state_store.load(owner, thread_id)
     if snapshot is None:
@@ -375,6 +402,9 @@ async def _resume_agent_v4(
     interrupt_id = snapshot.get("interrupt_id")
     if not isinstance(resume, dict) or resume.get("interruptId") != interrupt_id:
         return _v4_resume_error(thread_id, "현재 확인 요청과 일치하지 않아요.", "INTERRUPT_MISMATCH")
+
+    if load_interpretation_snapshot(snapshot) is not None:
+        return _v4_resume_error(thread_id, "추가 입력을 다시 보내 주세요.", "INTERPRETATION_RESUME_PENDING")
 
     request = REQUEST_ADAPTER.validate_python(snapshot["request"])
     context = WorkflowContext.model_validate(snapshot["context"])
@@ -427,6 +457,7 @@ async def _resume_agent_v4(
             model,
             state_store,
             ledger,
+            interpretation_mode=interpretation_mode,
         )
 
     if change_set is not None and change_set.status == "needs_input":
@@ -489,24 +520,41 @@ async def _resume_agent_v4(
         outcome_raw = snapshot.get("outcome")
         outcome = GatherOutcome.model_validate(outcome_raw) if outcome_raw else None
         if outcome is not None and outcome.status == "needs_input":
-            change_request = resume.get("change_request")
+            change_request = _v4_resume_fields(resume).get("change_request")
             if (
                 "inputs.changes" in outcome.missing_fields
                 and isinstance(change_request, str)
                 and change_request.strip()
                 and isinstance(request, UpdateTodoRequest)
             ):
-                supplemented = await parse_request(
-                    (
-                        f"{request.inputs.target_query or '대상 미지정'} Todo 수정. "
-                        f"변경 내용: {change_request.strip()}"
-                    ),
-                    {
-                        "reference_now": context.reference_now,
-                        "timezone": context.timezone,
-                    },
-                    model,
+                supplement_question = (
+                    f"{request.inputs.target_query or '대상 미지정'} Todo 수정. "
+                    f"변경 내용: {change_request.strip()}"
                 )
+                supplement_context = {
+                    "reference_now": context.reference_now,
+                    "timezone": context.timezone,
+                }
+                if interpretation_mode == "atomic":
+                    try:
+                        interpretation = await parse_interpretation(
+                            supplement_question, supplement_context, model,
+                        )
+                    except InterpretationError:
+                        return _v4_response(snapshot, thread_id)
+                    decision = decide_interpretation(interpretation)
+                    supplemented = (
+                        to_legacy_request(decision.operation, supplement_context)
+                        if decision.action == "dispatch_single"
+                        and decision.operation.kind == "update_todo"
+                        else None
+                    )
+                else:
+                    supplemented = await parse_request(
+                        supplement_question, supplement_context, model,
+                    )
+                if interpretation_mode == "atomic" and not isinstance(supplemented, UpdateTodoRequest):
+                    return _v4_response(snapshot, thread_id)
                 if isinstance(supplemented, UpdateTodoRequest):
                     supplemented_inputs = supplemented.inputs.model_copy(update={
                         "target_query": (
@@ -603,6 +651,52 @@ async def _resume_agent_v4(
     return _v4_resume_error(thread_id, "입력 내용을 이해하지 못했어요.", "INVALID_RESUME")
 
 
+def _v4_interpretation_response(
+    interpretation: Interpretation,
+    action: str,
+    reason: str | None,
+    thread_id: str,
+    interrupt_id: str | None,
+) -> AgentResponse:
+    if action == "reject" and reason == "COMPOSITION_NOT_ENABLED":
+        public = PublicResponse(
+            status="unsupported",
+            message="여러 작업을 한 번에 실행하는 기능은 아직 준비 중이에요. 한 작업씩 요청해 주세요.",
+        )
+    elif action == "reject" and reason == "UNCONNECTED_CAPABILITY":
+        public = PublicResponse(status="unsupported", message="이 요청은 아직 연결되지 않았어요.")
+    else:
+        public = present_interpretation(interpretation)
+    metadata = {
+        "graphVersion": "v4", "parserVersion": "atomic-v1",
+        "interpretationStatus": interpretation.status,
+    }
+    if reason:
+        metadata["routingReason"] = reason
+    if interrupt_id and public.status == "needs_input":
+        metadata["interruptId"] = interrupt_id
+        metadata["pendingKind"] = "fields"
+        fields = []
+        if public.interaction is not None and public.interaction.kind == "provide_input":
+            for name in public.interaction.fields:
+                if name == "interpretation_answer":
+                    fields.append({"name": name, "label": "추가 설명", "type": "textarea"})
+                elif name == "supported_only":
+                    fields.append({"name": name, "label": "가능한 부분만 진행", "type": "select",
+                                   "options": ["예", "아니오"]})
+        metadata["inputSchema"] = {"type": "fields", "fields": fields}
+    status_map = {"needs_input": "needs_input", "unsupported": "error", "failed": "error"}
+    return AgentResponse(
+        intent=AgentIntent.UNSUPPORTED,
+        answer=public.message,
+        data=public.model_dump(mode="json"),
+        status=status_map.get(public.status, "error"),
+        threadId=thread_id,
+        pendingQuestion=public.message if public.status == "needs_input" else None,
+        metadata=metadata,
+    )
+
+
 def _v4_response(state: dict, thread_id: str) -> AgentResponse:
     request = state["request"]
     public = state["response"]
@@ -675,7 +769,10 @@ def _v4_response(state: dict, thread_id: str) -> AgentResponse:
                     "pendingKind": "fields",
                     "inputSchema": {"type": "fields", "fields": fields},
                 })
-        elif change_set is not None and request.kind in {"update_todo", "delete_todo"}:
+        elif change_set is not None and isinstance(
+            request,
+            TARGETED_TODO_CHANGE_REQUEST_TYPES,
+        ):
             metadata.update({
                 "pendingKind": "selection",
                 "selectionType": "todo",
@@ -697,7 +794,11 @@ def _v4_response(state: dict, thread_id: str) -> AgentResponse:
                         "inputSchema": {"type": "fields", "fields": fields},
                     })
     return AgentResponse(
-        intent=intent_map.get(request.kind, AgentIntent.UNSUPPORTED),
+        intent=(
+            AgentIntent.SCHEDULE_MUTATION
+            if isinstance(request, SCHEDULE_CHANGE_REQUEST_TYPES)
+            else intent_map.get(request.kind, AgentIntent.UNSUPPORTED)
+        ),
         answer=public.message,
         data=public.model_dump(mode="json"),
         status=status_map[public.status],
@@ -719,11 +820,12 @@ def _v4_resume_error(thread_id: str, message: str, code: str) -> AgentResponse:
 
 def _apply_v4_fields(request, resume: dict, missing_fields: list[str]):
     inputs = request.inputs
+    supplied_fields = _v4_resume_fields(resume)
     input_updates = {}
     timing_updates = {}
     for path in missing_fields:
         name = path.rsplit(".", 1)[-1]
-        value = resume.get(name)
+        value = supplied_fields.get(name)
         if value is None or (isinstance(value, str) and not value.strip()):
             continue
         if path.startswith("inputs.timing."):
@@ -739,6 +841,11 @@ def _apply_v4_fields(request, resume: dict, missing_fields: list[str]):
         "revision": request.revision + 1,
         "status": "ready",
     })
+
+
+def _v4_resume_fields(resume: dict) -> dict:
+    fields = resume.get("fields")
+    return fields if isinstance(fields, dict) else resume
 
 
 def _v4_field_spec(path: str) -> dict | None:

@@ -8,7 +8,11 @@ from uuid import uuid4
 from langgraph.graph import END, START, StateGraph
 
 from .changes import ChangeSet, prepare_changes
-from .models import Request
+from .models import (
+    CONNECTED_CHANGE_REQUEST_TYPES,
+    TARGETED_TODO_CHANGE_REQUEST_TYPES,
+    Request,
+)
 from .presenter import PublicResponse, present, present_change_set
 from .workflows import GatherOutcome, RunTrace, WorkflowContext, gather
 
@@ -48,7 +52,7 @@ def build_graph_v4(
             context = context.model_copy(update={
                 "read_results": [*context.read_results, outcome.read_result],
             })
-        if state["request"].kind in {"update_todo", "delete_todo"}:
+        if isinstance(state["request"], TARGETED_TODO_CHANGE_REQUEST_TYPES):
             context = context.model_copy(update={"candidates": outcome.candidates})
         return {"context": context, "outcome": outcome, "trace": outcome.trace}
 
@@ -62,7 +66,7 @@ def build_graph_v4(
     def next_after_gather(state: GraphV4State) -> str:
         if (
             state["outcome"].status == "success"
-            and state["request"].kind in {"create_todo", "update_todo", "delete_todo"}
+            and isinstance(state["request"], CONNECTED_CHANGE_REQUEST_TYPES)
         ):
             return "prepare_change"
         return "present_result"

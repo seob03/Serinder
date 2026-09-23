@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from copy import deepcopy
 
+import pytest
 from fastapi.testclient import TestClient
 
 from serinder_agent.chat_store import ChatStore
@@ -50,6 +51,7 @@ class MutationBackend:
         self.update_count = 0
         self.delete_count = 0
         self.last_update_payload = None
+        self.last_schedule_payload = None
 
     async def create_todo(self, _cookie, payload):
         self.create_count += 1
@@ -70,9 +72,23 @@ class MutationBackend:
 
     async def mutate_schedule(self, _cookie, todo_id, payload):
         self.schedule_count += 1
+        self.last_schedule_payload = deepcopy(payload)
         todo = self.todos[todo_id]
-        todo["plannedStartAt"] = payload["start"]
-        todo["plannedEndAt"] = payload["end"]
+        operation = payload["operation"]
+        if operation == "set_time":
+            todo["plannedStartAt"] = payload["start"]
+            todo["plannedEndAt"] = payload["end"]
+            todo["scheduledDate"] = payload["start"][:10]
+            todo["inLibrary"] = False
+        elif operation == "clear_time":
+            todo["plannedStartAt"] = None
+            todo["plannedEndAt"] = None
+            todo["inLibrary"] = False
+        elif operation == "move_to_library":
+            todo["plannedStartAt"] = None
+            todo["plannedEndAt"] = None
+            todo["scheduledDate"] = None
+            todo["inLibrary"] = True
         return deepcopy(todo)
 
     async def update_todo(self, _cookie, todo_id, payload):
@@ -100,8 +116,14 @@ class MutationBackend:
 
     async def get_planner_items(self, _cookie, _planner_range, **_kwargs):
         return {
-            "scheduled": [deepcopy(item) for item in self.todos.values()],
-            "library": [],
+            "scheduled": [
+                deepcopy(item) for item in self.todos.values()
+                if not item.get("inLibrary")
+            ],
+            "library": [
+                deepcopy(item) for item in self.todos.values()
+                if item.get("inLibrary")
+            ],
         }
 
 
@@ -117,6 +139,21 @@ class AuthFailingCreateBackend(MutationBackend):
             "로그인이 만료되었거나 권한이 없습니다.",
             403,
         )
+
+
+def existing_meeting(*, scheduled: bool = True) -> dict:
+    return {
+        "id": "todo-meeting",
+        "type": "PERSONAL_TODO",
+        "title": "삼전 미팅",
+        "scheduledDate": "2026-09-22",
+        "originalStartsAt": "2026-09-22",
+        "plannedStartAt": "2026-09-22T10:00:00+09:00" if scheduled else None,
+        "plannedEndAt": "2026-09-22T11:00:00+09:00" if scheduled else None,
+        "courseName": None,
+        "completed": False,
+        "inLibrary": False,
+    }
 
 
 def test_v4_scheduled_todo_waits_for_approval_executes_once_and_replays_safely(tmp_path):
@@ -748,6 +785,181 @@ def test_v4_missing_schedule_fields_are_completed_before_proposal(tmp_path):
     store.close()
 
 
+def test_v4_move_schedule_accepts_nested_date_resume_and_updates_existing_todo(tmp_path):
+    store = ChatStore(tmp_path / "agent.sqlite3")
+    backend = MutationBackend()
+    backend.todos["todo-meeting"] = existing_meeting()
+    model = StructuredModel({
+        "kind": "move_schedule",
+        "inputs": {
+            "target_query": "삼전 미팅",
+            "date": None,
+            "start": "12:00",
+        },
+    })
+    app = create_app(
+        backend,
+        Settings(openai_api_key=None),
+        chat_store=store,
+        v3_planner=object(),
+        v4_model=model,
+    )
+
+    with TestClient(app) as client:
+        missing = client.post(
+            "/agent/query",
+            json={"question": "삼전 미팅을 오후 12시로 옮겨줘", "engine": "v4"},
+            headers={"Cookie": "JSESSIONID=v4-move-missing-date"},
+        ).json()
+        assert missing["status"] == "needs_input"
+        assert missing["metadata"]["inputSchema"]["fields"] == [{
+            "name": "date",
+            "label": "날짜",
+            "type": "date",
+        }]
+
+        proposed = client.post(
+            "/agent/query",
+            json={
+                "question": "날짜: 2026-09-22",
+                "engine": "v4",
+                "threadId": missing["threadId"],
+                "resume": {
+                    "interruptId": missing["metadata"]["interruptId"],
+                    "fields": {"date": "2026-09-22"},
+                },
+            },
+            headers={"Cookie": "JSESSIONID=v4-move-missing-date"},
+        ).json()
+        assert proposed["status"] == "awaiting_approval"
+        assert "12:00–13:00" in proposed["answer"]
+        assert backend.schedule_count == 0
+
+        completed = client.post(
+            "/agent/query",
+            json={
+                "question": "승인",
+                "engine": "v4",
+                "threadId": proposed["threadId"],
+                "resume": {
+                    "interruptId": proposed["metadata"]["interruptId"],
+                    "approved": True,
+                },
+            },
+            headers={"Cookie": "JSESSIONID=v4-move-missing-date"},
+        ).json()
+
+        assert completed["status"] == "completed"
+        assert backend.schedule_count == 1
+        assert backend.todos["todo-meeting"]["plannedStartAt"] == "2026-09-22T12:00:00+09:00"
+
+    store.close()
+
+
+@pytest.mark.parametrize(("request_output", "scheduled", "expected_operation"), [
+    ({
+        "kind": "set_schedule",
+        "inputs": {
+            "target_query": "삼전 미팅",
+            "date": "2026-09-23",
+            "start": "09:00",
+        },
+    }, False, "set_time"),
+    ({
+        "kind": "resize_schedule",
+        "inputs": {"target_query": "삼전 미팅", "duration_minutes": 90},
+    }, True, "set_time"),
+    ({
+        "kind": "clear_schedule",
+        "inputs": {"target_query": "삼전 미팅", "mode": "time_only"},
+    }, True, "clear_time"),
+    ({
+        "kind": "clear_schedule",
+        "inputs": {"target_query": "삼전 미팅", "mode": "move_to_library"},
+    }, True, "move_to_library"),
+])
+def test_v4_fixed_schedule_workflows_resolve_existing_todo_and_execute(
+    tmp_path,
+    request_output,
+    scheduled,
+    expected_operation,
+):
+    store = ChatStore(tmp_path / "agent.sqlite3")
+    backend = MutationBackend()
+    backend.todos["todo-meeting"] = existing_meeting(scheduled=scheduled)
+    app = create_app(
+        backend,
+        Settings(openai_api_key=None),
+        chat_store=store,
+        v3_planner=object(),
+        v4_model=StructuredModel(request_output),
+    )
+
+    with TestClient(app) as client:
+        proposed = client.post(
+            "/agent/query",
+            json={"question": "삼전 미팅 일정 변경", "engine": "v4"},
+            headers={"Cookie": f"JSESSIONID=v4-{request_output['kind']}-{expected_operation}"},
+        ).json()
+        assert proposed["status"] == "awaiting_approval"
+        assert proposed["intent"] == "schedule_mutation"
+        assert backend.schedule_count == 0
+
+        completed = client.post(
+            "/agent/query",
+            json={
+                "question": "승인",
+                "engine": "v4",
+                "threadId": proposed["threadId"],
+                "resume": {
+                    "interruptId": proposed["metadata"]["interruptId"],
+                    "approved": True,
+                },
+            },
+            headers={"Cookie": f"JSESSIONID=v4-{request_output['kind']}-{expected_operation}"},
+        ).json()
+
+        assert completed["status"] == "completed"
+        assert backend.schedule_count == 1
+        assert backend.last_schedule_payload["operation"] == expected_operation
+
+    store.close()
+
+
+def test_v4_schedule_target_not_found_offers_requery(tmp_path):
+    store = ChatStore(tmp_path / "agent.sqlite3")
+    backend = MutationBackend()
+    app = create_app(
+        backend,
+        Settings(openai_api_key=None),
+        chat_store=store,
+        v3_planner=object(),
+        v4_model=StructuredModel({
+            "kind": "move_schedule",
+            "inputs": {
+                "target_query": "없는 미팅",
+                "date": "2026-09-22",
+                "start": "12:00",
+            },
+        }),
+    )
+
+    with TestClient(app) as client:
+        response = client.post(
+            "/agent/query",
+            json={"question": "없는 미팅을 오늘 12시로 옮겨줘", "engine": "v4"},
+            headers={"Cookie": "JSESSIONID=v4-schedule-not-found"},
+        ).json()
+
+    assert response["status"] == "needs_input"
+    assert response["intent"] == "schedule_mutation"
+    assert response["metadata"]["pendingKind"] == "selection"
+    assert response["metadata"]["selectionType"] == "todo"
+    assert response["metadata"]["allowRequery"] is True
+    assert response["metadata"]["candidates"] == []
+    store.close()
+
+
 def test_v4_invalid_schedule_start_can_be_corrected_in_same_workflow(tmp_path):
     store = ChatStore(tmp_path / "agent.sqlite3")
     backend = MutationBackend()
@@ -853,7 +1065,7 @@ def test_v4_missing_update_changes_accepts_followup_detail(tmp_path):
                 "threadId": missing["threadId"],
                 "resume": {
                     "interruptId": missing["metadata"]["interruptId"],
-                    "change_request": "제목을 과제 최종 복습으로 변경",
+                    "fields": {"change_request": "제목을 과제 최종 복습으로 변경"},
                 },
             },
             headers={"Cookie": "JSESSIONID=v4-update-detail"},

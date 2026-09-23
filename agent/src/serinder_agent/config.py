@@ -27,6 +27,7 @@ class Settings(BaseSettings):
     openai_agent_model: str = "gpt-5.6-luna"
     # v3 planning의 추론 예산이다. 환경 변수 이름은 기존 배포 호환을 유지한다.
     openai_task_planner_reasoning_effort: Literal["none", "low", "medium", "high", "xhigh", "max"] = "none"
+    v4_interpretation_mode: Literal["legacy", "atomic"] = "legacy"
     cors_origins: str = "http://localhost:5173,http://127.0.0.1:5173"
     # SQLite chat history path. Relative paths are resolved from the Agent dir.
     agent_chat_db_path: str = "data/agent-chat.sqlite3"
