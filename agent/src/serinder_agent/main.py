@@ -199,6 +199,7 @@ def create_app(
                 message_id=record.get("id"),
             )
 
+        interpretation_telemetry: dict = {}
         with agent_query_span(
             app.state.phoenix_provider,
             thread_id=thread.thread_id,
@@ -217,6 +218,7 @@ def create_app(
                     app.state.v4_ledger,
                     resume=payload.resume,
                     interpretation_mode=active_settings.v4_interpretation_mode,
+                    interpretation_telemetry=interpretation_telemetry,
                 )
             else:
                 response = await run_agent_v3(
@@ -259,6 +261,11 @@ def create_app(
                     routing_reason=response_metadata.get("routingReason") or (
                         "dispatch_single" if kind else response_metadata.get("executionStatus")
                     ),
+                    retry_count=interpretation_telemetry.get("retry_count"),
+                    input_tokens=interpretation_telemetry.get("input_tokens"),
+                    output_tokens=interpretation_telemetry.get("output_tokens"),
+                    cache_tokens=interpretation_telemetry.get("cache_tokens"),
+                    latency_ms=interpretation_telemetry.get("latency_ms"),
                 )
         # An interrupt or an exceptional graph run has no final AIMessage. Keep
         # the visible Agent response in the same message stream in that case;
@@ -346,6 +353,7 @@ async def _run_agent_v4(
     *,
     resume=None,
     interpretation_mode: str = "legacy",
+    interpretation_telemetry: dict | None = None,
 ) -> AgentResponse:
     """테스트 선택기로 호출한 v4의 고정 workflow slice를 실행한다."""
 
@@ -362,6 +370,7 @@ async def _run_agent_v4(
             ledger,
             resume,
             interpretation_mode,
+            interpretation_telemetry,
         )
         if prior and not (isinstance(resume, dict) and resume.get("intentChange")):
             parser_version = prior.get("parser_version")
@@ -388,7 +397,9 @@ async def _run_agent_v4(
     parser_context = {"reference_now": now, "timezone": "Asia/Seoul"}
     if interpretation_mode == "atomic":
         try:
-            interpretation = await parse_interpretation(question, parser_context, model)
+            interpretation = await parse_interpretation(
+                question, parser_context, model, telemetry=interpretation_telemetry,
+            )
         except InterpretationError as exc:
             return _v4_resume_error(thread_id, "요청을 해석하지 못했어요. 다시 입력해 주세요.", exc.code)
         decision = decide_interpretation(interpretation)
@@ -435,6 +446,7 @@ async def _resume_agent_v4(
     ledger: Ledger,
     resume,
     interpretation_mode: str = "legacy",
+    interpretation_telemetry: dict | None = None,
 ) -> AgentResponse:
     snapshot = state_store.load(owner, thread_id)
     if snapshot is None:
@@ -455,7 +467,7 @@ async def _resume_agent_v4(
     if interpretation_snapshot is not None:
         return await _resume_interpretation_v4(
             interpretation_snapshot, resume, cookie, owner, thread_id,
-            client, model, state_store,
+            client, model, state_store, interpretation_telemetry,
         )
 
     request = REQUEST_ADAPTER.validate_python(snapshot["request"])
@@ -510,6 +522,7 @@ async def _resume_agent_v4(
             state_store,
             ledger,
             interpretation_mode=interpretation_mode,
+            interpretation_telemetry=interpretation_telemetry,
         )
 
     if change_set is not None and change_set.status == "needs_input":
@@ -591,6 +604,7 @@ async def _resume_agent_v4(
                     try:
                         interpretation = await parse_interpretation(
                             supplement_question, supplement_context, model,
+                            telemetry=interpretation_telemetry,
                         )
                     except InterpretationError:
                         return _v4_response(snapshot, thread_id)
@@ -712,6 +726,7 @@ async def _resume_interpretation_v4(
     client,
     model,
     state_store: StateStore,
+    interpretation_telemetry: dict | None = None,
 ) -> AgentResponse:
     if resume.get("approved") is not None:
         return _v4_resume_error(thread_id, "범위 확인은 변경 승인이 아니에요.", "APPROVAL_NOT_REQUESTED")
@@ -734,7 +749,7 @@ async def _resume_interpretation_v4(
         if choice == "아니오":
             return await _resume_interpretation_v4(
                 snapshot, {"cancel": True}, cookie, owner, thread_id,
-                client, model, state_store,
+                client, model, state_store, interpretation_telemetry,
             )
         if choice != "예":
             return _v4_resume_error(thread_id, "가능한 부분만 진행할지 선택해 주세요.", "INVALID_SCOPE_CHOICE")
@@ -766,6 +781,7 @@ async def _resume_interpretation_v4(
                             "clarification_answer": answer.strip()}, ensure_ascii=False),
                 {"reference_now": snapshot.reference_now, "timezone": snapshot.timezone},
                 model,
+                telemetry=interpretation_telemetry,
             )
         except InterpretationError as exc:
             return _v4_resume_error(thread_id, "요청을 해석하지 못했어요. 다시 입력해 주세요.", exc.code)

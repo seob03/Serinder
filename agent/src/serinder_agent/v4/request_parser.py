@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from typing import Any
 from uuid import uuid4
+from time import perf_counter
 
 import openai
 
@@ -29,55 +30,81 @@ def _truncated(raw: Any) -> bool:
     return metadata.get("finish_reason") == "length"
 
 
+def _add_usage(telemetry: dict[str, Any] | None, raw: Any) -> None:
+    if telemetry is None:
+        return
+    usage = raw.get("usage_metadata", {}) if isinstance(raw, dict) else getattr(raw, "usage_metadata", {})
+    usage = usage or {}
+    details = usage.get("input_token_details") or {}
+    for key, amount in (
+        ("input_tokens", usage.get("input_tokens")),
+        ("output_tokens", usage.get("output_tokens")),
+        ("cache_tokens", details.get("cache_read")),
+    ):
+        telemetry[key] += int(amount or 0)
+
+
 async def parse_interpretation(
     text: str, context: dict[str, Any] | None, model: Any,
+    *, telemetry: dict[str, Any] | None = None,
 ) -> Interpretation:
-    if model is None:
-        raise InterpretationError("PARSER_UNAVAILABLE")
+    started = perf_counter()
+    if telemetry is not None:
+        telemetry.update(retry_count=0, input_tokens=0, output_tokens=0, cache_tokens=0)
     try:
-        runnable = model.with_structured_output(
-            InterpretationOutput, method="json_schema", strict=True, include_raw=True,
-        )
-    except (TypeError, ValueError) as exc:
-        raise InterpretationError("PARSER_CONFIGURATION_ERROR") from exc
-
-    messages = interpretation_messages(text, context)
-    for attempt in range(2):
+        if model is None:
+            raise InterpretationError("PARSER_UNAVAILABLE")
         try:
-            envelope = await runnable.ainvoke(messages)
-        except (openai.APITimeoutError, TimeoutError) as exc:
-            raise InterpretationError("PARSER_TIMEOUT", retry_count=attempt) from exc
-        except openai.AuthenticationError as exc:
-            raise InterpretationError("PARSER_AUTH_FAILED", retry_count=attempt) from exc
-        except openai.BadRequestError as exc:
-            raise InterpretationError("PARSER_CONFIGURATION_ERROR", retry_count=attempt) from exc
-        except openai.RateLimitError as exc:
-            raise InterpretationError("PARSER_RATE_LIMIT", retry_count=attempt) from exc
-        except openai.APIConnectionError as exc:
-            raise InterpretationError("PARSER_NETWORK_ERROR", retry_count=attempt) from exc
-        except openai.LengthFinishReasonError as exc:
-            raise InterpretationError("PARSER_TRUNCATED", retry_count=attempt) from exc
+            runnable = model.with_structured_output(
+                InterpretationOutput, method="json_schema", strict=True, include_raw=True,
+            )
         except (TypeError, ValueError) as exc:
-            # Schema 거부/설정 오류는 입력을 재시도해도 해결되지 않는다.
-            raise InterpretationError("PARSER_CONFIGURATION_ERROR", retry_count=attempt) from exc
-        except Exception as exc:
-            raise InterpretationError("PARSER_CALL_FAILED", retry_count=attempt) from exc
+            raise InterpretationError("PARSER_CONFIGURATION_ERROR") from exc
 
-        if isinstance(envelope, dict) and {"raw", "parsed", "parsing_error"} <= set(envelope):
-            if _refused(envelope["raw"]):
-                raise InterpretationError("PARSER_REFUSED", retry_count=attempt)
-            if _truncated(envelope["raw"]):
-                raise InterpretationError("PARSER_TRUNCATED", retry_count=attempt)
-            value = envelope["parsed"]
-        else:
-            value = envelope
-        try:
-            return InterpretationOutput.model_validate(value).interpretation
-        except (TypeError, ValueError):
-            if attempt == 1:
-                raise InterpretationError("PARSER_OUTPUT_INVALID", retry_count=1) from None
-            messages = [*messages, {"role": "user", "content": "출력 형식을 맞춰 다시 작성하세요."}]
-    raise InterpretationError("PARSER_OUTPUT_INVALID", retry_count=1)
+        messages = interpretation_messages(text, context)
+        for attempt in range(2):
+            if telemetry is not None:
+                telemetry["retry_count"] = attempt
+            try:
+                envelope = await runnable.ainvoke(messages)
+            except (openai.APITimeoutError, TimeoutError) as exc:
+                raise InterpretationError("PARSER_TIMEOUT", retry_count=attempt) from exc
+            except openai.AuthenticationError as exc:
+                raise InterpretationError("PARSER_AUTH_FAILED", retry_count=attempt) from exc
+            except openai.BadRequestError as exc:
+                raise InterpretationError("PARSER_CONFIGURATION_ERROR", retry_count=attempt) from exc
+            except openai.RateLimitError as exc:
+                raise InterpretationError("PARSER_RATE_LIMIT", retry_count=attempt) from exc
+            except openai.APIConnectionError as exc:
+                raise InterpretationError("PARSER_NETWORK_ERROR", retry_count=attempt) from exc
+            except openai.LengthFinishReasonError as exc:
+                raise InterpretationError("PARSER_TRUNCATED", retry_count=attempt) from exc
+            except (TypeError, ValueError) as exc:
+                # Schema 거부/설정 오류는 입력을 재시도해도 해결되지 않는다.
+                raise InterpretationError("PARSER_CONFIGURATION_ERROR", retry_count=attempt) from exc
+            except Exception as exc:
+                raise InterpretationError("PARSER_CALL_FAILED", retry_count=attempt) from exc
+
+            if isinstance(envelope, dict) and {"raw", "parsed", "parsing_error"} <= set(envelope):
+                _add_usage(telemetry, envelope["raw"])
+                if _refused(envelope["raw"]):
+                    raise InterpretationError("PARSER_REFUSED", retry_count=attempt)
+                if _truncated(envelope["raw"]):
+                    raise InterpretationError("PARSER_TRUNCATED", retry_count=attempt)
+                value = envelope["parsed"]
+            else:
+                _add_usage(telemetry, envelope)
+                value = envelope
+            try:
+                return InterpretationOutput.model_validate(value).interpretation
+            except (TypeError, ValueError):
+                if attempt == 1:
+                    raise InterpretationError("PARSER_OUTPUT_INVALID", retry_count=1) from None
+                messages = [*messages, {"role": "user", "content": "출력 형식을 맞춰 다시 작성하세요."}]
+        raise InterpretationError("PARSER_OUTPUT_INVALID", retry_count=1)
+    finally:
+        if telemetry is not None:
+            telemetry["latency_ms"] = round((perf_counter() - started) * 1000, 2)
 
 
 def _structured_value(envelope: Any) -> Any:

@@ -1,10 +1,12 @@
 from copy import deepcopy
+from contextlib import nullcontext
 
 from fastapi.testclient import TestClient
 
 from serinder_agent.chat_store import ChatStore
 from serinder_agent.config import Settings
 from serinder_agent.main import create_app
+import serinder_agent.main as main_module
 
 
 class NoBusinessBackend:
@@ -52,6 +54,35 @@ def test_out_of_scope_does_not_touch_backend(tmp_path):
     assert response.status_code == 200
     assert response.json()["status"] == "error"
     assert backend.calls == 0
+    store.close()
+
+
+def test_manual_v4_trace_records_atomic_parser_usage(monkeypatch, tmp_path):
+    class Span:
+        def __init__(self):
+            self.attributes = {}
+
+        def set_attribute(self, key, value):
+            self.attributes[key] = value
+
+    span = Span()
+    monkeypatch.setattr(main_module, "agent_query_span", lambda *_args, **_kwargs: nullcontext(span))
+    client, _, store = _app(tmp_path, {
+        "raw": {"usage_metadata": {"input_tokens": 80, "output_tokens": 20,
+                                   "input_token_details": {"cache_read": 10}}},
+        "parsed": {"interpretation": {"status": "unsupported", "category": "out_of_scope",
+                                      "request_excerpt": "갈비탕 메뉴"}},
+        "parsing_error": None,
+    })
+    response = _query(client, "갈비탕 메뉴 알려줘").json()
+    assert response["status"] == "error"
+    assert span.attributes["serinder.parser.version"] == "atomic-v1"
+    assert span.attributes["serinder.interpretation.status"] == "unsupported"
+    assert span.attributes["serinder.interpretation.input_tokens"] == 80
+    assert span.attributes["serinder.interpretation.output_tokens"] == 20
+    assert span.attributes["serinder.interpretation.cache_tokens"] == 10
+    assert span.attributes["serinder.interpretation.retry_count"] == 0
+    assert span.attributes["serinder.interpretation.latency_ms"] >= 0
     store.close()
 
 

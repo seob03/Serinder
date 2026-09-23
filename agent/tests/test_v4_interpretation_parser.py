@@ -43,6 +43,27 @@ async def test_parses_schema_checked_result_without_retry():
 
 
 @pytest.mark.asyncio
+async def test_atomic_parser_reports_retry_tokens_and_latency_without_content():
+    class Raw:
+        additional_kwargs = {}
+        usage_metadata = {"input_tokens": 120, "output_tokens": 30,
+                          "input_token_details": {"cache_read": 20}}
+
+    malformed = {"raw": Raw(), "parsed": None, "parsing_error": ValueError("bad")}
+    valid = _valid()
+    valid["raw"] = Raw()
+    model = StubModel([malformed, valid])
+    telemetry = {}
+    await parse_interpretation("컴네 복습 시간표에 넣어줘", {}, model, telemetry=telemetry)
+    assert telemetry["retry_count"] == 1
+    assert telemetry["input_tokens"] == 240
+    assert telemetry["output_tokens"] == 60
+    assert telemetry["cache_tokens"] == 40
+    assert telemetry["latency_ms"] >= 0
+    assert "컴네 복습" not in str(telemetry)
+
+
+@pytest.mark.asyncio
 async def test_invalid_first_result_retries_once_then_stops():
     invalid = {"raw": None, "parsing_error": ValueError("bad json"), "parsed": None}
     model = StubModel([invalid, _valid()])

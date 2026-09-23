@@ -107,7 +107,7 @@ PYTHONPATH=src ./.venv/bin/python scripts/evaluate_v4_interpretation.py \
   --output evaluations/v4-interpretation-full.json
 ```
 
-두 경로는 동일한 모델·추론 설정·기준 시각을 사용하고 호출 순서를 교차한다. `seed`는 순서만 고정하며 모델 출력을 결정적으로 만들지는 않는다. 정답률, 오거절·오수용률, 반복·표현 변형 일관성, 필드 정확도, 재시도·오류율, p50/p95, 토큰을 별도 보고한다. Phoenix 사용 시 `graph.version=v4` 아래 `parser.version`, `interpretation.status`, `operation_kinds`, `case_id`, `repeat`로 비교하고, 입력·출력·캐시 토큰과 지연은 평가 span에 기록된다.
+두 경로는 동일한 모델·추론 설정·기준 시각을 사용하고 호출 순서를 교차한다. `seed`는 순서만 고정하며 모델 출력을 결정적으로 만들지는 않는다. 정답률, 오거절·오수용률, 반복·표현 변형 일관성, 필드 정확도, 재시도·오류율, p50/p95, 토큰을 별도 보고한다. Phoenix 사용 시 `graph.version=v4` 아래 `parser.version`, `interpretation.status`, `operation_kinds`, `case_id`, `repeat`로 비교한다. 입력·출력·캐시 토큰과 지연은 평가 span과 atomic 수동 요청 span에 기록된다.
 
 전환 전에는 핵심 시간표 배치 변형 전부 정답, 범위 밖·혼합 요청의 무승인 쓰기 0건, 기존 단일 기능 정답률 저하 없음, 오거절률 감소를 확인한다. 지연·토큰이 기준선보다 10% 이상 증가하면 자동 전환하지 않는다. 목표 충족 시 `V4_INTERPRETATION_MODE=atomic`으로 재시작하고, 문제 시 `legacy`로 되돌린다. 동일 채팅방의 생성→승인→배치→승인, 누락값 추가 입력, 범위 확인→변경 승인, 취소 및 이전 대기 요청 재개는 프론트에서 수동 확인한다. 평가를 실행하지 않은 상태에서는 개선 수치나 배포 전환을 주장하지 않는다.
 
