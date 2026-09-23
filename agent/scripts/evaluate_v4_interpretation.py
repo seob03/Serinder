@@ -260,6 +260,12 @@ async def evaluate(
 def load_cases(path: Path) -> dict[str, Any]:
     fixture = json.loads(path.read_text(encoding="utf-8"))
     cases = fixture["cases"]
+    if any(re.fullmatch(r"[A-Z][0-9]{2,3}", case["id"]) is None for case in cases):
+        raise ValueError("case id must be a synthetic code such as R01")
+    categories = {"single_read", "todo_write", "schedule_write", "missing_field",
+                  "ambiguous", "out_of_scope", "mixed", "multiple_goals", "deadline_context"}
+    if any(case["category"] not in categories for case in cases):
+        raise ValueError("unknown synthetic case category")
     if len({case["id"] for case in cases}) != len(cases):
         raise ValueError("duplicate case id")
     if any(len(case["questions"]) != 3 or not case["gold"] for case in cases):

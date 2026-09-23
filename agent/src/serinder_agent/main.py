@@ -376,6 +376,14 @@ async def _run_agent_v4(
                     "metadata": {**response.metadata, "parserVersion": parser_version},
                 })
         return response
+    previous = state_store.load(owner, thread_id)
+    if previous and previous.get("interrupt_id") and previous.get("stage") != "interpretation_closed":
+        # A new explicit question supersedes every older approval/input ID,
+        # even when the new question is rejected before graph dispatch.
+        state_store.save(owner, thread_id, {
+            "stage": "interpretation_closed", "interrupt_id": uuid.uuid4().hex,
+            "response": _v4_resume_error(thread_id, "이전 요청은 새 질문으로 종료됐어요.", "STATE_SUPERSEDED"),
+        })
     now = datetime.now(ZoneInfo("Asia/Seoul"))
     parser_context = {"reference_now": now, "timezone": "Asia/Seoul"}
     if interpretation_mode == "atomic":
@@ -432,6 +440,7 @@ async def _resume_agent_v4(
     if snapshot is None:
         return _v4_resume_error(thread_id, "재개할 v4 작업을 찾지 못했어요.", "STATE_NOT_FOUND")
 
+    effective_mode = "atomic" if snapshot.get("parser_version") == "atomic-v1" else "legacy"
     interrupt_id = snapshot.get("interrupt_id")
     if isinstance(resume, dict) and snapshot.get("origin_interrupt_id") is not None and resume.get("interruptId") == snapshot.get("origin_interrupt_id"):
         return _v4_response(snapshot, thread_id)
@@ -578,7 +587,7 @@ async def _resume_agent_v4(
                     "reference_now": context.reference_now,
                     "timezone": context.timezone,
                 }
-                if interpretation_mode == "atomic":
+                if effective_mode == "atomic":
                     try:
                         interpretation = await parse_interpretation(
                             supplement_question, supplement_context, model,
@@ -596,7 +605,7 @@ async def _resume_agent_v4(
                     supplemented = await parse_request(
                         supplement_question, supplement_context, model,
                     )
-                if interpretation_mode == "atomic" and not isinstance(supplemented, UpdateTodoRequest):
+                if effective_mode == "atomic" and not isinstance(supplemented, UpdateTodoRequest):
                     return _v4_response(snapshot, thread_id)
                 if isinstance(supplemented, UpdateTodoRequest):
                     supplemented_inputs = supplemented.inputs.model_copy(update={

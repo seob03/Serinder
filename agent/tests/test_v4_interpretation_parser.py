@@ -1,6 +1,8 @@
 import os
 
 import pytest
+import httpx
+import openai
 
 from serinder_agent.v4.interpretation_models import InterpretationOutput
 from serinder_agent.v4.request_parser import InterpretationError, parse_interpretation
@@ -76,6 +78,34 @@ async def test_refusal_is_not_retried_as_invalid_json():
     with pytest.raises(InterpretationError) as exc:
         await parse_interpretation("질문", {}, model)
     assert exc.value.code == "PARSER_REFUSED"
+    assert model.calls == 1
+
+
+@pytest.mark.asyncio
+async def test_provider_timeout_is_distinct_and_never_retried():
+    model = StubModel([openai.APITimeoutError(request=httpx.Request("POST", "https://example.invalid"))])
+
+    async def raise_provider_error(_messages):
+        model.calls += 1
+        raise model.answers[0]
+
+    model.ainvoke = raise_provider_error
+    with pytest.raises(InterpretationError) as exc:
+        await parse_interpretation("질문", {}, model)
+    assert exc.value.code == "PARSER_TIMEOUT"
+    assert model.calls == 1
+
+
+@pytest.mark.asyncio
+async def test_truncated_structured_output_does_not_retry():
+    class Raw:
+        additional_kwargs = {}
+        response_metadata = {"finish_reason": "length"}
+
+    model = StubModel([{"raw": Raw(), "parsed": None, "parsing_error": ValueError("truncated")}])
+    with pytest.raises(InterpretationError) as exc:
+        await parse_interpretation("질문", {}, model)
+    assert exc.value.code == "PARSER_TRUNCATED"
     assert model.calls == 1
 
 

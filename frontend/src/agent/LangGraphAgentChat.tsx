@@ -131,7 +131,10 @@ export function LangGraphAgentChat({ threadSidebarMount }: {
       ...(engine === 'v4' ? { engine } : {}),
     };
     try {
-      const resume = buildResume(latestResponse, submitted, resumeOverride);
+      // In v4 the composer always starts a new request. Only an active
+      // response's follow-up control may resume its interrupt.
+      const resume = engine === 'v4' && !sourceResponse
+        ? undefined : buildResume(latestResponse, submitted, resumeOverride);
       if (resume !== undefined) options.resume = resume;
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : '입력 요청을 확인하지 못했어요.');

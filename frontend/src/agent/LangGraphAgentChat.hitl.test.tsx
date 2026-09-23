@@ -370,6 +370,25 @@ it('collects atomic clarification as text without approval', async () => {
   });
 });
 
+it('treats the composer as a new v4 request while clarification is pending', async () => {
+  queueResponses(
+    { intent: 'unsupported', answer: '무엇을 변경할까요?', status: 'needs_input', threadId: 'atomic-room',
+      metadata: { graphVersion: 'v4', pendingKind: 'fields', interruptId: 'clarify-1',
+        inputSchema: { type: 'fields', fields: [{ name: 'interpretation_answer', label: '추가 설명', type: 'textarea' }] } } },
+    { intent: 'planner_list', answer: 'Todo 목록입니다.', status: 'completed', threadId: 'atomic-room',
+      metadata: { graphVersion: 'v4' } },
+  );
+  render(<LangGraphAgentChat />);
+  fireEvent.click(screen.getByRole('radio', { name: 'v4' }));
+  sendText('미팅 좀 정리해줘');
+  expect(await screen.findByLabelText('추가 설명')).toBeInTheDocument();
+  sendText('이번 주 Todo 보여줘');
+  expect(await screen.findByText('Todo 목록입니다.')).toBeInTheDocument();
+  expect(JSON.parse(fetchMock.mock.calls[1][1].body)).toEqual({
+    question: '이번 주 Todo 보여줘', threadId: 'atomic-room', engine: 'v4',
+  });
+});
+
 it('keeps scope confirmation separate from write approval and sends a new question without resume', async () => {
   queueResponses(
     { intent: 'unsupported', answer: '장보기만 진행할까요?', status: 'needs_input', threadId: 'atomic-room',

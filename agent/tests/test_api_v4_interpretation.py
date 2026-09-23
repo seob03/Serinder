@@ -214,6 +214,62 @@ def test_scope_cancel_and_fake_approval_never_write(tmp_path):
     store.close()
 
 
+def test_new_question_invalidates_pending_change_even_if_new_request_is_unsupported(tmp_path):
+    from test_api_v4_mutations import MutationBackend
+
+    backend = MutationBackend()
+    client, _, store = _app(tmp_path,
+        {"interpretation": {"status": "resolved", "operations": [{
+            "kind": "create_todo", "inputs": {"title": "장보기"},
+        }]}},
+        {"interpretation": {"status": "unsupported", "category": "out_of_scope",
+                            "request_excerpt": "갈비탕 메뉴"}}, backend=backend)
+    proposal = _query(client, "장보기 Todo 만들어줘").json()
+    assert proposal["status"] == "awaiting_approval"
+    unsupported = _query(client, "갈비탕 메뉴 알려줘", threadId=proposal["threadId"]).json()
+    assert unsupported["status"] == "error"
+    stale = _query(client, "승인", threadId=proposal["threadId"], resume={
+        "interruptId": proposal["metadata"]["interruptId"], "approved": True,
+    }).json()
+    assert stale["metadata"]["executionStatus"] == "INTERRUPT_MISMATCH"
+    assert backend.create_count == 0
+    store.close()
+
+
+def test_atomic_update_supplement_uses_saved_parser_after_legacy_rollback(tmp_path):
+    from test_api_v4_mutations import MutationBackend, existing_meeting
+
+    backend = MutationBackend()
+    backend.todos["todo-meeting"] = existing_meeting(scheduled=True)
+    db = tmp_path / "rollback.sqlite3"
+    atomic_store = ChatStore(db)
+    atomic_app = create_app(
+        backend, Settings(openai_api_key=None, v4_interpretation_mode="atomic"),
+        chat_store=atomic_store, v3_planner=object(),
+        v4_model=SequenceModel({"interpretation": {"status": "resolved", "operations": [{
+            "kind": "update_todo", "inputs": {"target_query": "삼전 미팅"},
+        }]}}),
+    )
+    first = _query(TestClient(atomic_app), "삼전 미팅 수정해줘").json()
+    assert first["status"] == "needs_input"
+
+    legacy_store = ChatStore(db)
+    legacy_app = create_app(
+        backend, Settings(openai_api_key=None, v4_interpretation_mode="legacy"),
+        chat_store=legacy_store, v3_planner=object(),
+        v4_model=SequenceModel({"interpretation": {"status": "resolved", "operations": [{
+            "kind": "update_todo", "inputs": {"target_query": "삼전 미팅", "title": "새 제목"},
+        }]}}),
+    )
+    resumed = _query(TestClient(legacy_app), "제목 바꿔줘", threadId=first["threadId"], resume={
+        "interruptId": first["metadata"]["interruptId"],
+        "fields": {"change_request": "제목을 새 제목으로 바꿔줘"},
+    }).json()
+    assert resumed["status"] == "awaiting_approval"
+    atomic_store.close()
+    legacy_store.close()
+
+
 def test_clarification_keeps_original_question_and_reference_time(tmp_path):
     client, backend, store = _app(tmp_path,
         {"interpretation": {"status": "needs_clarification", "reason": "ambiguous_intent",

@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from collections import Counter
+import json
 from pathlib import Path
 
 import pytest
@@ -28,6 +29,16 @@ def test_checked_in_fixture_has_sixty_cases_and_two_variants_each():
         "mixed": 4, "multiple_goals": 4, "deadline_context": 4,
     }
     assert len(build_schedule(fixture["cases"], repeats=5, seed=42)) == 1800
+
+
+def test_custom_fixture_rejects_content_bearing_case_identifiers(tmp_path):
+    fixture = {"referenceNow": "2026-09-22T09:00:00+09:00", "timezone": "Asia/Seoul",
+               "cases": [{**CASES[0], "id": "user-secret-title",
+                          "questions": [*CASES[0]["questions"], "장보기 할 일 등록해줘"]}]}
+    path = tmp_path / "private.json"
+    path.write_text(json.dumps(fixture), encoding="utf-8")
+    with pytest.raises(ValueError, match="case id"):
+        load_cases(path)
 
 
 def test_unsupported_every_time_is_consistent_but_incorrect():

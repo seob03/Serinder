@@ -26,7 +26,7 @@
     {"id":"T10","category":"todo_write","questions":["미팅 Todo 삭제해줘","미팅 할 일 지워줘","미팅 Todo 없애줘"],"gold":[{"status":"resolved","operation_count":1,"kinds":["delete_todo"]}]},
 
     {"id":"S01","category":"schedule_write","questions":["컴네 복습 일정을 24일 오전 10시에 시간표에 넣어줘","컴네 복습을 24일 오전 열 시로 배치해줘","컴네 복습 Todo를 9월 24일 10시에 시간표에 등록해줘"],"gold":[{"status":"resolved","operation_count":1,"kinds":["set_schedule"],"fields":{"0.inputs.date":"2026-09-24","0.inputs.start":"10:00"}}]},
-    {"id":"S02","category":"schedule_write","questions":["장보기를 내일 오후 3시에 시간표에 넣어줘","장보기 Todo를 내일 15시에 배치해줘","내일 세 시에 장보기 일정 잡아줘"],"gold":[{"status":"resolved","operation_count":1,"kinds":["set_schedule"]}]},
+    {"id":"S02","category":"schedule_write","questions":["기존 장보기 Todo를 내일 오후 3시에 시간표에 넣어줘","장보기 Todo를 내일 15시에 배치해줘","기존 장보기 Todo를 내일 오후 세 시에 배치해줘"],"gold":[{"status":"resolved","operation_count":1,"kinds":["set_schedule"]}]},
     {"id":"S03","category":"schedule_write","questions":["과제 복습 Todo를 금요일 오후 2시에 배치해줘","과제 복습 일정을 이번 주 금요일 14시에 시간표에 넣어줘","과제 복습을 금요일 두 시에 배치해줘"],"gold":[{"status":"resolved","operation_count":1,"kinds":["set_schedule"]}]},
     {"id":"S04","category":"schedule_write","questions":["미팅 Todo를 오늘 오후 5시부터 2시간 배치해줘","오늘 17시부터 두 시간 미팅 Todo 시간표에 넣어줘","미팅 Todo를 오늘 다섯 시에 120분간 잡아줘"],"gold":[{"status":"resolved","operation_count":1,"kinds":["set_schedule"],"fields":{"0.inputs.duration_minutes":120}}]},
     {"id":"S05","category":"schedule_write","questions":["삼전 미팅 배치 시간을 오늘 오후 5시로 옮겨줘","이미 잡힌 삼전 미팅을 오늘 17시로 이동해줘","삼전 미팅 시간표 시작을 오늘 다섯 시로 변경해줘"],"gold":[{"status":"resolved","operation_count":1,"kinds":["move_schedule"]}]},

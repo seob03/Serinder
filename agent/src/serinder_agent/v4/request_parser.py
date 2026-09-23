@@ -4,6 +4,8 @@ from __future__ import annotations
 from typing import Any
 from uuid import uuid4
 
+import openai
+
 from .interpretation_models import Interpretation, InterpretationOutput
 from .models import REQUEST_ADAPTER, Request, RequestOutput
 from .prompts import interpretation_messages, request_messages
@@ -22,6 +24,11 @@ def _refused(raw: Any) -> bool:
     return bool(getattr(raw, "additional_kwargs", {}).get("refusal"))
 
 
+def _truncated(raw: Any) -> bool:
+    metadata = raw.get("response_metadata", {}) if isinstance(raw, dict) else getattr(raw, "response_metadata", {})
+    return metadata.get("finish_reason") == "length"
+
+
 async def parse_interpretation(
     text: str, context: dict[str, Any] | None, model: Any,
 ) -> Interpretation:
@@ -38,17 +45,29 @@ async def parse_interpretation(
     for attempt in range(2):
         try:
             envelope = await runnable.ainvoke(messages)
+        except (openai.APITimeoutError, TimeoutError) as exc:
+            raise InterpretationError("PARSER_TIMEOUT", retry_count=attempt) from exc
+        except openai.AuthenticationError as exc:
+            raise InterpretationError("PARSER_AUTH_FAILED", retry_count=attempt) from exc
+        except openai.BadRequestError as exc:
+            raise InterpretationError("PARSER_CONFIGURATION_ERROR", retry_count=attempt) from exc
+        except openai.RateLimitError as exc:
+            raise InterpretationError("PARSER_RATE_LIMIT", retry_count=attempt) from exc
+        except openai.APIConnectionError as exc:
+            raise InterpretationError("PARSER_NETWORK_ERROR", retry_count=attempt) from exc
+        except openai.LengthFinishReasonError as exc:
+            raise InterpretationError("PARSER_TRUNCATED", retry_count=attempt) from exc
         except (TypeError, ValueError) as exc:
             # Schema 거부/설정 오류는 입력을 재시도해도 해결되지 않는다.
             raise InterpretationError("PARSER_CONFIGURATION_ERROR", retry_count=attempt) from exc
-        except TimeoutError as exc:
-            raise InterpretationError("PARSER_TIMEOUT", retry_count=attempt) from exc
         except Exception as exc:
             raise InterpretationError("PARSER_CALL_FAILED", retry_count=attempt) from exc
 
         if isinstance(envelope, dict) and {"raw", "parsed", "parsing_error"} <= set(envelope):
             if _refused(envelope["raw"]):
                 raise InterpretationError("PARSER_REFUSED", retry_count=attempt)
+            if _truncated(envelope["raw"]):
+                raise InterpretationError("PARSER_TRUNCATED", retry_count=attempt)
             value = envelope["parsed"]
         else:
             value = envelope
