@@ -12,6 +12,36 @@ from .models import REQUEST_ADAPTER, Request, RequestOutput
 from .prompts import interpretation_messages, request_messages
 
 
+def _openai_supported_schema(value: Any) -> Any:
+    """Keep the strict schema while translating unsupported discriminated unions."""
+    if isinstance(value, list):
+        return [_openai_supported_schema(item) for item in value]
+    if not isinstance(value, dict):
+        return value
+
+    supported: dict[str, Any] = {}
+    for key, child in value.items():
+        if key == "discriminator":
+            continue
+        supported["anyOf" if key == "oneOf" else key] = _openai_supported_schema(child)
+    return supported
+
+
+def _interpretation_response_schema() -> dict[str, Any]:
+    function = openai.pydantic_function_tool(InterpretationOutput)["function"]
+    response_format = {
+        "name": function["name"],
+        "strict": True,
+        "schema": _openai_supported_schema(function["parameters"]),
+    }
+    if "description" in function:
+        response_format["description"] = function["description"]
+    return response_format
+
+
+INTERPRETATION_RESPONSE_SCHEMA = _interpretation_response_schema()
+
+
 class InterpretationError(ValueError):
     def __init__(self, code: str, *, retry_count: int = 0):
         self.code = code
@@ -56,7 +86,10 @@ async def parse_interpretation(
             raise InterpretationError("PARSER_UNAVAILABLE")
         try:
             runnable = model.with_structured_output(
-                InterpretationOutput, method="json_schema", strict=True, include_raw=True,
+                INTERPRETATION_RESPONSE_SCHEMA,
+                method="json_schema",
+                strict=True,
+                include_raw=True,
             )
         except (TypeError, ValueError) as exc:
             raise InterpretationError("PARSER_CONFIGURATION_ERROR") from exc

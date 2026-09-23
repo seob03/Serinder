@@ -4,7 +4,6 @@ import pytest
 import httpx
 import openai
 
-from serinder_agent.v4.interpretation_models import InterpretationOutput
 from serinder_agent.v4.request_parser import InterpretationError, parse_interpretation
 
 
@@ -15,7 +14,7 @@ class StubModel:
         self.configuration_error = configuration_error
 
     def with_structured_output(self, schema, **kwargs):
-        assert schema is InterpretationOutput
+        self.schema = schema
         assert kwargs == {"method": "json_schema", "strict": True, "include_raw": True}
         if self.configuration_error:
             raise ValueError("schema rejected")
@@ -34,12 +33,63 @@ def _valid():
     }}
 
 
+def _schema_keywords(value):
+    if isinstance(value, dict):
+        for key, child in value.items():
+            yield key
+            yield from _schema_keywords(child)
+    elif isinstance(value, list):
+        for child in value:
+            yield from _schema_keywords(child)
+
+
+def _variant_names(union):
+    return [variant["$ref"].rsplit("/", 1)[-1] for variant in union["anyOf"]]
+
+
 @pytest.mark.asyncio
 async def test_parses_schema_checked_result_without_retry():
     model = StubModel([_valid()])
     result = await parse_interpretation("컴네 복습 시간표에 넣어줘", {}, model)
     assert result.operations[0].kind == "set_schedule"
     assert model.calls == 1
+
+
+@pytest.mark.asyncio
+async def test_atomic_parser_submits_openai_supported_strict_schema():
+    model = StubModel([_valid()])
+
+    await parse_interpretation("컴네 복습 Todo 만들어줘", {}, model)
+
+    assert model.schema["name"] == "InterpretationOutput"
+    assert model.schema["strict"] is True
+    assert model.schema["schema"]["type"] == "object"
+    keywords = set(_schema_keywords(model.schema["schema"]))
+    assert "anyOf" in keywords
+    assert "oneOf" not in keywords
+    assert "discriminator" not in keywords
+
+    definitions = model.schema["schema"]["$defs"]
+    assert _variant_names(definitions["CreateTodoInputs"]["properties"]["timing"]) == [
+        "UnscheduledTiming", "DatedTiming", "ScheduledTiming",
+    ]
+    operation_names = [
+        "ListTodosDraft", "ListScheduleDraft", "ListNoticesDraft", "SearchNoticesDraft",
+        "CreateTodoDraft", "UpdateTodoDraft", "DeleteTodoDraft",
+        "CreateTodosFromNoticesDraft", "SetScheduleDraft", "MoveScheduleDraft",
+        "ResizeScheduleDraft", "ClearScheduleDraft",
+    ]
+    assert _variant_names(
+        definitions["ResolvedInterpretation"]["properties"]["operations"]["items"]
+    ) == operation_names
+    assert _variant_names(
+        definitions["PartiallySupportedInterpretation"]["properties"]
+        ["supported_operations"]["items"]
+    ) == operation_names
+    assert _variant_names(model.schema["schema"]["properties"]["interpretation"]) == [
+        "ResolvedInterpretation", "ClarificationNeeded", "UnsupportedInterpretation",
+        "PartiallySupportedInterpretation",
+    ]
 
 
 @pytest.mark.asyncio
