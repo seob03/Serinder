@@ -19,11 +19,13 @@ class NoBusinessBackend:
 class SequenceModel:
     def __init__(self, *outputs):
         self.outputs = list(outputs)
+        self.seen_messages = []
 
     def with_structured_output(self, _schema, **_kwargs):
         return self
 
-    async def ainvoke(self, _messages):
+    async def ainvoke(self, messages):
+        self.seen_messages.append(messages)
         return deepcopy(self.outputs.pop(0))
 
 
@@ -142,4 +144,90 @@ def test_atomic_update_clarification_cannot_switch_to_delete(tmp_path):
     }).json()
     assert resumed["status"] == "needs_input"
     assert backend.delete_count == 0
+    store.close()
+
+
+def test_mixed_request_needs_scope_then_existing_write_approval(tmp_path):
+    from test_api_v4_mutations import MutationBackend
+
+    backend = MutationBackend()
+    client, _, store = _app(tmp_path, {"interpretation": {
+        "status": "partially_supported",
+        "supported_operations": [{"kind": "create_todo", "inputs": {"title": "장보기"}}],
+        "unsupported_parts": [{"status": "unsupported", "category": "out_of_scope",
+                               "request_excerpt": "갈비탕 메뉴"}],
+    }}, backend=backend)
+    scope = _query(client, "장보기 Todo 만들고 갈비탕 메뉴 알려줘").json()
+    assert scope["status"] == "needs_input"
+    assert backend.create_count == 0
+    assert scope["metadata"]["inputSchema"]["fields"][0]["name"] == "supported_only"
+
+    proposed = _query(client, "예", threadId=scope["threadId"], resume={
+        "interruptId": scope["metadata"]["interruptId"], "fields": {"supported_only": "예"},
+    }).json()
+    assert proposed["status"] == "awaiting_approval"
+    assert proposed["metadata"]["interruptId"] != scope["metadata"]["interruptId"]
+    assert backend.create_count == 0
+
+    replay_scope = _query(client, "예", threadId=scope["threadId"], resume={
+        "interruptId": scope["metadata"]["interruptId"], "fields": {"supported_only": "예"},
+    }).json()
+    assert replay_scope["status"] == "awaiting_approval"
+    assert backend.create_count == 0
+
+    approved = _query(client, "승인", threadId=scope["threadId"], resume={
+        "interruptId": proposed["metadata"]["interruptId"], "approved": True,
+    }).json()
+    assert approved["status"] == "completed"
+    assert backend.create_count == 1
+    assert _query(client, "승인", threadId=scope["threadId"], resume={
+        "interruptId": scope["metadata"]["interruptId"], "approved": True,
+    }).json()["status"] == "completed"
+    assert backend.create_count == 1
+    store.close()
+
+
+def test_scope_cancel_and_fake_approval_never_write(tmp_path):
+    from test_api_v4_mutations import MutationBackend
+
+    backend = MutationBackend()
+    payload = {"interpretation": {
+        "status": "partially_supported",
+        "supported_operations": [{"kind": "create_todo", "inputs": {"title": "장보기"}}],
+        "unsupported_parts": [{"status": "unsupported", "category": "out_of_scope",
+                               "request_excerpt": "갈비탕 메뉴"}],
+    }}
+    client, _, store = _app(tmp_path, payload, backend=backend)
+    scope = _query(client, "장보기와 갈비탕 메뉴",).json()
+    invalid = _query(client, "승인", threadId=scope["threadId"], resume={
+        "interruptId": scope["metadata"]["interruptId"], "approved": True,
+    }).json()
+    assert invalid["status"] == "error"
+    assert backend.create_count == 0
+    cancelled = _query(client, "아니오", threadId=scope["threadId"], resume={
+        "interruptId": scope["metadata"]["interruptId"], "fields": {"supported_only": "아니오"},
+    }).json()
+    assert cancelled["status"] == "cancelled"
+    assert backend.create_count == 0
+    store.close()
+
+
+def test_clarification_keeps_original_question_and_reference_time(tmp_path):
+    client, backend, store = _app(tmp_path,
+        {"interpretation": {"status": "needs_clarification", "reason": "ambiguous_intent",
+                            "question": "무엇을 변경할까요?"}},
+        {"interpretation": {"status": "unsupported", "category": "unsupported_capability",
+                            "request_excerpt": "이해 불가"}},
+    )
+    first = _query(client, "컴네 복습 조정해줘").json()
+    second = _query(client, "시간을 24일 10시로", threadId=first["threadId"], resume={
+        "interruptId": first["metadata"]["interruptId"],
+        "fields": {"interpretation_answer": "시간을 24일 10시로"},
+    }).json()
+    assert second["status"] == "error"
+    model = client.app.state.v4_model
+    assert "컴네 복습 조정해줘" in model.seen_messages[1][1].content
+    assert "시간을 24일 10시로" in model.seen_messages[1][1].content
+    assert "reference_now" in model.seen_messages[1][1].content
+    assert backend.calls == 0
     store.close()

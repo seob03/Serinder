@@ -7,6 +7,7 @@ MemorySaver를 그래프에 주입한다. 이 파일은 HTTP 수명주기와 인
 from __future__ import annotations
 
 from contextlib import asynccontextmanager
+import json
 import logging
 from pathlib import Path
 import uuid
@@ -31,7 +32,7 @@ from .v4.changes import ChangeSet, prepare_changes
 from .v4.executor import ExecutionResult, execute_changes
 from .v4.graph import build_graph_v4
 from .v4.interpretation import decide_interpretation, to_legacy_request
-from .v4.interpretation_models import Interpretation
+from .v4.interpretation_models import Interpretation, ResolvedInterpretation
 from .v4.interpretation_state import InterpretationSnapshot, load_interpretation_snapshot
 from .v4.models import (
     REQUEST_ADAPTER,
@@ -400,11 +401,21 @@ async def _resume_agent_v4(
         return _v4_resume_error(thread_id, "재개할 v4 작업을 찾지 못했어요.", "STATE_NOT_FOUND")
 
     interrupt_id = snapshot.get("interrupt_id")
+    if isinstance(resume, dict) and snapshot.get("origin_interrupt_id") is not None and resume.get("interruptId") == snapshot.get("origin_interrupt_id"):
+        return _v4_response(snapshot, thread_id)
+    if snapshot.get("stage") == "interpretation_closed":
+        if isinstance(resume, dict) and resume.get("interruptId") == interrupt_id:
+            return AgentResponse.model_validate(snapshot["response"])
+        return _v4_resume_error(thread_id, "현재 확인 요청과 일치하지 않아요.", "INTERRUPT_MISMATCH")
     if not isinstance(resume, dict) or resume.get("interruptId") != interrupt_id:
         return _v4_resume_error(thread_id, "현재 확인 요청과 일치하지 않아요.", "INTERRUPT_MISMATCH")
 
-    if load_interpretation_snapshot(snapshot) is not None:
-        return _v4_resume_error(thread_id, "추가 입력을 다시 보내 주세요.", "INTERPRETATION_RESUME_PENDING")
+    interpretation_snapshot = load_interpretation_snapshot(snapshot)
+    if interpretation_snapshot is not None:
+        return await _resume_interpretation_v4(
+            interpretation_snapshot, resume, cookie, owner, thread_id,
+            client, model, state_store,
+        )
 
     request = REQUEST_ADAPTER.validate_python(snapshot["request"])
     context = WorkflowContext.model_validate(snapshot["context"])
@@ -649,6 +660,108 @@ async def _resume_agent_v4(
         return _v4_response(next_state, thread_id)
 
     return _v4_resume_error(thread_id, "입력 내용을 이해하지 못했어요.", "INVALID_RESUME")
+
+
+async def _resume_interpretation_v4(
+    snapshot: InterpretationSnapshot,
+    resume: dict,
+    cookie: str,
+    owner: str,
+    thread_id: str,
+    client,
+    model,
+    state_store: StateStore,
+) -> AgentResponse:
+    if resume.get("approved") is not None:
+        return _v4_resume_error(thread_id, "범위 확인은 변경 승인이 아니에요.", "APPROVAL_NOT_REQUESTED")
+
+    if resume.get("cancel") is True:
+        response = AgentResponse(
+            intent=AgentIntent.UNSUPPORTED, answer="요청을 취소했어요.",
+            status="cancelled", threadId=thread_id,
+            metadata={"graphVersion": "v4", "parserVersion": "atomic-v1"},
+        )
+        state_store.save(owner, thread_id, {
+            "stage": "interpretation_closed", "interrupt_id": snapshot.interrupt_id,
+            "response": response,
+        })
+        return response
+
+    supplied = _v4_resume_fields(resume)
+    if snapshot.interpretation.status == "partially_supported":
+        choice = supplied.get("supported_only")
+        if choice == "아니오":
+            return await _resume_interpretation_v4(
+                snapshot, {"cancel": True}, cookie, owner, thread_id,
+                client, model, state_store,
+            )
+        if choice != "예":
+            return _v4_resume_error(thread_id, "가능한 부분만 진행할지 선택해 주세요.", "INVALID_SCOPE_CHOICE")
+        operations = snapshot.interpretation.supported_operations
+        if len(operations) != 1:
+            response = _v4_interpretation_response(
+                snapshot.interpretation, "reject", "COMPOSITION_NOT_ENABLED",
+                thread_id, None,
+            )
+            state_store.save(owner, thread_id, {
+                "stage": "interpretation_closed", "interrupt_id": snapshot.interrupt_id,
+                "response": response,
+            })
+            return response
+        decision = decide_interpretation(
+            ResolvedInterpretation(status="resolved", operations=operations)
+        )
+        if decision.action != "dispatch_single":
+            return _v4_resume_error(thread_id, "이 작업은 아직 연결되지 않았어요.", "UNCONNECTED_CAPABILITY")
+        interpretation = snapshot.interpretation
+        origin_interrupt_id = snapshot.interrupt_id
+    else:
+        answer = supplied.get("interpretation_answer")
+        if not isinstance(answer, str) or not answer.strip():
+            return _v4_resume_error(thread_id, "추가 설명을 입력해 주세요.", "INVALID_CLARIFICATION")
+        try:
+            interpretation = await parse_interpretation(
+                json.dumps({"original_question": snapshot.original_question,
+                            "clarification_answer": answer.strip()}, ensure_ascii=False),
+                {"reference_now": snapshot.reference_now, "timezone": snapshot.timezone},
+                model,
+            )
+        except InterpretationError as exc:
+            return _v4_resume_error(thread_id, "요청을 해석하지 못했어요. 다시 입력해 주세요.", exc.code)
+        decision = decide_interpretation(interpretation)
+        origin_interrupt_id = snapshot.interrupt_id
+        if decision.action != "dispatch_single":
+            new_interrupt_id = uuid.uuid4().hex if decision.action in {"clarify", "confirm_scope"} else None
+            if new_interrupt_id:
+                state_store.save(owner, thread_id, InterpretationSnapshot(
+                    original_question=snapshot.original_question,
+                    interpretation=interpretation,
+                    reference_now=snapshot.reference_now, timezone=snapshot.timezone,
+                    interrupt_id=new_interrupt_id,
+                ))
+            response = _v4_interpretation_response(
+                interpretation, decision.action, decision.reason, thread_id, new_interrupt_id,
+            )
+            if new_interrupt_id is None:
+                state_store.save(owner, thread_id, {
+                    "stage": "interpretation_closed", "interrupt_id": snapshot.interrupt_id,
+                    "response": response,
+                })
+            return response
+
+    request = to_legacy_request(decision.operation, {
+        "reference_now": snapshot.reference_now, "timezone": snapshot.timezone,
+    })
+    graph = build_graph_v4(BackendAdapter(client, cookie), state_store=state_store)
+    state = await graph.ainvoke({
+        "owner": owner, "thread_id": thread_id, "request": request,
+        "context": WorkflowContext(
+            reference_now=snapshot.reference_now, timezone=snapshot.timezone,
+        ),
+    })
+    state["origin_interrupt_id"] = origin_interrupt_id
+    state_store.save(owner, thread_id, state)
+    return _v4_response(state, thread_id)
 
 
 def _v4_interpretation_response(
