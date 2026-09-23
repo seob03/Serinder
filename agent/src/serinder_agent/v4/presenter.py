@@ -9,6 +9,10 @@ from zoneinfo import ZoneInfo
 from pydantic import Field, StrictBool, StrictStr
 
 from .models import StrictModel
+from .interpretation_models import (
+    ClarificationNeeded, Interpretation, PartiallySupportedInterpretation,
+    UnsupportedInterpretation,
+)
 from .changes import ChangeSet
 from .executor import ExecutionResult
 from .reads import NoticeFact, ReadResult, SyncStatusFact, TodoFact
@@ -61,6 +65,37 @@ class PublicResponse(StrictModel):
     message: StrictStr
     sections: list[PublicSection] = Field(default_factory=list)
     interaction: ChooseCandidateInteraction | MissingInputInteraction | None = None
+
+
+def present_interpretation(interpretation: Interpretation) -> PublicResponse:
+    if isinstance(interpretation, ClarificationNeeded):
+        return PublicResponse(
+            status="needs_input", message=interpretation.question,
+            interaction=MissingInputInteraction(
+                prompt=interpretation.question, fields=["interpretation_answer"],
+            ),
+        )
+    if isinstance(interpretation, PartiallySupportedInterpretation):
+        supported = ", ".join(
+            getattr(item.inputs, "title", None)
+            or getattr(item.inputs, "target_query", None)
+            or item.kind
+            for item in interpretation.supported_operations
+        )
+        unsupported = ", ".join(
+            item.request_excerpt for item in interpretation.unsupported_parts
+        )
+        prompt = f"{supported} 요청은 처리할 수 있지만 {unsupported} 요청은 지원하지 않아요. 가능한 부분만 진행할까요?"
+        return PublicResponse(
+            status="needs_input", message=prompt,
+            interaction=MissingInputInteraction(prompt=prompt, fields=["supported_only"]),
+        )
+    if isinstance(interpretation, UnsupportedInterpretation):
+        return PublicResponse(
+            status="unsupported", message="Todo, 시간표, 학사 공지 관련 요청을 도와드릴 수 있어요."
+            if interpretation.category == "out_of_scope" else "이 요청은 아직 지원하지 않아요.",
+        )
+    return PublicResponse(status="unsupported", message="이 요청은 아직 실행할 수 없어요.")
 
 
 def present(result: ReadResult | GatherOutcome) -> PublicResponse:
