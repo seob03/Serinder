@@ -24,7 +24,7 @@ from .config import Settings
 from .chat_store import ChatStore, owner_key_from_cookie
 from .graph_v3 import run_agent_v3
 from .models import AgentIntent, AgentMessage, AgentQueryRequest, AgentResponse, AgentThread, AgentThreadCreateRequest
-from .observability import agent_query_span, phoenix_tracing, record_agent_response
+from .observability import agent_query_span, phoenix_tracing, record_agent_response, record_v4_interpretation
 from .v3.planner import create_v3_planner
 from .v4.backend_adapter import BackendAdapter
 from .v4.approval import Approval, approve
@@ -245,6 +245,21 @@ def create_app(
                 status=response.status,
                 intent=response.intent.value,
             )
+            if payload.engine == "v4":
+                kind = response_metadata.get("requestKind")
+                record_v4_interpretation(
+                    query_span,
+                    parser_version=response_metadata.get("parserVersion") or (
+                        "atomic-v1" if active_settings.v4_interpretation_mode == "atomic" else "legacy-v1"
+                    ),
+                    status=response_metadata.get("interpretationStatus") or (
+                        "resolved" if kind else response.status
+                    ),
+                    operation_kinds=[kind] if kind else [],
+                    routing_reason=response_metadata.get("routingReason") or (
+                        "dispatch_single" if kind else response_metadata.get("executionStatus")
+                    ),
+                )
         # An interrupt or an exceptional graph run has no final AIMessage. Keep
         # the visible Agent response in the same message stream in that case;
         # INSERT OR IGNORE also enriches a graph AIMessage with full response JSON.
@@ -335,7 +350,8 @@ async def _run_agent_v4(
     """테스트 선택기로 호출한 v4의 고정 workflow slice를 실행한다."""
 
     if resume is not None:
-        return await _resume_agent_v4(
+        prior = state_store.load(owner, thread_id)
+        response = await _resume_agent_v4(
             question,
             cookie,
             owner,
@@ -347,6 +363,19 @@ async def _run_agent_v4(
             resume,
             interpretation_mode,
         )
+        if prior and not (isinstance(resume, dict) and resume.get("intentChange")):
+            parser_version = prior.get("parser_version")
+            if parser_version:
+                current = state_store.load(owner, thread_id)
+                if current and current.get("stage") != "interpretation_closed":
+                    current["parser_version"] = parser_version
+                    if prior.get("origin_interrupt_id") and not current.get("origin_interrupt_id"):
+                        current["origin_interrupt_id"] = prior["origin_interrupt_id"]
+                    state_store.save(owner, thread_id, current)
+                response = response.model_copy(update={
+                    "metadata": {**response.metadata, "parserVersion": parser_version},
+                })
+        return response
     now = datetime.now(ZoneInfo("Asia/Seoul"))
     parser_context = {"reference_now": now, "timezone": "Asia/Seoul"}
     if interpretation_mode == "atomic":
@@ -381,6 +410,9 @@ async def _run_agent_v4(
             timezone=request.timezone,
         ),
     })
+    if interpretation_mode == "atomic":
+        state["parser_version"] = "atomic-v1"
+        state_store.save(owner, thread_id, state)
     return _v4_response(state, thread_id)
 
 
@@ -842,6 +874,8 @@ def _v4_response(state: dict, thread_id: str) -> AgentResponse:
         "requestKind": request.kind,
         "trace": trace.model_dump(mode="json"),
     }
+    if state.get("parser_version"):
+        metadata["parserVersion"] = state["parser_version"]
     interrupt_id = state.get("interrupt_id")
     if public.status in {"needs_input", "awaiting_approval"} and interrupt_id:
         metadata["interruptId"] = interrupt_id

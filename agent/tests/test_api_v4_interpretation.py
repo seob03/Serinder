@@ -106,10 +106,12 @@ def test_atomic_create_then_schedule_in_same_thread_uses_new_question(tmp_path):
         }]}}, backend=backend)
     proposed = _query(client, "컴네 복습 Todo 만들어줘").json()
     assert proposed["status"] == "awaiting_approval"
+    assert proposed["metadata"]["parserVersion"] == "atomic-v1"
     approved = _query(client, "승인", threadId=proposed["threadId"], resume={
         "interruptId": proposed["metadata"]["interruptId"], "approved": True,
     }).json()
     assert approved["status"] == "completed"
+    assert approved["metadata"]["parserVersion"] == "atomic-v1"
     scheduled = _query(client, "컴네 복습 일정을 24일 오전 10시에 시간표에 넣어줘",
                        threadId=proposed["threadId"]).json()
     assert scheduled["status"] == "awaiting_approval"

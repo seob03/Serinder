@@ -81,6 +81,36 @@ cd /Users/seob/Desktop/Serinder/agent
   --output evaluations/v3-run.json
 ```
 
+## Graph v4 요청 해석 실험
+
+v4는 실행 workflow는 그대로 두고, 최초 자연어 해석기만 `V4_INTERPRETATION_MODE`로 고른다. 기본값은 `legacy`다. `atomic`은 `InterpretationOutput`의 제한된 kind·status로 구조화하고, 단일 요청만 기존 workflow에 넘긴다. 범위 밖·복합 요청은 쓰기 없이 멈추며, 혼합 요청은 가능한 부분만 진행할지 확인한 뒤 별도의 변경 승인을 받는다. 기존 대기 요청은 저장된 해석 단계로 재개된다.
+
+```bash
+# 기존 동작 유지
+V4_INTERPRETATION_MODE=legacy uvicorn serinder_agent.main:app --reload --host 127.0.0.1 --port 8200
+# 수동 테스트용 atomic 해석 활성화
+V4_INTERPRETATION_MODE=atomic uvicorn serinder_agent.main:app --reload --host 127.0.0.1 --port 8200
+```
+
+평가 fixture는 60개 기본 문장과 의미 보존 변형 2개씩, 총 180개 질문이다. 먼저 12개 질문(4개 기본 문장 × 3변형)을 2회씩 smoke로 돌린다. 아래 명령에서 `--allow-llm`이 없으면 호출 수만 출력하고 모델을 호출하지 않는다. 실행은 업무 백엔드를 구성하지 않으므로 사용자 데이터를 읽거나 쓰지 않는다. 결과 JSON·Markdown에는 질문·응답 원문과 키·쿠키를 저장하지 않는다.
+
+```bash
+cd /Users/seob/Desktop/Serinder/agent
+PYTHONPATH=src ./.venv/bin/python scripts/evaluate_v4_interpretation.py --limit 4 --repeats 2 --seed 42
+# 비용을 확인한 뒤에만 유료 호출 48회 smoke
+PYTHONPATH=src ./.venv/bin/python scripts/evaluate_v4_interpretation.py \
+  --limit 4 --repeats 2 --seed 42 --allow-llm \
+  --output evaluations/v4-interpretation-smoke.json
+# smoke 정상 후 본 평가: 양쪽 parser 합계 1,800회 호출
+PYTHONPATH=src ./.venv/bin/python scripts/evaluate_v4_interpretation.py \
+  --repeats 5 --seed 42 --allow-llm \
+  --output evaluations/v4-interpretation-full.json
+```
+
+두 경로는 동일한 모델·추론 설정·기준 시각을 사용하고 호출 순서를 교차한다. `seed`는 순서만 고정하며 모델 출력을 결정적으로 만들지는 않는다. 정답률, 오거절·오수용률, 반복·표현 변형 일관성, 필드 정확도, 재시도·오류율, p50/p95, 토큰을 별도 보고한다. Phoenix 사용 시 `graph.version=v4` 아래 `parser.version`, `interpretation.status`, `operation_kinds`, `case_id`, `repeat`로 비교하고, 입력·출력·캐시 토큰과 지연은 평가 span에 기록된다.
+
+전환 전에는 핵심 시간표 배치 변형 전부 정답, 범위 밖·혼합 요청의 무승인 쓰기 0건, 기존 단일 기능 정답률 저하 없음, 오거절률 감소를 확인한다. 지연·토큰이 기준선보다 10% 이상 증가하면 자동 전환하지 않는다. 목표 충족 시 `V4_INTERPRETATION_MODE=atomic`으로 재시작하고, 문제 시 `legacy`로 되돌린다. 동일 채팅방의 생성→승인→배치→승인, 누락값 추가 입력, 범위 확인→변경 승인, 취소 및 이전 대기 요청 재개는 프론트에서 수동 확인한다. 평가를 실행하지 않은 상태에서는 개선 수치나 배포 전환을 주장하지 않는다.
+
 ## Phoenix 추적
 
 Phoenix는 점수를 높이는 도구가 아니라, 목표 생성·LLM 호출·도구 실행·HITL·저장 검증 중 어디서 실패했는지 확인하는 로컬 추적 도구다. 저장소 루트에서 `docker compose up -d phoenix`로 실행하고 `http://127.0.0.1:6006`에서 확인한다.

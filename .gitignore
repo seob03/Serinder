@@ -27,4 +27,5 @@ docs
 docs/포트폴리오/
 agent/evaluations/*
 !agent/evaluations/v3-비교-60문항-평가계약.json
+!agent/evaluations/v4-interpretation-cases.json
 .context/

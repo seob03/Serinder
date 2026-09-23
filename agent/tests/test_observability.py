@@ -12,6 +12,7 @@ from serinder_agent.observability import (
     evaluation_case_span,
     phoenix_tracing,
     record_agent_response,
+    record_v4_interpretation,
     record_evaluation_result,
     setup_phoenix_from_env,
 )
@@ -359,4 +360,25 @@ def test_agent_query_span_groups_manual_comparisons_without_prompt_content(monke
         "serinder.comparison.id": "comparison-1",
         "serinder.agent.status": "completed",
         "serinder.agent.intent": "planner_list",
+    }
+
+
+def test_v4_interpretation_span_records_safe_routing_and_cost_fields():
+    span = FakeSpan()
+    record_v4_interpretation(
+        span, parser_version="atomic-v1", status="resolved", operation_kinds=["set_schedule"],
+        routing_reason="dispatch_single", retry_count=1, input_tokens=123,
+        output_tokens=45, cache_tokens=10, latency_ms=321.5,
+    )
+    assert span.attributes == {
+        "serinder.parser.version": "atomic-v1",
+        "serinder.interpretation.status": "resolved",
+        "serinder.interpretation.operation_count": 1,
+        "serinder.interpretation.operation_kinds": ["set_schedule"],
+        "serinder.routing.reason": "dispatch_single",
+        "serinder.interpretation.retry_count": 1,
+        "serinder.interpretation.input_tokens": 123,
+        "serinder.interpretation.output_tokens": 45,
+        "serinder.interpretation.cache_tokens": 10,
+        "serinder.interpretation.latency_ms": 321.5,
     }

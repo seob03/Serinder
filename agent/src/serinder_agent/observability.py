@@ -193,6 +193,33 @@ def record_agent_response(
     span.set_attribute("serinder.agent.intent", intent)
 
 
+def record_v4_interpretation(
+    span: Any | None, *, parser_version: str, status: str,
+    operation_kinds: list[str], routing_reason: str | None = None,
+    retry_count: int | None = None, input_tokens: int | None = None,
+    output_tokens: int | None = None, cache_tokens: int | None = None,
+    latency_ms: float | None = None,
+) -> None:
+    """Attach bounded, non-content interpretation diagnostics to a trace span."""
+    if span is None:
+        return
+    values = {
+        "serinder.parser.version": parser_version,
+        "serinder.interpretation.status": status,
+        "serinder.interpretation.operation_count": len(operation_kinds),
+        "serinder.interpretation.operation_kinds": operation_kinds,
+        "serinder.routing.reason": routing_reason,
+        "serinder.interpretation.retry_count": retry_count,
+        "serinder.interpretation.input_tokens": input_tokens,
+        "serinder.interpretation.output_tokens": output_tokens,
+        "serinder.interpretation.cache_tokens": cache_tokens,
+        "serinder.interpretation.latency_ms": latency_ms,
+    }
+    for key, value in values.items():
+        if value is not None:
+            span.set_attribute(key, value)
+
+
 def record_evaluation_result(span: Any | None, record: Mapping[str, Any]) -> None:
     """Attach filterable, non-content outcome fields to a case span."""
     if span is None:
