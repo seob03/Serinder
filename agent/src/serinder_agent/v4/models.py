@@ -95,6 +95,7 @@ class UpdateTodoInputs(StrictModel):
     title: StrictStr | None = None
     subject: StrictStr | None = None
     date: StrictStr | None = None
+    date_role: Literal["deadline", "placement"] | None = None
     completed: StrictBool | None = None
 
 

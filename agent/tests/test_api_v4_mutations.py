@@ -89,6 +89,9 @@ class MutationBackend:
             todo["plannedEndAt"] = None
             todo["scheduledDate"] = None
             todo["inLibrary"] = True
+        elif operation == "move":
+            todo["scheduledDate"] = payload["date"]
+            todo["inLibrary"] = False
         return deepcopy(todo)
 
     async def update_todo(self, _cookie, todo_id, payload):
@@ -98,7 +101,7 @@ class MutationBackend:
         field_map = {
             "title": "title",
             "subject": "courseName",
-            "dueDate": "scheduledDate",
+            "dueDate": "originalStartsAt",
             "completed": "completed",
         }
         for source, target in field_map.items():
@@ -298,7 +301,8 @@ def test_v4_update_resolves_target_then_waits_for_approval(tmp_path):
         "id": "todo-private-1",
         "type": "PERSONAL_TODO",
         "title": "과제 복습",
-        "scheduledDate": "2026-09-25",
+        "scheduledDate": None,
+        "originalStartsAt": "2026-09-22T15:00:00Z",
         "plannedStartAt": None,
         "plannedEndAt": None,
         "courseName": None,
@@ -311,6 +315,7 @@ def test_v4_update_resolves_target_then_waits_for_approval(tmp_path):
             "target_query": "과제 복습",
             "title": "과제 최종 복습",
             "date": "이번 주 금요일",
+            "date_role": "placement",
         },
     })
     app = create_app(
@@ -333,7 +338,7 @@ def test_v4_update_resolves_target_then_waits_for_approval(tmp_path):
 
         assert proposed["status"] == "awaiting_approval"
         assert "제목 → 과제 최종 복습" in proposed["answer"]
-        assert "날짜 → 2026-09-25" in proposed["answer"]
+        assert "배치일 → 2026-09-25" in proposed["answer"]
         assert backend.update_count == 0
         approved = client.post(
             "/agent/query",
@@ -353,10 +358,140 @@ def test_v4_update_resolves_target_then_waits_for_approval(tmp_path):
         assert backend.update_count == 1
         assert backend.last_update_payload == {
             "title": "과제 최종 복습",
-            "dueDate": "2026-09-25",
+        }
+        assert backend.schedule_count == 1
+        assert backend.last_schedule_payload == {
+            "operation": "move",
+            "date": "2026-09-25",
         }
         assert backend.todos["todo-private-1"]["title"] == "과제 최종 복습"
+        assert backend.todos["todo-private-1"]["scheduledDate"] == "2026-09-25"
         assert "todo-private-1" not in str(approved)
+
+    store.close()
+
+
+def test_v4_deadline_update_ignores_stale_timetable_placement_on_readback(tmp_path):
+    store = ChatStore(tmp_path / "agent.sqlite3")
+    backend = MutationBackend()
+    backend.todos["todo-deadline"] = {
+        "id": "todo-deadline",
+        "type": "PERSONAL_TODO",
+        "title": "보고서 제출",
+        "scheduledDate": "2026-09-23",
+        "originalStartsAt": "2026-09-22T15:00:00Z",
+        "plannedStartAt": None,
+        "plannedEndAt": None,
+        "courseName": None,
+        "completed": False,
+        "inLibrary": False,
+    }
+    model = StructuredModel({
+        "kind": "update_todo",
+        "inputs": {
+            "target_query": "보고서 제출",
+            "date": "이번 주 금요일",
+            "date_role": "deadline",
+        },
+    })
+    app = create_app(
+        backend,
+        Settings(openai_api_key=None),
+        chat_store=store,
+        v3_planner=object(),
+        v4_model=model,
+    )
+
+    with TestClient(app) as client:
+        proposed = client.post(
+            "/agent/query",
+            json={"question": "보고서 제출 마감일을 이번 주 금요일로 바꿔줘", "engine": "v4"},
+            headers={"Cookie": "JSESSIONID=v4-deadline"},
+        ).json()
+        approved = client.post(
+            "/agent/query",
+            json={
+                "question": "승인",
+                "engine": "v4",
+                "threadId": proposed["threadId"],
+                "resume": {
+                    "interruptId": proposed["metadata"]["interruptId"],
+                    "approved": True,
+                },
+            },
+            headers={"Cookie": "JSESSIONID=v4-deadline"},
+        ).json()
+
+        assert proposed["status"] == "awaiting_approval"
+        assert "마감일 → 2026-09-25" in proposed["answer"]
+        assert approved["status"] == "completed"
+        assert backend.last_update_payload == {"dueDate": "2026-09-25"}
+        assert backend.todos["todo-deadline"]["originalStartsAt"] == "2026-09-25"
+        assert backend.todos["todo-deadline"]["scheduledDate"] == "2026-09-23"
+
+    store.close()
+
+
+def test_v4_date_only_schedule_move_places_todo_without_inventing_time(tmp_path):
+    store = ChatStore(tmp_path / "agent.sqlite3")
+    backend = MutationBackend()
+    backend.todos["todo-grocery"] = {
+        "id": "todo-grocery",
+        "type": "PERSONAL_TODO",
+        "title": "장보기",
+        "scheduledDate": None,
+        "originalStartsAt": "2026-09-22T15:00:00Z",
+        "plannedStartAt": None,
+        "plannedEndAt": None,
+        "courseName": None,
+        "completed": False,
+        "inLibrary": True,
+    }
+    model = StructuredModel({
+        "kind": "move_schedule",
+        "inputs": {
+            "target_query": "장보기",
+            "date": "이번 주 금요일",
+            "start": None,
+        },
+    })
+    app = create_app(
+        backend,
+        Settings(openai_api_key=None),
+        chat_store=store,
+        v3_planner=object(),
+        v4_model=model,
+    )
+
+    with TestClient(app) as client:
+        proposed = client.post(
+            "/agent/query",
+            json={"question": "장보기를 이번 주 금요일 시간표로 옮겨줘", "engine": "v4"},
+            headers={"Cookie": "JSESSIONID=v4-date-only-place"},
+        ).json()
+        approved = client.post(
+            "/agent/query",
+            json={
+                "question": "승인",
+                "engine": "v4",
+                "threadId": proposed["threadId"],
+                "resume": {
+                    "interruptId": proposed["metadata"]["interruptId"],
+                    "approved": True,
+                },
+            },
+            headers={"Cookie": "JSESSIONID=v4-date-only-place"},
+        ).json()
+
+        assert proposed["status"] == "awaiting_approval"
+        assert "배치일 → 2026-09-25" in proposed["answer"]
+        assert approved["status"] == "completed"
+        assert backend.last_schedule_payload == {
+            "operation": "move",
+            "date": "2026-09-25",
+        }
+        assert backend.todos["todo-grocery"]["plannedStartAt"] is None
+        assert backend.todos["todo-grocery"]["plannedEndAt"] is None
 
     store.close()
 

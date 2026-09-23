@@ -13,6 +13,7 @@ from serinder_agent.v4.changes import (
 from serinder_agent.v4.models import (
     CreateTodoRequest,
     CreateTodosFromNoticesRequest,
+    MoveScheduleRequest,
     ScheduledTiming,
     UpdateTodoRequest,
 )
@@ -126,7 +127,7 @@ def test_existing_todo_update_uses_registered_candidate_reference(empty_context)
             selection_token="candidate-1",
             backend_id="private-todo-id",
             title="과제 복습",
-            date="2026-09-23",
+            placement_date="2026-09-23",
             course_name="자료구조",
         )],
     })
@@ -135,7 +136,11 @@ def test_existing_todo_update_uses_registered_candidate_reference(empty_context)
         status="ready",
         kind="update_todo",
         reference_now=NOW,
-        inputs={"target_query": "과제 복습", "date": "2026-09-25"},
+        inputs={
+            "target_query": "과제 복습",
+            "date": "2026-09-25",
+            "date_role": "deadline",
+        },
     )
 
     changes = prepare_changes(request, context)
@@ -152,7 +157,7 @@ def test_update_resolves_relative_weekday_before_backend_operation(empty_context
             selection_token="candidate-1",
             backend_id="private-todo-id",
             title="과제 복습",
-            date="2026-09-23",
+            placement_date="2026-09-23",
         )],
     })
     request = UpdateTodoRequest(
@@ -160,12 +165,80 @@ def test_update_resolves_relative_weekday_before_backend_operation(empty_context
         status="ready",
         kind="update_todo",
         reference_now=NOW,
-        inputs={"target_query": "과제 복습", "date": "이번 주 금요일"},
+        inputs={
+            "target_query": "과제 복습",
+            "date": "이번 주 금요일",
+            "date_role": "deadline",
+        },
     )
 
     changes = prepare_changes(request, context)
 
     assert changes.status == "awaiting_approval"
+    assert changes.operations[0].due_date == "2026-09-25"
+
+
+def test_title_update_and_timetable_move_are_separate_operations(empty_context):
+    context = empty_context.model_copy(update={
+        "candidates": [Candidate(
+            selection_token="candidate-1",
+            backend_id="private-todo-id",
+            title="장보기",
+            due_date="2026-09-23",
+            placement_date=None,
+        )],
+    })
+    request = UpdateTodoRequest(
+        request_id="update-title-and-placement",
+        status="ready",
+        kind="update_todo",
+        reference_now=NOW,
+        inputs={
+            "target_query": "장보기",
+            "title": "주말 장보기",
+            "date": "이번 주 금요일",
+            "date_role": "placement",
+        },
+    )
+
+    changes = prepare_changes(request, context)
+
+    assert changes.status == "awaiting_approval"
+    assert [operation.kind for operation in changes.operations] == [
+        "todo_update",
+        "schedule_place",
+    ]
+    assert changes.operations[0].title == "주말 장보기"
+    assert changes.operations[0].due_date is None
+    assert changes.operations[1].date == "2026-09-25"
+
+
+def test_date_only_schedule_move_does_not_require_a_start_time(empty_context):
+    context = empty_context.model_copy(update={
+        "candidates": [Candidate(
+            selection_token="candidate-1",
+            backend_id="private-todo-id",
+            title="장보기",
+            due_date="2026-09-23",
+            placement_date=None,
+        )],
+    })
+    request = MoveScheduleRequest(
+        request_id="move-date-only",
+        status="ready",
+        kind="move_schedule",
+        reference_now=NOW,
+        inputs={
+            "target_query": "장보기",
+            "date": "이번 주 금요일",
+            "start": None,
+        },
+    )
+
+    changes = prepare_changes(request, context)
+
+    assert changes.status == "awaiting_approval"
+    assert [operation.kind for operation in changes.operations] == ["schedule_place"]
     assert changes.operations[0].date == "2026-09-25"
 
 
@@ -176,14 +249,14 @@ def test_tied_titles_require_user_selection(empty_context):
                 selection_token="candidate-1",
                 backend_id="id-1",
                 title="과제 복습",
-                date="2026-09-23",
+                placement_date="2026-09-23",
                 course_name="자료구조",
             ),
             Candidate(
                 selection_token="candidate-2",
                 backend_id="id-2",
                 title="과제 복습",
-                date="2026-09-24",
+                placement_date="2026-09-24",
                 course_name="운영체제",
             ),
         ],

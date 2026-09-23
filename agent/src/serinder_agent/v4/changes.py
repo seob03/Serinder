@@ -62,7 +62,7 @@ class TodoUpdateOperation(StrictModel):
     target: CandidateTarget
     title: StrictStr | None = None
     subject: StrictStr | None = None
-    date: StrictStr | None = None
+    due_date: StrictStr | None = None
     completed: StrictBool | None = None
 
 
@@ -80,6 +80,13 @@ class ScheduleSetOperation(StrictModel):
     end: StrictStr = Field(min_length=1)
 
 
+class SchedulePlaceOperation(StrictModel):
+    id: StrictStr = Field(min_length=1)
+    kind: Literal["schedule_place"] = "schedule_place"
+    target: CandidateTarget
+    date: StrictStr = Field(min_length=1)
+
+
 class ScheduleClearOperation(StrictModel):
     id: StrictStr = Field(min_length=1)
     kind: Literal["schedule_clear"] = "schedule_clear"
@@ -92,6 +99,7 @@ Operation: TypeAlias = Annotated[
         TodoCreateOperation,
         TodoUpdateOperation,
         TodoDeleteOperation,
+        SchedulePlaceOperation,
         ScheduleSetOperation,
         ScheduleClearOperation,
     ],
@@ -226,6 +234,11 @@ def validate_changes(change_set: ChangeSet, context: WorkflowContext) -> Validat
             dependency = prior_operations.get(target.operation_result)
             if not isinstance(dependency, TodoCreateOperation):
                 issues.append("invalid_operation_result_ref")
+        if isinstance(operation, SchedulePlaceOperation):
+            try:
+                date.fromisoformat(operation.date)
+            except ValueError:
+                issues.append("invalid_placement_date")
         if isinstance(operation, ScheduleSetOperation):
             start = _parse_aware(operation.start)
             end = _parse_aware(operation.end)
@@ -239,7 +252,7 @@ def validate_changes(change_set: ChangeSet, context: WorkflowContext) -> Validat
             value is None for value in (
                 operation.title,
                 operation.subject,
-                operation.date,
+                operation.due_date,
                 operation.completed,
             )
         ):
@@ -437,6 +450,20 @@ def _prepare_update(request: UpdateTodoRequest, context: WorkflowContext, base: 
         return _selection_change_set(base, target)
     if target is None:
         return ChangeSet(**base, status="needs_input", prompt="수정할 Todo를 찾지 못했어요.")
+    if request.inputs.date is not None and request.inputs.date_role is None:
+        return ChangeSet(
+            **base,
+            status="needs_input",
+            missing_fields=["inputs.date_role"],
+            prompt="변경할 날짜가 마감일인지 시간표 배치일인지 알려주세요.",
+        )
+    if request.inputs.date is None and request.inputs.date_role is not None:
+        return ChangeSet(
+            **base,
+            status="needs_input",
+            missing_fields=["inputs.date"],
+            prompt="변경할 날짜를 알려주세요.",
+        )
     date_value = request.inputs.date
     if date_value:
         try:
@@ -449,27 +476,44 @@ def _prepare_update(request: UpdateTodoRequest, context: WorkflowContext, base: 
                 missing_fields=["inputs.date"],
                 prompt="변경할 날짜를 다시 알려주세요.",
             )
-    operation = TodoUpdateOperation(
-        id="update",
-        target=CandidateTarget(candidate_ref=target.selection_token),
-        title=request.inputs.title,
-        subject=request.inputs.subject,
-        date=date_value,
-        completed=request.inputs.completed,
-    )
+    target_ref = CandidateTarget(candidate_ref=target.selection_token)
+    operations: list[Operation] = []
+    due_date = date_value if request.inputs.date_role == "deadline" else None
+    if any(value is not None for value in (
+        request.inputs.title,
+        request.inputs.subject,
+        due_date,
+        request.inputs.completed,
+    )):
+        operations.append(TodoUpdateOperation(
+            id="update",
+            target=target_ref,
+            title=request.inputs.title,
+            subject=request.inputs.subject,
+            due_date=due_date,
+            completed=request.inputs.completed,
+        ))
+    if date_value is not None and request.inputs.date_role == "placement":
+        operations.append(SchedulePlaceOperation(
+            id="place",
+            target=target_ref,
+            date=date_value,
+        ))
     descriptions = []
-    if operation.title is not None:
-        descriptions.append(f"제목 → {operation.title}")
-    if operation.subject is not None:
-        descriptions.append(f"과목 → {operation.subject}")
-    if operation.date is not None:
-        descriptions.append(f"날짜 → {operation.date}")
-    if operation.completed is not None:
-        descriptions.append("상태 → 완료" if operation.completed else "상태 → 미완료")
+    if request.inputs.title is not None:
+        descriptions.append(f"제목 → {request.inputs.title}")
+    if request.inputs.subject is not None:
+        descriptions.append(f"과목 → {request.inputs.subject}")
+    if due_date is not None:
+        descriptions.append(f"마감일 → {due_date}")
+    if date_value is not None and request.inputs.date_role == "placement":
+        descriptions.append(f"배치일 → {date_value}")
+    if request.inputs.completed is not None:
+        descriptions.append("상태 → 완료" if request.inputs.completed else "상태 → 미완료")
     return ChangeSet(
         **base,
         status="awaiting_approval",
-        operations=[operation],
+        operations=operations,
         summary=f"{target.title} 수정 · " + " · ".join(descriptions),
     )
 
@@ -501,8 +545,29 @@ def _prepare_schedule_set(
         return _selection_change_set(base, target)
     if target is None:
         return ChangeSet(**base, status="needs_input", prompt="배치할 Todo를 찾지 못했어요.")
+    try:
+        today = context.reference_now.astimezone(ZoneInfo(request.timezone)).date()
+        placement_date = _resolve_date(request.inputs.date or "", today).isoformat()
+    except (ValueError, ZoneInfoNotFoundError):
+        return ChangeSet(
+            **base,
+            status="needs_input",
+            missing_fields=["inputs.date"],
+            prompt="배치할 날짜를 다시 알려주세요.",
+        )
+    if request.inputs.start is None:
+        return ChangeSet(
+            **base,
+            status="awaiting_approval",
+            operations=[SchedulePlaceOperation(
+                id="place",
+                target=CandidateTarget(candidate_ref=target.selection_token),
+                date=placement_date,
+            )],
+            summary=f"{target.title} · 배치일 → {placement_date}",
+        )
     start = _local_datetime(
-        request.inputs.date,
+        placement_date,
         request.inputs.start,
         request.timezone,
         context.reference_now,
@@ -765,7 +830,8 @@ def change_set_digest(change_set: ChangeSet) -> str:
 def candidate_fingerprint(candidate: Candidate) -> str:
     payload = {
         "title": candidate.title,
-        "date": candidate.date,
+        "due_date": candidate.due_date,
+        "placement_date": candidate.placement_date,
         "course_name": candidate.course_name,
         "planned_start": candidate.planned_start,
         "planned_end": candidate.planned_end,
@@ -805,4 +871,5 @@ __all__ = [
     "validate_changes",
     "candidate_fingerprint",
     "change_set_digest",
+    "SchedulePlaceOperation",
 ]

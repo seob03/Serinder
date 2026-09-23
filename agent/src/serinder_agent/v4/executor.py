@@ -14,6 +14,7 @@ from .changes import (
     Operation,
     OperationResultTarget,
     ScheduleClearOperation,
+    SchedulePlaceOperation,
     ScheduleSetOperation,
     TodoCreateOperation,
     TodoDeleteOperation,
@@ -23,7 +24,7 @@ from .changes import (
 )
 from .models import StrictModel
 from .verification import OperationOutcome, VerifiedItem, verify_operation
-from .workflows import Candidate
+from .workflows import Candidate, candidate_from_backend
 
 
 class OperationRecord(StrictModel):
@@ -201,15 +202,10 @@ async def _preconditions_hold(
             return False
         if not isinstance(raw, dict):
             return False
-        current = Candidate(
+        current = candidate_from_backend(
+            raw,
             selection_token=candidate.selection_token,
             backend_id=candidate.backend_id,
-            title=str(raw.get("title") or ""),
-            date=_string_or_none(raw.get("scheduledDate") or raw.get("originalStartsAt")),
-            course_name=_string_or_none(raw.get("courseName")),
-            planned_start=_string_or_none(raw.get("plannedStartAt")),
-            planned_end=_string_or_none(raw.get("plannedEndAt")),
-            completed=bool(raw.get("completed", False)),
         )
         if candidate_fingerprint(current) != precondition.fingerprint:
             return False
@@ -232,13 +228,18 @@ async def _dispatch(operation: Operation, target_id: str | None, client: Any) ->
             key: value for key, value in {
                 "title": operation.title,
                 "subject": operation.subject,
-                "date": operation.date,
+                "date": operation.due_date,
                 "completed": operation.completed,
             }.items() if value is not None
         }
         return await client.update_todo(target_id, payload)
     if isinstance(operation, TodoDeleteOperation):
         return await client.delete_todo(target_id)
+    if isinstance(operation, SchedulePlaceOperation):
+        return await client.mutate_schedule(target_id, {
+            "operation": "move",
+            "date": operation.date,
+        })
     if isinstance(operation, ScheduleSetOperation):
         start = datetime.fromisoformat(operation.start.replace("Z", "+00:00"))
         end = datetime.fromisoformat(operation.end.replace("Z", "+00:00"))
@@ -299,8 +300,12 @@ def _result_from_records(
         outcomes = extra_outcomes
     statuses = [record.status for record in records]
     successes = sum(status == "success" for status in statuses)
+    field_partial = any(
+        outcome.verified_fields and outcome.mismatched_fields
+        for outcome in outcomes
+    )
     if "unknown" in statuses:
-        status = "unknown" if successes == 0 else "partial"
+        status = "partial" if successes or field_partial else "unknown"
     elif "failed" in statuses:
         status = "failed" if successes == 0 else "partial"
     elif successes == len(records):
@@ -319,11 +324,6 @@ def _result_from_records(
         outcomes=outcomes,
         items=list(by_saved_ref.values()),
     )
-
-
-def _string_or_none(value: Any) -> str | None:
-    return None if value is None else str(value)
-
 
 __all__ = [
     "ExecutionResult",

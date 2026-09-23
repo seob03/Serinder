@@ -30,7 +30,12 @@ def test_missing_date_remains_same_workflow():
     ("list_todos", {"period": "이번 주"}), ("list_schedule", {"period": "이번 주"}),
     ("list_notices", {}), ("search_notices", {"query": "시험"}),
     ("create_todo", {"title": "미팅", "timing": {"kind": "scheduled", "date": "2026-09-24", "start": "10:00"}}),
-    ("update_todo", {"target_query": "장보기", "title": "주말 장보기", "date": "2026-09-25"}),
+    ("update_todo", {
+        "target_query": "장보기",
+        "title": "주말 장보기",
+        "date": "2026-09-25",
+        "date_role": "placement",
+    }),
     ("delete_todo", {"target_query": "장보기"}),
     ("create_todos_from_notices", {"course_query": "컴네"}),
     ("set_schedule", {"target_query": "컴네 복습", "date": "2026-09-24", "start": "10:00"}),
@@ -57,6 +62,43 @@ def test_multiple_operations_are_rejected_before_reads():
         {"kind": "list_todos", "inputs": {}}, {"kind": "list_notices", "inputs": {}},
     ]})
     decision = decide_interpretation(result)
+    assert decision.action == "reject"
+    assert decision.reason == "COMPOSITION_NOT_ENABLED"
+
+
+def test_split_same_todo_title_and_date_only_placement_are_coalesced():
+    result = _parsed({"status": "resolved", "operations": [
+        {"kind": "update_todo", "inputs": {
+            "target_query": "장보기", "title": "채소 장보기",
+        }},
+        {"kind": "move_schedule", "inputs": {
+            "target_query": "장보기", "date": "이번 주 금요일", "start": None,
+        }},
+    ]})
+
+    decision = decide_interpretation(result)
+
+    assert decision.action == "dispatch_single"
+    assert decision.operation.kind == "update_todo"
+    assert decision.operation.inputs.title == "채소 장보기"
+    assert decision.operation.inputs.date == "이번 주 금요일"
+    assert decision.operation.inputs.date_role == "placement"
+
+
+@pytest.mark.parametrize("schedule_inputs", [
+    {"target_query": "다른 Todo", "date": "이번 주 금요일", "start": None},
+    {"target_query": "장보기", "date": "이번 주 금요일", "start": "10:00"},
+])
+def test_unrelated_or_timed_schedule_is_not_silently_coalesced(schedule_inputs):
+    result = _parsed({"status": "resolved", "operations": [
+        {"kind": "update_todo", "inputs": {
+            "target_query": "장보기", "title": "채소 장보기",
+        }},
+        {"kind": "move_schedule", "inputs": schedule_inputs},
+    ]})
+
+    decision = decide_interpretation(result)
+
     assert decision.action == "reject"
     assert decision.reason == "COMPOSITION_NOT_ENABLED"
 

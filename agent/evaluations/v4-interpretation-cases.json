@@ -19,9 +19,9 @@
     {"id":"T03","category":"todo_write","questions":["내일 오전 10시에 미팅 잡아줘","미팅을 내일 10시에 잡아줘","내일 아침 열 시 미팅 일정 추가해줘"],"gold":[{"status":"resolved","operation_count":1,"kinds":["create_todo"],"fields":{"0.inputs.timing.kind":"scheduled"}}]},
     {"id":"T04","category":"todo_write","questions":["갈비탕 먹기 Todo 만들어줘","갈비탕 먹기 할 일 등록해줘","갈비탕 먹는 Todo 추가해줘"],"gold":[{"status":"resolved","operation_count":1,"kinds":["create_todo"]}]},
     {"id":"T05","category":"todo_write","questions":["장보기 제목을 주말 장보기로 바꿔줘","장보기 Todo 이름을 주말 장보기로 수정해줘","장보기 할 일 제목을 주말 장보기로 변경해줘"],"gold":[{"status":"resolved","operation_count":1,"kinds":["update_todo"],"fields":{"0.inputs.title":"주말 장보기"}}]},
-    {"id":"T06","category":"todo_write","questions":["장보기 제목을 주말 장보기로 바꾸고 금요일로 옮겨줘","장보기 Todo 이름은 주말 장보기로, 날짜는 금요일로 바꿔줘","장보기 할 일 제목과 날짜를 주말 장보기, 이번 주 금요일로 수정해줘"],"gold":[{"status":"resolved","operation_count":1,"kinds":["update_todo"],"fields":{"0.inputs.title":"주말 장보기"}}]},
+    {"id":"T06","category":"todo_write","questions":["장보기 제목을 주말 장보기로 바꾸고 금요일로 옮겨줘","장보기 Todo 이름은 주말 장보기로, 시간표 배치일은 금요일로 바꿔줘","장보기 할 일 제목을 주말 장보기로 바꾸고 이번 주 금요일 시간표로 옮겨줘"],"gold":[{"status":"resolved","operation_count":1,"kinds":["update_todo"],"fields":{"0.inputs.title":"주말 장보기","0.inputs.date_role":"placement"}}]},
     {"id":"T07","category":"todo_write","questions":["장보기 Todo 완료 처리해줘","장보기 할 일을 완료로 바꿔줘","장보기 완료했어, 표시해줘"],"gold":[{"status":"resolved","operation_count":1,"kinds":["update_todo"],"fields":{"0.inputs.completed":true}}]},
-    {"id":"T08","category":"todo_write","questions":["장보기 Todo 날짜를 금요일로 바꿔줘","장보기 할 일을 금요일로 옮겨줘","장보기 Todo를 이번 주 금요일 날짜로 수정해줘"],"gold":[{"status":"resolved","operation_count":1,"kinds":["update_todo"]}]},
+    {"id":"T08","category":"todo_write","questions":["장보기 Todo를 금요일 시간표로 옮겨줘","장보기 할 일을 금요일로 배치해줘","장보기 Todo 시간표 배치일을 이번 주 금요일로 수정해줘"],"gold":[{"status":"resolved","operation_count":1,"kinds":["move_schedule"]}]},
     {"id":"T09","category":"todo_write","questions":["장보기 Todo 삭제해줘","장보기 할 일 지워줘","장보기 Todo 제거해줘"],"gold":[{"status":"resolved","operation_count":1,"kinds":["delete_todo"]}]},
     {"id":"T10","category":"todo_write","questions":["미팅 Todo 삭제해줘","미팅 할 일 지워줘","미팅 Todo 없애줘"],"gold":[{"status":"resolved","operation_count":1,"kinds":["delete_todo"]}]},
 

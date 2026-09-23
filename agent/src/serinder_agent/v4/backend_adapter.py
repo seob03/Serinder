@@ -123,6 +123,9 @@ def _candidate_day(raw: dict[str, Any]) -> date | None:
     try:
         if len(str(value)) == 10:
             return date.fromisoformat(str(value))
-        return datetime.fromisoformat(str(value).replace("Z", "+00:00")).date()
+        parsed = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+        if parsed.tzinfo is not None:
+            parsed = parsed.astimezone(ZoneInfo("Asia/Seoul"))
+        return parsed.date()
     except ValueError:
         return None

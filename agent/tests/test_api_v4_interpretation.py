@@ -320,3 +320,94 @@ def test_clarification_keeps_original_question_and_reference_time(tmp_path):
     assert "reference_now" in model.seen_messages[1][1].content
     assert backend.calls == 0
     store.close()
+
+
+def test_clarified_title_and_placement_change_is_one_todo_mutation(tmp_path):
+    from test_api_v4_mutations import MutationBackend
+
+    backend = MutationBackend()
+    backend.todos["todo-grocery"] = {
+        "id": "todo-grocery",
+        "type": "PERSONAL_TODO",
+        "title": "장보기",
+        "scheduledDate": "2026-09-23",
+        "originalStartsAt": "2026-09-23",
+        "plannedStartAt": None,
+        "plannedEndAt": None,
+        "courseName": None,
+        "completed": False,
+        "inLibrary": False,
+    }
+    client, _, store = _app(
+        tmp_path,
+        {
+            "interpretation": {
+                "status": "needs_clarification",
+                "reason": "ambiguous_intent",
+                "question": (
+                    "‘이번 주 금요일’로 옮기는 것이 장보기 Todo의 마감일 변경인가요, "
+                    "아니면 시간표 배치일 변경인가요?"
+                ),
+            }
+        },
+        {
+            "interpretation": {
+                "status": "resolved",
+                "operations": [
+                    {
+                        "kind": "update_todo",
+                        "inputs": {
+                            "target_query": "장보기",
+                            "title": "채소 장보기",
+                        },
+                    },
+                    {
+                        "kind": "move_schedule",
+                        "inputs": {
+                            "target_query": "장보기",
+                            "date": "이번 주 금요일",
+                            "start": None,
+                        },
+                    },
+                ],
+            }
+        },
+        backend=backend,
+    )
+
+    clarification = _query(
+        client,
+        "장보기 제목을 채소 장보기로 바꾸고 이번 주 금요일로 옮겨줘",
+    ).json()
+    assert clarification["status"] == "needs_input"
+
+    proposed = _query(
+        client,
+        "시간표 배치일 변경",
+        threadId=clarification["threadId"],
+        resume={
+            "interruptId": clarification["metadata"]["interruptId"],
+            "fields": {"interpretation_answer": "시간표 배치일 변경"},
+        },
+    ).json()
+
+    assert proposed["status"] == "awaiting_approval"
+    assert "제목 → 채소 장보기" in proposed["answer"]
+    assert "배치일 → 2026-09-25" in proposed["answer"]
+
+    approved = _query(
+        client,
+        "승인",
+        threadId=clarification["threadId"],
+        resume={
+            "interruptId": proposed["metadata"]["interruptId"],
+            "approved": True,
+        },
+    ).json()
+
+    assert approved["status"] == "completed"
+    assert backend.update_count == 1
+    assert backend.schedule_count == 1
+    assert backend.todos["todo-grocery"]["title"] == "채소 장보기"
+    assert backend.todos["todo-grocery"]["scheduledDate"] == "2026-09-25"
+    store.close()

@@ -924,10 +924,11 @@ def _v4_response(state: dict, thread_id: str) -> AgentResponse:
                     "choice": index,
                     "title": item.title,
                     "courseName": item.course_name,
-                    "scheduledDate": item.date,
+                    "scheduledDate": item.placement_date,
+                    "dueDate": item.due_date,
                     "startsAt": item.planned_start,
                     "endsAt": item.planned_end,
-                    "location": "시간표" if item.planned_start or item.date else "보관함",
+                    "location": "시간표" if item.planned_start or item.placement_date else "보관함",
                     "completed": item.completed,
                 } for index, item in enumerate(choices, start=1)],
             })
@@ -1003,6 +1004,11 @@ def _apply_v4_fields(request, resume: dict, missing_fields: list[str]):
         if path.startswith("inputs.timing."):
             timing_updates[name] = value
         elif hasattr(inputs, name):
+            if name == "date_role":
+                value = {
+                    "마감일": "deadline",
+                    "시간표 배치일": "placement",
+                }.get(str(value), value)
             input_updates[name] = value
     if timing_updates and hasattr(inputs, "timing"):
         input_updates["timing"] = inputs.timing.model_copy(update=timing_updates)
@@ -1057,6 +1063,12 @@ def _v4_field_spec(path: str) -> dict | None:
             "name": "date",
             "label": "날짜",
             "type": "date",
+        },
+        "inputs.date_role": {
+            "name": "date_role",
+            "label": "날짜 종류",
+            "type": "select",
+            "options": ["마감일", "시간표 배치일"],
         },
         "inputs.changes": {
             "name": "change_request",

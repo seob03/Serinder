@@ -61,6 +61,10 @@ def route_request(request: Request) -> RouteDecision:
             inputs.completed is not None,
         )):
             missing.append("inputs.changes")
+        if inputs.date is not None and inputs.date_role is None:
+            missing.append("inputs.date_role")
+        if inputs.date is None and inputs.date_role is not None:
+            missing.append("inputs.date")
 
     if missing:
         return RouteDecision(

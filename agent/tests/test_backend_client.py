@@ -171,3 +171,24 @@ async def test_move_to_library_uses_placement_endpoint():
     request = transport.requests[0]
     assert request.url.path == "/api/calendar-items/PERSONAL_TODO/todo-1/placement"
     assert json.loads(request.content)["scheduledDate"] is None
+
+
+@pytest.mark.asyncio
+async def test_date_only_move_uses_placement_endpoint_without_start():
+    transport = ScheduleMutationTransport()
+    client = BackendClient("http://java.test", transport=httpx.MockTransport(transport))
+
+    await client.mutate_schedule(
+        "JSESSIONID=abc; XSRF-TOKEN=token",
+        "todo-1",
+        {"operation": "move", "date": "2026-09-25"},
+    )
+    await client.aclose()
+
+    request = transport.requests[0]
+    assert request.url.path == "/api/calendar-items/PERSONAL_TODO/todo-1/placement"
+    assert json.loads(request.content) == {
+        "scheduledDate": "2026-09-25",
+        "folderId": None,
+        "displayOrder": 0,
+    }

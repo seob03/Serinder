@@ -24,3 +24,12 @@ def test_registered_atomic_kinds_share_prompt_guidance_and_connection_flags():
     for kind, spec in WORKFLOWS.items():
         assert spec.interpretation_hint
         assert f"{kind}: {spec.interpretation_hint}" in policy
+
+
+def test_interpretation_prompt_treats_move_wording_as_timetable_placement():
+    policy = interpretation_messages("질문")[0].content
+
+    assert "옮겨줘/배치해줘" in policy
+    assert "date_role=placement" in policy
+    assert "되묻지 않는다" in policy
+    assert "clarification_answer는 새 목표가 아니라" in policy

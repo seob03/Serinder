@@ -50,7 +50,8 @@ class Candidate(StrictModel):
     selection_token: StrictStr = Field(min_length=1)
     backend_id: StrictStr = Field(min_length=1)
     title: StrictStr = Field(min_length=1)
-    date: StrictStr | None = None
+    due_date: StrictStr | None = None
+    placement_date: StrictStr | None = None
     course_name: StrictStr | None = None
     planned_start: StrictStr | None = None
     planned_end: StrictStr | None = None
@@ -127,8 +128,21 @@ async def gather(
                 source.data,
                 query=request.inputs.target_query,
             )
+            source_items = (
+                source.data.get("items", [])
+                if isinstance(source.data, dict)
+                else source.data
+            )
+            source_by_id = {
+                str(item.get("id") or item.get("itemId")): item
+                for item in source_items
+                if isinstance(item, dict) and (item.get("id") or item.get("itemId"))
+            }
             candidates = [
-                _candidate_from_ranked(item)
+                _candidate_from_ranked(
+                    {**source_by_id.get(str(item.get("id")), {}), **item},
+                    timezone_name=context.timezone,
+                )
                 for item in ranked.get("candidates", [])
                 if isinstance(item, dict)
             ]
@@ -228,18 +242,58 @@ async def gather(
     )
 
 
-def _candidate_from_ranked(raw: dict[str, Any]) -> Candidate:
+def _candidate_from_ranked(
+    raw: dict[str, Any],
+    *,
+    timezone_name: str = "Asia/Seoul",
+) -> Candidate:
     choice = int(raw.get("choice") or 0)
-    return Candidate(
+    return candidate_from_backend(
+        raw,
         selection_token=f"candidate-{choice}",
         backend_id=str(raw["id"]),
+        timezone_name=timezone_name,
+    )
+
+
+def candidate_from_backend(
+    raw: dict[str, Any],
+    *,
+    selection_token: str,
+    backend_id: str,
+    timezone_name: str = "Asia/Seoul",
+) -> Candidate:
+    """백엔드의 Todo 표현을 승인·실행·검증이 공유하는 snapshot으로 만든다."""
+
+    return Candidate(
+        selection_token=selection_token,
+        backend_id=backend_id,
         title=str(raw.get("title") or "제목 없는 Todo"),
-        date=_string_or_none(raw.get("scheduledDate")),
+        due_date=_local_date(
+            raw.get("originalStartsAt") or raw.get("dueAt"),
+            timezone_name,
+        ),
+        placement_date=_local_date(raw.get("scheduledDate"), timezone_name),
         course_name=_string_or_none(raw.get("courseName") or raw.get("subject")),
         planned_start=_string_or_none(raw.get("plannedStartAt")),
         planned_end=_string_or_none(raw.get("plannedEndAt")),
         completed=bool(raw.get("completed", False)),
     )
+
+
+def _local_date(value: Any, timezone_name: str) -> str | None:
+    if value is None:
+        return None
+    text = str(value)
+    try:
+        if len(text) == 10:
+            return date.fromisoformat(text).isoformat()
+        parsed = datetime.fromisoformat(text.replace("Z", "+00:00"))
+        if parsed.tzinfo is not None:
+            parsed = parsed.astimezone(ZoneInfo(timezone_name))
+        return parsed.date().isoformat()
+    except (ValueError, ZoneInfoNotFoundError):
+        return text
 
 
 def _string_or_none(value: Any) -> str | None:

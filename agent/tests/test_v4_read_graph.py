@@ -183,7 +183,7 @@ def test_candidate_selection_exposes_opaque_token_not_backend_id():
             selection_token="candidate-opaque-1",
             backend_id="todo-secret-1",
             title="과제 복습",
-            date="2026-09-25",
+            placement_date="2026-09-25",
             course_name="자료구조",
         )],
         prompt="어떤 Todo를 수정할까요?",

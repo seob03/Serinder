@@ -6,10 +6,11 @@ import pytest
 
 from serinder_agent.backend_client import BackendError
 from serinder_agent.v4.approval import Approval, approve
-from serinder_agent.v4.changes import prepare_changes
-from serinder_agent.v4.executor import MutationLedger, execute_changes
+from serinder_agent.v4.changes import TodoUpdateOperation, prepare_changes
+from serinder_agent.v4.executor import ExecutionResult, MutationLedger, execute_changes
 from serinder_agent.v4.models import ClearScheduleRequest, CreateTodoRequest, UpdateTodoRequest
-from serinder_agent.v4.verification import verify_operation
+from serinder_agent.v4.presenter import present_execution
+from serinder_agent.v4.verification import OperationOutcome, VerifiedItem, verify_operation
 from serinder_agent.v4.workflows import Candidate, WorkflowContext
 
 
@@ -224,7 +225,7 @@ async def test_target_change_requires_reapproval_before_write(context):
         selection_token="candidate-1",
         backend_id="todo-1",
         title="과제 복습",
-        date="2026-09-23",
+        placement_date="2026-09-23",
         course_name="자료구조",
     )
     prepared_context = context.model_copy(update={"candidates": [candidate]})
@@ -256,12 +257,166 @@ async def test_target_change_requires_reapproval_before_write(context):
 
 
 @pytest.mark.asyncio
+async def test_same_unscheduled_todo_does_not_require_reapproval(context):
+    candidate = Candidate(
+        selection_token="candidate-1",
+        backend_id="todo-1",
+        title="장보기",
+        due_date="2026-09-23",
+        placement_date=None,
+        course_name="미분류•기타",
+    )
+    prepared_context = context.model_copy(update={"candidates": [candidate]})
+    request = UpdateTodoRequest(
+        request_id="update-unscheduled",
+        status="ready",
+        kind="update_todo",
+        reference_now=NOW,
+        inputs={"target_query": "장보기", "title": "주말 장보기"},
+    )
+    change_set = approved(prepare_changes(request, prepared_context))
+    client = ExecutionClient(initial={
+        "todo-1": {
+            "id": "todo-1",
+            "title": "장보기",
+            "originalStartsAt": "2026-09-22T15:00:00Z",
+            "scheduledDate": None,
+            "courseName": "미분류•기타",
+            "plannedStartAt": None,
+            "plannedEndAt": None,
+            "completed": False,
+            "inLibrary": True,
+        },
+    })
+
+    result = await execute_changes(
+        change_set,
+        client,
+        MutationLedger(candidates=[candidate]),
+    )
+
+    assert result.status == "success"
+    assert client.update_count == 1
+
+
+@pytest.mark.asyncio
+async def test_due_date_verification_uses_original_start_in_seoul_date():
+    operation = TodoUpdateOperation(
+        id="update",
+        target={"candidate_ref": "candidate-1"},
+        title="주말 장보기",
+        due_date="2026-09-25",
+    )
+    client = ExecutionClient(initial={
+        "todo-1": {
+            "id": "todo-1",
+            "title": "주말 장보기",
+            "originalStartsAt": "2026-09-24T15:00:00Z",
+            "scheduledDate": "2026-09-23",
+            "courseName": None,
+            "plannedStartAt": None,
+            "plannedEndAt": None,
+            "completed": False,
+            "inLibrary": False,
+        },
+    })
+
+    outcome = await verify_operation(operation, "todo-1", client)
+
+    assert outcome.status == "success"
+    assert outcome.verified_fields == ["title", "due_date"]
+    assert outcome.mismatched_fields == []
+
+
+@pytest.mark.asyncio
+async def test_update_verification_reports_field_level_partial_result():
+    operation = TodoUpdateOperation(
+        id="update",
+        target={"candidate_ref": "candidate-1"},
+        title="주말 장보기",
+        due_date="2026-09-25",
+    )
+    client = ExecutionClient(initial={
+        "todo-1": {
+            "id": "todo-1",
+            "title": "주말 장보기",
+            "originalStartsAt": "2026-09-23T00:00:00+09:00",
+            "scheduledDate": None,
+            "courseName": None,
+            "plannedStartAt": None,
+            "plannedEndAt": None,
+            "completed": False,
+            "inLibrary": True,
+        },
+    })
+
+    outcome = await verify_operation(operation, "todo-1", client)
+
+    assert outcome.status == "failed"
+    assert outcome.verified_fields == ["title"]
+    assert outcome.mismatched_fields == ["due_date"]
+
+
+def test_partial_verification_tells_user_which_fields_were_saved():
+    response = present_execution(
+        ExecutionResult(
+            status="partial",
+            outcomes=[OperationOutcome(
+                operation_id="update",
+                status="failed",
+                error_code="READBACK_MISMATCH",
+                verified_fields=["title"],
+                mismatched_fields=["due_date"],
+            )],
+        ),
+        request_kind="update_todo",
+        timezone_name="Asia/Seoul",
+    )
+
+    assert response.status == "failed"
+    assert response.message == (
+        "제목은 저장됐지만 마감일은 확인하지 못했어요. "
+        "저장된 변경은 다시 실행하지 않아요."
+    )
+
+
+def test_deadline_update_result_shows_due_date_not_stale_placement_date():
+    response = present_execution(
+        ExecutionResult(
+            status="success",
+            outcomes=[OperationOutcome(
+                operation_id="update",
+                status="success",
+                verified_fields=["due_date"],
+                item=VerifiedItem(
+                    saved_ref="todo-1",
+                    title="보고서 제출",
+                    due_date="2026-09-25",
+                    placement_date="2026-09-23",
+                ),
+            )],
+            items=[VerifiedItem(
+                saved_ref="todo-1",
+                title="보고서 제출",
+                due_date="2026-09-25",
+                placement_date="2026-09-23",
+            )],
+        ),
+        request_kind="update_todo",
+        timezone_name="Asia/Seoul",
+    )
+
+    assert response.sections[0].items[0].date == "2026-09-25"
+    assert response.sections[0].items[0].date_label == "마감일"
+
+
+@pytest.mark.asyncio
 async def test_time_only_clear_and_library_move_are_distinct(context):
     candidate = Candidate(
         selection_token="candidate-1",
         backend_id="todo-1",
         title="집중 작업",
-        date="2026-09-22",
+        placement_date="2026-09-22",
         planned_start="2026-09-22T10:00:00+09:00",
         planned_end="2026-09-22T11:00:00+09:00",
     )
