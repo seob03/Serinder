@@ -1,0 +1,96 @@
+import os
+
+import pytest
+
+from serinder_agent.v4.interpretation_models import InterpretationOutput
+from serinder_agent.v4.request_parser import InterpretationError, parse_interpretation
+
+
+class StubModel:
+    def __init__(self, answers, *, configuration_error=False):
+        self.answers = list(answers)
+        self.calls = 0
+        self.configuration_error = configuration_error
+
+    def with_structured_output(self, schema, **kwargs):
+        assert schema is InterpretationOutput
+        assert kwargs == {"method": "json_schema", "strict": True, "include_raw": True}
+        if self.configuration_error:
+            raise ValueError("schema rejected")
+        return self
+
+    async def ainvoke(self, _messages):
+        self.calls += 1
+        return self.answers.pop(0)
+
+
+def _valid():
+    return {"raw": None, "parsing_error": None, "parsed": {
+        "interpretation": {"status": "resolved", "operations": [{
+            "kind": "set_schedule", "inputs": {"target_query": "컴네 복습", "date": "2026-09-24", "start": "10:00"},
+        }]},
+    }}
+
+
+@pytest.mark.asyncio
+async def test_parses_schema_checked_result_without_retry():
+    model = StubModel([_valid()])
+    result = await parse_interpretation("컴네 복습 시간표에 넣어줘", {}, model)
+    assert result.operations[0].kind == "set_schedule"
+    assert model.calls == 1
+
+
+@pytest.mark.asyncio
+async def test_invalid_first_result_retries_once_then_stops():
+    invalid = {"raw": None, "parsing_error": ValueError("bad json"), "parsed": None}
+    model = StubModel([invalid, _valid()])
+    result = await parse_interpretation("컴네 복습 시간표에 넣어줘", {}, model)
+    assert result.operations[0].kind == "set_schedule"
+    assert model.calls == 2
+
+    model = StubModel([invalid, invalid])
+    with pytest.raises(InterpretationError) as exc:
+        await parse_interpretation("컴네 복습 시간표에 넣어줘", {}, model)
+    assert exc.value.code == "PARSER_OUTPUT_INVALID"
+    assert exc.value.retry_count == 1
+    assert model.calls == 2
+
+
+@pytest.mark.asyncio
+async def test_schema_error_and_missing_model_do_not_run_business_workflow():
+    with pytest.raises(InterpretationError) as exc:
+        await parse_interpretation("질문", {}, None)
+    assert exc.value.code == "PARSER_UNAVAILABLE"
+
+    model = StubModel([], configuration_error=True)
+    with pytest.raises(InterpretationError) as exc:
+        await parse_interpretation("질문", {}, model)
+    assert exc.value.code == "PARSER_CONFIGURATION_ERROR"
+    assert model.calls == 0
+
+
+@pytest.mark.asyncio
+async def test_refusal_is_not_retried_as_invalid_json():
+    model = StubModel([{"raw": {"refusal": "cannot answer"}, "parsed": None,
+                        "parsing_error": None}])
+    with pytest.raises(InterpretationError) as exc:
+        await parse_interpretation("질문", {}, model)
+    assert exc.value.code == "PARSER_REFUSED"
+    assert model.calls == 1
+
+
+@pytest.mark.asyncio
+@pytest.mark.skipif(not os.getenv("V4_ATOMIC_SMOKE"), reason="opt-in live model call")
+async def test_live_model_accepts_atomic_json_schema():
+    from langchain_openai import ChatOpenAI
+
+    model = ChatOpenAI(
+        model=os.getenv("OPENAI_AGENT_MODEL", "gpt-5.6-luna"),
+        api_key=os.environ["OPENAI_API_KEY"],
+    )
+    result = await parse_interpretation(
+        "갈비탕 메뉴 알려줘",
+        {"reference_now": "2026-09-23T09:00:00+09:00", "timezone": "Asia/Seoul"},
+        model,
+    )
+    assert result.status == "unsupported"

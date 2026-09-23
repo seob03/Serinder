@@ -4,8 +4,61 @@ from __future__ import annotations
 from typing import Any
 from uuid import uuid4
 
+from .interpretation_models import Interpretation, InterpretationOutput
 from .models import REQUEST_ADAPTER, Request, RequestOutput
-from .prompts import request_messages
+from .prompts import interpretation_messages, request_messages
+
+
+class InterpretationError(ValueError):
+    def __init__(self, code: str, *, retry_count: int = 0):
+        self.code = code
+        self.retry_count = retry_count
+        super().__init__(code)
+
+
+def _refused(raw: Any) -> bool:
+    if isinstance(raw, dict):
+        return bool(raw.get("refusal"))
+    return bool(getattr(raw, "additional_kwargs", {}).get("refusal"))
+
+
+async def parse_interpretation(
+    text: str, context: dict[str, Any] | None, model: Any,
+) -> Interpretation:
+    if model is None:
+        raise InterpretationError("PARSER_UNAVAILABLE")
+    try:
+        runnable = model.with_structured_output(
+            InterpretationOutput, method="json_schema", strict=True, include_raw=True,
+        )
+    except (TypeError, ValueError) as exc:
+        raise InterpretationError("PARSER_CONFIGURATION_ERROR") from exc
+
+    messages = interpretation_messages(text, context)
+    for attempt in range(2):
+        try:
+            envelope = await runnable.ainvoke(messages)
+        except (TypeError, ValueError) as exc:
+            # Schema 거부/설정 오류는 입력을 재시도해도 해결되지 않는다.
+            raise InterpretationError("PARSER_CONFIGURATION_ERROR", retry_count=attempt) from exc
+        except TimeoutError as exc:
+            raise InterpretationError("PARSER_TIMEOUT", retry_count=attempt) from exc
+        except Exception as exc:
+            raise InterpretationError("PARSER_CALL_FAILED", retry_count=attempt) from exc
+
+        if isinstance(envelope, dict) and {"raw", "parsed", "parsing_error"} <= set(envelope):
+            if _refused(envelope["raw"]):
+                raise InterpretationError("PARSER_REFUSED", retry_count=attempt)
+            value = envelope["parsed"]
+        else:
+            value = envelope
+        try:
+            return InterpretationOutput.model_validate(value).interpretation
+        except (TypeError, ValueError):
+            if attempt == 1:
+                raise InterpretationError("PARSER_OUTPUT_INVALID", retry_count=1) from None
+            messages = [*messages, {"role": "user", "content": "출력 형식을 맞춰 다시 작성하세요."}]
+    raise InterpretationError("PARSER_OUTPUT_INVALID", retry_count=1)
 
 
 def _structured_value(envelope: Any) -> Any:
@@ -67,4 +120,4 @@ async def parse_request(text: str, context: dict[str, Any] | None, model) -> Req
     return REQUEST_ADAPTER.validate_python(candidate)
 
 
-__all__ = ["parse_request"]
+__all__ = ["InterpretationError", "parse_interpretation", "parse_request"]
