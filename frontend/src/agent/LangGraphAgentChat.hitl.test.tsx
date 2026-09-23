@@ -7,6 +7,7 @@ const fetchMock = vi.fn();
 
 beforeEach(() => {
   fetchMock.mockReset();
+  window.localStorage.clear();
   vi.stubGlobal('fetch', fetchMock);
 });
 
@@ -348,6 +349,62 @@ function sendText(text: string) {
   fireEvent.change(screen.getByLabelText('Serinder AI 질문'), { target: { value: text } });
   fireEvent.click(screen.getByRole('button', { name: '질문 보내기' }));
 }
+
+it('collects atomic clarification as text without approval', async () => {
+  queueResponses(
+    { intent: 'unsupported', answer: '언제로 옮길까요?', status: 'needs_input', threadId: 'atomic-room',
+      metadata: { graphVersion: 'v4', pendingKind: 'fields', interruptId: 'clarify-1',
+        inputSchema: { type: 'fields', fields: [{ name: 'interpretation_answer', label: '추가 설명', type: 'textarea' }] } } },
+    { intent: 'schedule_mutation', answer: '다음 변경을 승인하시겠어요?', status: 'awaiting_approval', threadId: 'atomic-room',
+      metadata: { graphVersion: 'v4', pendingKind: 'approval', interruptId: 'approval-2' } },
+  );
+  render(<LangGraphAgentChat />);
+  fireEvent.click(screen.getByRole('radio', { name: 'v4' }));
+  sendText('컴네 복습 옮겨줘');
+  fireEvent.change(await screen.findByLabelText('추가 설명'), { target: { value: '24일 오전 10시' } });
+  expect(screen.queryByRole('button', { name: '승인' })).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: '입력 완료' }));
+  expect(await screen.findByRole('button', { name: '승인' })).toBeInTheDocument();
+  expect(JSON.parse(fetchMock.mock.calls[1][1].body).resume).toEqual({
+    interruptId: 'clarify-1', fields: { interpretation_answer: '24일 오전 10시' },
+  });
+});
+
+it('keeps scope confirmation separate from write approval and sends a new question without resume', async () => {
+  queueResponses(
+    { intent: 'unsupported', answer: '장보기만 진행할까요?', status: 'needs_input', threadId: 'atomic-room',
+      metadata: { graphVersion: 'v4', pendingKind: 'fields', interruptId: 'scope-1',
+        inputSchema: { type: 'fields', fields: [{ name: 'supported_only', label: '가능한 부분만 진행',
+          type: 'select', options: ['예', '아니오'] }] } } },
+    { intent: 'todo_create', answer: '다음 변경을 승인하시겠어요? 장보기', status: 'awaiting_approval', threadId: 'atomic-room',
+      metadata: { graphVersion: 'v4', pendingKind: 'approval', interruptId: 'approval-2' } },
+    { intent: 'todo_create', answer: 'Todo를 만들었어요.', status: 'completed', threadId: 'atomic-room',
+      metadata: { graphVersion: 'v4' } },
+    { intent: 'planner_list', answer: 'Todo 1개를 찾았어요.', status: 'completed', threadId: 'atomic-room',
+      metadata: { graphVersion: 'v4' } },
+  );
+  render(<LangGraphAgentChat />);
+  fireEvent.click(screen.getByRole('radio', { name: 'v4' }));
+  sendText('장보기 Todo 만들고 갈비탕 메뉴 알려줘');
+  const choice = await screen.findByLabelText('가능한 부분만 진행');
+  expect(choice.tagName).toBe('SELECT');
+  expect(screen.queryByRole('button', { name: '승인' })).not.toBeInTheDocument();
+  fireEvent.change(choice, { target: { value: '예' } });
+  fireEvent.click(screen.getByRole('button', { name: '입력 완료' }));
+  expect(JSON.parse(fetchMock.mock.calls[1][1].body).resume).toEqual({
+    interruptId: 'scope-1', fields: { supported_only: '예' },
+  });
+  fireEvent.click(await screen.findByRole('button', { name: '승인' }));
+  expect(JSON.parse(fetchMock.mock.calls[2][1].body).resume).toEqual({
+    interruptId: 'approval-2', approved: true,
+  });
+  expect(await screen.findByText('Todo를 만들었어요.')).toBeInTheDocument();
+  sendText('이번 주 Todo 보여줘');
+  expect(await screen.findByText('Todo 1개를 찾았어요.')).toBeInTheDocument();
+  expect(JSON.parse(fetchMock.mock.calls[3][1].body)).toEqual({
+    question: '이번 주 Todo 보여줘', threadId: 'atomic-room', engine: 'v4',
+  });
+});
 
 it.each(['todo', 'notice'])('resumes v3 %s selection, fields, approval and shows a partial result', async (selectionType) => {
   queueResponses(

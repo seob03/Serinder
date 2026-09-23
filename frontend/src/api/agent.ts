@@ -14,7 +14,7 @@ export type AgentIntent =
 
 export type AgentStatus = 'completed' | 'needs_input' | 'awaiting_approval' | 'cancelled' | 'error';
 
-export type AgentFieldType = 'text' | 'date' | 'time' | 'number' | 'textarea';
+export type AgentFieldType = 'text' | 'date' | 'time' | 'number' | 'textarea' | 'select';
 
 export interface AgentFieldSpec {
   name: string;
@@ -26,6 +26,7 @@ export interface AgentFieldSpec {
   min?: number;
   max?: number;
   step?: number;
+  options?: string[];
 }
 
 export interface AgentInputPreset {

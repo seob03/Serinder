@@ -739,7 +739,7 @@ function getInputSchema(response: AgentResponse): AgentInputSchema | null {
     field && typeof field === 'object'
       && typeof (field as AgentFieldSpec).name === 'string'
       && typeof (field as AgentFieldSpec).label === 'string'
-      && ['text', 'date', 'time', 'number', 'textarea'].includes((field as AgentFieldSpec).type),
+      && ['text', 'date', 'time', 'number', 'textarea', 'select'].includes((field as AgentFieldSpec).type),
   ));
   if (fields.length === 0) return null;
   const presets = Array.isArray(candidate.presets)
@@ -818,12 +818,32 @@ function AgentFieldsForm({ formId, schema, disabled, onSubmit }: {
       {schema.fields.map((field) => <label key={field.name} className="agent-field" htmlFor={`agent-field-${formId}-${field.name}`}>
         <span>{field.label}</span>
         {field.placeholder && <small>{field.placeholder}</small>}
-        <input
+        {field.type === 'select' ? <select
           id={`agent-field-${formId}-${field.name}`}
           name={field.name}
           aria-label={field.label}
           disabled={disabled}
-          type={field.type === 'textarea' ? 'text' : field.type}
+          value={values[field.name] || ''}
+          required={field.required !== false}
+          onChange={(event) => setValues((current) => ({ ...current, [field.name]: event.target.value }))}
+        >
+          <option value="">선택해 주세요</option>
+          {(field.options || []).map((option) => <option key={option} value={option}>{option}</option>)}
+        </select> : field.type === 'textarea' ? <textarea
+          id={`agent-field-${formId}-${field.name}`}
+          name={field.name}
+          aria-label={field.label}
+          disabled={disabled}
+          value={values[field.name] || ''}
+          placeholder={field.placeholder}
+          required={field.required !== false}
+          onChange={(event) => setValues((current) => ({ ...current, [field.name]: event.target.value }))}
+        /> : <input
+          id={`agent-field-${formId}-${field.name}`}
+          name={field.name}
+          aria-label={field.label}
+          disabled={disabled}
+          type={field.type}
           value={values[field.name] || ''}
           placeholder={field.placeholder}
           required={field.required !== false}
@@ -831,7 +851,7 @@ function AgentFieldsForm({ formId, schema, disabled, onSubmit }: {
           max={field.max}
           step={field.step}
           onChange={(event) => setValues((current) => ({ ...current, [field.name]: event.target.value }))}
-        />
+        />}
       </label>)}
     </div>
     <button className="agent-fields-submit" type="submit" disabled={disabled}>입력 완료</button>
