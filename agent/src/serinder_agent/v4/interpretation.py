@@ -17,11 +17,7 @@ from .registry import WORKFLOWS
 
 
 # 등록된 타입과 실제 gather/prepare 경로는 다를 수 있다.
-CONNECTED_KINDS = frozenset({
-    "list_todos", "list_schedule", "list_notices", "search_notices",
-    "create_todo", "update_todo", "delete_todo", "set_schedule",
-    "move_schedule", "resize_schedule", "clear_schedule",
-})
+CONNECTED_KINDS = frozenset(kind for kind, spec in WORKFLOWS.items() if spec.connected)
 
 
 class InterpretationDecision(StrictModel):

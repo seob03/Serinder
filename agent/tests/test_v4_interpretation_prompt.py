@@ -1,4 +1,6 @@
 from serinder_agent.v4.prompts import interpretation_messages
+from serinder_agent.v4.interpretation import CONNECTED_KINDS
+from serinder_agent.v4.registry import WORKFLOWS
 
 
 def test_interpretation_prompt_preserves_question_and_server_time():
@@ -12,3 +14,13 @@ def test_interpretation_prompt_preserves_question_and_server_time():
     assert "2026-09-23T09:00:00+09:00" in messages[1].content
     assert "secret" not in messages[1].content
     assert "untrusted" not in messages[1].content
+
+
+def test_registered_atomic_kinds_share_prompt_guidance_and_connection_flags():
+    policy = interpretation_messages("질문")[0].content
+    assert CONNECTED_KINDS == frozenset(
+        kind for kind, spec in WORKFLOWS.items() if spec.connected
+    )
+    for kind, spec in WORKFLOWS.items():
+        assert spec.interpretation_hint
+        assert f"{kind}: {spec.interpretation_hint}" in policy
