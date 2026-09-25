@@ -141,12 +141,13 @@ export function LangGraphAgentChat({ threadSidebarMount }: {
       return;
     }
     const generation = ++requestGeneration.current;
+    const exchangeId = ++exchangeSequence.current;
 
     loadingRef.current = true;
     hasSentRef.current = true;
     setLoading(true);
     setError('');
-    setExchanges((current) => [...current, { id: generation, question: submitted }]);
+    setExchanges((current) => [...current, { id: exchangeId, question: submitted }]);
     setQuestion('');
     try {
       const response = await askSerinderAgent(submitted, options);
@@ -158,7 +159,7 @@ export function LangGraphAgentChat({ threadSidebarMount }: {
         setThreads((current) => upsertThread(current, response.threadId!, submitted));
       }
       setExchanges((current) => current.map((exchange) => (
-        exchange.id === generation ? { ...exchange, response } : exchange
+        exchange.id === exchangeId ? { ...exchange, response } : exchange
       )));
     } catch (cause) {
       if (generation !== requestGeneration.current) return;
@@ -166,7 +167,7 @@ export function LangGraphAgentChat({ threadSidebarMount }: {
         ? cause.message
         : '답변을 가져오지 못했어요. 다시 시도해 주세요.';
       setExchanges((current) => current.map((exchange) => (
-        exchange.id === generation ? { ...exchange, error: message } : exchange
+        exchange.id === exchangeId ? { ...exchange, error: message } : exchange
       )));
       setError(message);
     } finally {
@@ -181,6 +182,7 @@ export function LangGraphAgentChat({ threadSidebarMount }: {
     const submitted = value.trim();
     if (!submitted || loadingRef.current || roomLoading) return;
     const generation = ++requestGeneration.current;
+    const exchangeId = ++exchangeSequence.current;
     const comparisonId = crypto.randomUUID();
     const pendingComparison: AgentComparison = {
       comparisonId,
@@ -196,7 +198,7 @@ export function LangGraphAgentChat({ threadSidebarMount }: {
     setLoading(true);
     setComparisonLoading(true);
     setError('');
-    setExchanges([{ id: generation, question: submitted, comparison: pendingComparison }]);
+    setExchanges([{ id: exchangeId, question: submitted, comparison: pendingComparison }]);
     setQuestion('');
 
     const runEngine = async (targetEngine: AgentEngine): Promise<AgentComparisonOutcome> => {
@@ -228,7 +230,7 @@ export function LangGraphAgentChat({ threadSidebarMount }: {
       const outcome = await runEngine(targetEngine);
       if (generation === requestGeneration.current) {
         setExchanges((current) => current.map((exchange) => {
-          if (exchange.id !== generation || !exchange.comparison) return exchange;
+          if (exchange.id !== exchangeId || !exchange.comparison) return exchange;
           return {
             ...exchange,
             comparison: {
@@ -300,7 +302,7 @@ export function LangGraphAgentChat({ threadSidebarMount }: {
       const restored = exchangesFromMessages(messages);
       activeResponseRef.current = restored[restored.length - 1]?.response;
       setExchanges(restored);
-      exchangeSequence.current = messages.length;
+      exchangeSequence.current = restored.length;
     } catch (cause) {
       if (generation !== requestGeneration.current) return;
       setError(cause instanceof AgentRequestError ? cause.message : '대화 기록을 불러오지 못했어요.');
@@ -319,6 +321,7 @@ export function LangGraphAgentChat({ threadSidebarMount }: {
       setActiveThreadId(room.threadId);
       setThreads((current) => [room, ...current.filter((item) => item.threadId !== room.threadId)]);
       setExchanges([]);
+      exchangeSequence.current = 0;
       setQuestion('');
       setError('');
       requestGeneration.current += 1;
@@ -396,6 +399,7 @@ export function LangGraphAgentChat({ threadSidebarMount }: {
     setLoading(false);
     setActiveThreadId(undefined);
     setExchanges([]);
+    exchangeSequence.current = 0;
     setError('');
     setEngine(next);
     window.localStorage.setItem(AGENT_ENGINE_STORAGE_KEY, next);
@@ -578,7 +582,7 @@ function exchangesFromMessages(messages: AgentChatMessage[]): AgentExchange[] {
   const exchanges: AgentExchange[] = [];
   for (const message of messages) {
     if (message.role === 'human') {
-      exchanges.push({ id: ++exchangeIdSeed, question: message.content });
+      exchanges.push({ id: exchanges.length + 1, question: message.content });
       continue;
     }
     if (message.role !== 'ai' || exchanges.length === 0) continue;
@@ -587,8 +591,6 @@ function exchangesFromMessages(messages: AgentChatMessage[]): AgentExchange[] {
   }
   return exchanges;
 }
-
-let exchangeIdSeed = 0;
 
 function responseFromMessage(message: AgentChatMessage): AgentResponse | undefined {
   const raw = message.payload;
