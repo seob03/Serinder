@@ -46,15 +46,14 @@ it('switches between global workspaces and exposes the current location', () => 
   expect(screen.getByRole('heading', { name: 'Serinder AI', level: 2 })).toBeInTheDocument();
   expect(screen.getByRole('button', { name: 'Serinder AI 안내' })).toBeInTheDocument();
   expect(screen.getByRole('tooltip', { name: 'Serinder AI 안내 내용' }))
-    .toHaveTextContent('질문을 분류한 뒤 필요한 조회 도구만 실행해요.');
+    .toHaveTextContent('공지와 일정에서 필요한 정보를 찾아드려요.');
   expect(document.querySelector('.context-description')).not.toBeInTheDocument();
   expect(agent).toHaveAttribute('aria-current', 'page');
 
   fireEvent.click(integrations);
   expect(screen.getByRole('heading', { name: '연동 관리', level: 1 })).toBeInTheDocument();
-  expect(screen.getByRole('button', { name: '연동 관리 안내' })).toBeInTheDocument();
-  expect(screen.getByRole('tooltip', { name: '연동 관리 안내 내용' }))
-    .toHaveTextContent('외부 일정과 검색 자료를 한곳에서 관리해요.');
+  expect(screen.getByRole('button', { name: 'eCampus 일정 연결 열기' })).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: '검색 자료 가져오기 열기' })).toBeInTheDocument();
   expect(document.querySelector('.context-description')).not.toBeInTheDocument();
   expect(integrations).toHaveAttribute('aria-current', 'page');
   expect(screen.getByText('student@serinder.dev')).toBeInTheDocument();

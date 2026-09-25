@@ -25,7 +25,7 @@ import { WeeklyItemDialog } from './WeeklyItemDialog';
 import { ItemContextMenu } from './ItemContextMenu';
 import { ChevronIcon } from './Icons';
 import { ConfirmDialog } from './ConfirmDialog';
-import type { CalendarMode } from './CalendarModeTabs';
+import { CalendarModeTabs, type CalendarMode } from './CalendarModeTabs';
 import {
   clampSidebarWidth, DEFAULT_SIDEBAR_WIDTH, MAX_SIDEBAR_WIDTH, MIN_SIDEBAR_WIDTH,
   readSidebarWidth, SIDEBAR_WIDTH_STORAGE_KEY,
@@ -56,7 +56,14 @@ export function DashboardPage({ mode, onModeChange, weekStart: controlledWeekSta
   const [todoLibrary, setTodoLibrary] = useState<CalendarItem[]>([]);
   const [recurringSchedules, setRecurringSchedules] = useState<RecurringSchedule[]>([]);
   const [dataRevision, setDataRevision] = useState(0);
-  const [leftPanelOpen, setLeftPanelOpen] = useState(true);
+  const [leftPanelOpen, setLeftPanelOpen] = useState(() => window.innerWidth > 720);
+  const [compactCalendar, setCompactCalendar] = useState(() => window.innerWidth <= 900);
+  useEffect(() => {
+    const update = () => setCompactCalendar(window.innerWidth <= 900);
+    window.addEventListener('resize', update);
+    return () => window.removeEventListener('resize', update);
+  }, []);
+  const [dayPanelOpen, setDayPanelOpen] = useState(() => window.innerWidth > 900);
   const [leftPanelWidth, setLeftPanelWidth] = useState(readSidebarWidth);
   const [resizingLeftPanel, setResizingLeftPanel] = useState(false);
   const [selectedItem, setSelectedItem] = useState<CalendarItem | null>(null);
@@ -560,6 +567,7 @@ export function DashboardPage({ mode, onModeChange, weekStart: controlledWeekSta
 
   function selectItem(item: CalendarItem, renderedDate = seoulDateKey(item.startsAt)) {
     setSelectedItem(item);
+    setDayPanelOpen(true);
     setCreating(false);
     setLibraryCreating(false);
     setSelectedDate(renderedDate);
@@ -643,65 +651,14 @@ export function DashboardPage({ mode, onModeChange, weekStart: controlledWeekSta
   }
 
   const layoutClass = `dashboard-layout ${leftPanelVisible ? 'left-panel-open' : 'left-panel-closed'} ${
-    calendarView === 'week' ? 'weekly-focus' : 'right-panel-open'}`;
+    calendarView === 'week' ? 'weekly-focus' : dayPanelOpen ? 'right-panel-open' : 'right-panel-closed'}`;
 
   const layoutStyle = {
     '--left-panel-width': leftPanelVisible ? `${leftPanelWidth}px` : '2.6rem',
   } as CSSProperties;
 
-  return <><div className={layoutClass} style={layoutStyle}
-    data-sidebar-resizing={resizingLeftPanel}>
-    <div className="dashboard-left">
-      <PanelToggle side="left" expanded={leftPanelVisible} controls="dashboard-sidebar"
-        onToggle={() => setLeftPanelVisible(!leftPanelVisible)} />
-      <div id="dashboard-sidebar" className="sidebar-shell" data-open={leftPanelVisible}
-        aria-hidden={!leftPanelVisible} inert={!leftPanelVisible}>
-        <Sidebar folders={folders} todos={todoLibrary} railControl={railControl}
-        onCreateTodo={beginLibraryTodo} onCreateFolder={addFolder} onUpdateFolder={changeFolder}
-        onDeleteFolder={removeFolder} onMoveTodo={moveToLibrary} onReorderTodoItems={reorderLibrary}
-        onReorderFolders={reorderFolders}
-        interactionResetKey={calendarView}
-        calendarMode={calendarView} onCalendarModeChange={changeCalendarMode}
-        recurringSchedules={recurringSchedules} onCreateRecurring={addRecurring}
-        onUpdateRecurring={changeRecurring} onDeleteRecurring={removeRecurring}
-        palette={palette} onAddColor={addPaletteColor} onUpdateColor={changePaletteColor}
-        onDeleteColor={removePaletteColor}
-        onSelectTodo={selectItem} onTodoContextMenu={showContextMenu} /></div>
-      {leftPanelVisible && <div className="sidebar-resize-handle" role="separator"
-        aria-label="캘린더 사이드바 너비 조절" aria-orientation="vertical"
-        aria-valuemin={MIN_SIDEBAR_WIDTH} aria-valuemax={MAX_SIDEBAR_WIDTH}
-        aria-valuenow={leftPanelWidth} tabIndex={0}
-        onPointerDown={startSidebarResize} onDoubleClick={() => setLeftPanelWidth(DEFAULT_SIDEBAR_WIDTH)}
-        onKeyDown={resizeSidebarWithKeyboard} />}
-    </div>
-    <main className="dashboard-main">
-      {calendarView === 'month' ? <CalendarBoard month={month} items={items} selectedDate={selectedDate}
-        onPrevious={() => setMonth(new Date(month.getFullYear(), month.getMonth() - 1, 1))}
-        onNext={() => setMonth(new Date(month.getFullYear(), month.getMonth() + 1, 1))}
-        onToday={() => { setMonth(dateFromKey(`${todayKey.slice(0, 7)}-01`)); setSelectedDate(todayKey); }}
-        onExpandWeek={() => {
-          changeWeekStart(startOfWeekKey(selectedDate));
-          changeCalendarMode('week');
-          clearTransientPanels();
-        }}
-        onContextMenu={showContextMenu}
-        onDropItem={(itemKey, date) => void moveDroppedTodo(itemKey, date)}
-        onSelectDate={(date) => { setSelectedDate(date); setSelectedItem(null); setCreating(false); }}
-        onSelectItem={selectItem} /> : <WeekBoard weekStart={weekStart} items={items} selectedDate={selectedDate}
-        onPrevious={() => changeWeekStart((current) => addDaysToDateKey(current, -7))}
-        onNext={() => changeWeekStart((current) => addDaysToDateKey(current, 7))}
-        onThisWeek={() => {
-          changeWeekStart(startOfWeekKey(todayKey)); setSelectedDate(todayKey);
-        }}
-        onToggle={(item) => void toggleCompletion(item)}
-        onCreate={(date) => { setSelectedDate(date); setSelectedItem(null); setCreating(true); }}
-        onDropItem={(itemKey, date) => void moveDroppedTodo(itemKey, date)}
-        onContextMenu={showContextMenu}
-        onReorder={(draggedKey, date, insertionIndex) => void reorderDay(draggedKey, date, insertionIndex)}
-        onSelectDate={(date) => { setSelectedDate(date); setSelectedItem(null); setCreating(false); }}
-        onSelectItem={selectItem} />}
-    </main>
-    {calendarView === 'month' && <div className="dashboard-right">
+  const dayPanel = <div className="dashboard-right">
+      <button type="button" className="day-panel-close" onClick={() => setDayPanelOpen(false)} aria-label="날짜 상세 닫기">닫기 ×</button>
       <div id="dashboard-selected-day">{creating ? <TodoEditor selectedDate={selectedDate} courses={courses}
         palette={palette} onAddColor={addPaletteColor} onUpdateColor={changePaletteColor}
         onDeleteColor={removePaletteColor} onSave={saveTodo} onClose={() => setCreating(false)} />
@@ -719,8 +676,73 @@ export function DashboardPage({ mode, onModeChange, weekStart: controlledWeekSta
           onReorder={(draggedKey, insertionIndex) => void reorderDay(draggedKey, selectedDate, insertionIndex)}
           onContextMenu={showContextMenu}
           onSelect={selectItem} onCreate={() => { setCreating(true); setSelectedItem(null); }} />}</div>
-    </div>}
+    </div>;
+
+  return <><div className={layoutClass} style={layoutStyle}
+    data-sidebar-resizing={resizingLeftPanel}>
+    <div className="dashboard-left">
+      <PanelToggle side="left" expanded={leftPanelVisible} controls="dashboard-sidebar"
+        onToggle={() => setLeftPanelVisible(!leftPanelVisible)} />
+      <div id="dashboard-sidebar" className="sidebar-shell" data-open={leftPanelVisible}
+        aria-hidden={!leftPanelVisible} inert={!leftPanelVisible}>
+        <Sidebar folders={folders} todos={todoLibrary} railControl={railControl}
+        onCreateTodo={beginLibraryTodo} onCreateFolder={addFolder} onUpdateFolder={changeFolder}
+        onDeleteFolder={removeFolder} onMoveTodo={moveToLibrary} onReorderTodoItems={reorderLibrary}
+        onReorderFolders={reorderFolders}
+        interactionResetKey={calendarView}
+        recurringSchedules={recurringSchedules} onCreateRecurring={addRecurring}
+        onUpdateRecurring={changeRecurring} onDeleteRecurring={removeRecurring}
+        palette={palette} onAddColor={addPaletteColor} onUpdateColor={changePaletteColor}
+        onDeleteColor={removePaletteColor}
+        onSelectTodo={selectItem} onTodoContextMenu={showContextMenu} /></div>
+      {leftPanelVisible && <div className="sidebar-resize-handle" role="separator"
+        aria-label="캘린더 사이드바 너비 조절" aria-orientation="vertical"
+        aria-valuemin={MIN_SIDEBAR_WIDTH} aria-valuemax={MAX_SIDEBAR_WIDTH}
+        aria-valuenow={leftPanelWidth} tabIndex={0}
+        onPointerDown={startSidebarResize} onDoubleClick={() => setLeftPanelWidth(DEFAULT_SIDEBAR_WIDTH)}
+        onKeyDown={resizeSidebarWithKeyboard} />}
+    </div>
+    <main className="dashboard-main">
+      <div className="calendar-workspace-toolbar">
+        <CalendarModeTabs value={calendarView} onChange={changeCalendarMode} />
+        {calendarView === 'month' && <button className="day-panel-toggle" type="button" aria-expanded={dayPanelOpen}
+          aria-controls="dashboard-selected-day" onClick={() => setDayPanelOpen(!dayPanelOpen)}>
+          {dayPanelOpen ? '날짜 상세 접기' : '날짜 상세 보기'}
+        </button>}
+      </div>
+      {calendarView === 'month' ? <CalendarBoard month={month} items={items} selectedDate={selectedDate}
+        onPrevious={() => setMonth(new Date(month.getFullYear(), month.getMonth() - 1, 1))}
+        onNext={() => setMonth(new Date(month.getFullYear(), month.getMonth() + 1, 1))}
+        onToday={() => { setMonth(dateFromKey(`${todayKey.slice(0, 7)}-01`)); setSelectedDate(todayKey); }}
+        onExpandWeek={() => {
+          changeWeekStart(startOfWeekKey(selectedDate));
+          changeCalendarMode('week');
+          clearTransientPanels();
+        }}
+        onContextMenu={showContextMenu}
+        onDropItem={(itemKey, date) => void moveDroppedTodo(itemKey, date)}
+        onSelectDate={(date) => { setDayPanelOpen(true); setSelectedDate(date); setSelectedItem(null); setCreating(false); }}
+        onSelectItem={selectItem} /> : <WeekBoard weekStart={weekStart} items={items} selectedDate={selectedDate}
+        onPrevious={() => changeWeekStart((current) => addDaysToDateKey(current, -7))}
+        onNext={() => changeWeekStart((current) => addDaysToDateKey(current, 7))}
+        onThisWeek={() => {
+          changeWeekStart(startOfWeekKey(todayKey)); setSelectedDate(todayKey);
+        }}
+        onToggle={(item) => void toggleCompletion(item)}
+        onCreate={(date) => { setSelectedDate(date); setSelectedItem(null); setCreating(true); }}
+        onDropItem={(itemKey, date) => void moveDroppedTodo(itemKey, date)}
+        onContextMenu={showContextMenu}
+        onReorder={(draggedKey, date, insertionIndex) => void reorderDay(draggedKey, date, insertionIndex)}
+        onSelectDate={(date) => { setDayPanelOpen(true); setSelectedDate(date); setSelectedItem(null); setCreating(false); }}
+        onSelectItem={selectItem} />}
+    </main>
+    {calendarView === 'month' && dayPanelOpen && !compactCalendar && dayPanel}
+
   </div>
+  {calendarView === 'month' && dayPanelOpen && compactCalendar && <WeeklyItemDialog
+    label="날짜 상세" className="date-detail-dialog" onClose={() => setDayPanelOpen(false)}>
+    {dayPanel}
+  </WeeklyItemDialog>}
   {calendarView === 'week' && (creating || selectedItem) && <WeeklyItemDialog
     label={creating ? '주간 새 할 일' : '주간 일정 편집'} returnFocusLabel={weeklyAddLabel(selectedDate)}
     onClose={closeWeeklyDialog}>

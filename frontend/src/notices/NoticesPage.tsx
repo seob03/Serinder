@@ -13,6 +13,21 @@ export function NoticesPage({ railControl }: { railControl?: ReactNode } = {}) {
   const [courseId, setCourseId] = useState<string>('all');
   const [selectedId, setSelectedId] = useState('');
   const requestGenerationRef = useRef(0);
+  const [compact, setCompact] = useState(() => window.innerWidth <= 900);
+  const [detailOpen, setDetailOpen] = useState(false);
+  const selectedRowRef = useRef<HTMLButtonElement | null>(null);
+  const detailHeadingRef = useRef<HTMLButtonElement | null>(null);
+
+  useEffect(() => {
+    const update = () => setCompact(window.innerWidth <= 900);
+    window.addEventListener('resize', update);
+    return () => window.removeEventListener('resize', update);
+  }, []);
+
+  useEffect(() => {
+    if (compact && detailOpen) detailHeadingRef.current?.focus();
+    else if (compact) selectedRowRef.current?.focus({ preventScroll: true });
+  }, [compact, detailOpen]);
 
   const loadNotices = useCallback(async (showLoading: boolean) => {
     const requestGeneration = ++requestGenerationRef.current;
@@ -53,7 +68,7 @@ export function NoticesPage({ railControl }: { railControl?: ReactNode } = {}) {
   const selected = visibleNotices.find((notice) => notice.id === selectedId) ?? visibleNotices[0];
 
   return <div className="workspace-layout notices-workspace">
-    <aside className="workspace-context-panel notice-filters" aria-label="공지 필터">
+    <aside className="workspace-context-panel notice-filters" aria-label="공지 필터" hidden={compact && detailOpen}>
       {railControl}
       <header className="context-panel-header">
         <div className="context-eyebrow-row">
@@ -85,6 +100,11 @@ export function NoticesPage({ railControl }: { railControl?: ReactNode } = {}) {
       </section>
       <section className="notice-course-filters" aria-labelledby="notice-course-filter-title">
         <h3 id="notice-course-filter-title">강좌</h3>
+        <select className="notice-course-select" aria-label="강좌 선택" value={courseId}
+          onChange={(event) => setCourseId(event.target.value)}>
+          <option value="all">모든 강좌</option>
+          {courses.map((course) => <option key={course.id} value={course.id}>{course.label}</option>)}
+        </select>
         <FilterButton label="모든 강좌" active={courseId === 'all'} onClick={() => setCourseId('all')} />
         {courses.map((course) => <FilterButton key={course.id} label={course.label}
           active={courseId === course.id} onClick={() => setCourseId(course.id)} />)}
@@ -93,7 +113,7 @@ export function NoticesPage({ railControl }: { railControl?: ReactNode } = {}) {
 
     <main className="workspace-main notice-center">
       <div className="notice-content-grid">
-        <section className="notice-list" aria-label="공지 목록">
+        <section className="notice-list" aria-label="공지 목록" hidden={compact && detailOpen}>
           {loading && <div className="workspace-empty-state" role="status">
             <strong>공지 불러오는 중</strong>
             <span>저장된 eCampus 공지를 확인하고 있어요.</span>
@@ -104,7 +124,7 @@ export function NoticesPage({ railControl }: { railControl?: ReactNode } = {}) {
           </div>}
           {!loading && !loadError && visibleNotices.map((notice) => <NoticeCard key={notice.id} notice={notice}
             selected={notice.id === selected?.id}
-            onSelect={() => setSelectedId(notice.id)} />)}
+            onSelect={(element) => { selectedRowRef.current = element; setSelectedId(notice.id); setDetailOpen(true); }} />)}
           {!loading && !loadError && visibleNotices.length === 0 && <div className="workspace-empty-state">
             <strong>{notices.length === 0 ? '저장된 공지가 없어요.' : '조건에 맞는 공지가 없어요.'}</strong>
             <span>{notices.length === 0
@@ -112,7 +132,9 @@ export function NoticesPage({ railControl }: { railControl?: ReactNode } = {}) {
               : '필터를 바꾸면 다른 공지를 확인할 수 있어요.'}</span>
           </div>}
         </section>
-        <div className="notice-detail-stack">
+        <div className="notice-detail-stack" hidden={compact && !detailOpen}>
+          {compact && detailOpen && <button ref={detailHeadingRef} className="notice-back-button" type="button"
+            aria-label="공지 목록으로 돌아가기" onClick={() => setDetailOpen(false)}>← 공지 목록</button>}
           {!loading && !loadError && selected && <NoticeDetail notice={selected} />}
         </div>
       </div>
@@ -132,10 +154,9 @@ function FilterButton({ label, active, onClick }: {
 }
 
 function NoticeCard({ notice, selected, onSelect }: {
-  notice: EcampusNotice; selected: boolean; onSelect(): void;
+  notice: EcampusNotice; selected: boolean; onSelect(element: HTMLButtonElement): void;
 }) {
-  return <button className="notice-card" type="button" data-selected={selected} onClick={onSelect}>
-    <span className="notice-card-meta">공지</span>
+  return <button className="notice-card" type="button" data-selected={selected} aria-pressed={selected} onClick={(event) => onSelect(event.currentTarget)}>
     <strong>{notice.title}</strong>
     <span className="notice-card-course">{notice.courseName}</span>
     <span className="notice-card-summary">{summarize(notice.body)}</span>

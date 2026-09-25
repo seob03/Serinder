@@ -2,6 +2,10 @@ import { AuthPage } from './auth/AuthPage';
 import { AuthProvider, useAuth } from './auth/AuthProvider';
 import { AppShell } from './shell/AppShell';
 import './styles/app.css';
+import './styles/ui-refresh.css';
+import './notices/workspace-refresh.css';
+import './scheduler/scheduler-refresh.css';
+import './dashboard/calendar-refresh.css';
 
 function Application() {
   const { user, loading, logout } = useAuth();

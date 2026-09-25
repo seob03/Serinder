@@ -27,7 +27,7 @@ import {
 } from './schedulerLayout';
 
 const DRAG_TYPE = 'application/x-serinder-scheduler-item';
-const SLOT_HEIGHT = 54;
+
 const DAY_NAMES = ['일', '월', '화', '수', '목', '금', '토'];
 
 interface WeeklySchedulerProps {
@@ -61,7 +61,19 @@ interface DropPreview {
 }
 
 export function WeeklyScheduler(props: WeeklySchedulerProps) {
-  const [trayOpen, setTrayOpen] = useState(true);
+  const [density, setDensity] = useState<'compact' | 'comfortable'>('compact');
+  const slotHeight = density === 'compact' ? 36 : 54;
+  const [isMobile, setIsMobile] = useState(() => window.innerWidth <= 720);
+  const [trayOpen, setTrayOpen] = useState(() => window.innerWidth > 720);
+  useEffect(() => {
+    const update = () => {
+      const mobile = window.innerWidth <= 720;
+      setIsMobile(mobile);
+      if (mobile) setTrayOpen(false);
+    };
+    window.addEventListener('resize', update);
+    return () => window.removeEventListener('resize', update);
+  }, []);
   const [dragState, setDragState] = useState<SchedulerDragState | null>(null);
   const dragStateRef = useRef<SchedulerDragState | null>(null);
   const [trayActive, setTrayActive] = useState(false);
@@ -95,7 +107,7 @@ export function WeeklyScheduler(props: WeeklySchedulerProps) {
       : 0;
     const next = {
       key: itemKey(item), duration,
-      grabOffsetMinutes: pointerOffset / SLOT_HEIGHT * SCHEDULER_SLOT_MINUTES,
+      grabOffsetMinutes: pointerOffset / slotHeight * SCHEDULER_SLOT_MINUTES,
       fromGrid,
       item,
     };
@@ -160,7 +172,11 @@ export function WeeklyScheduler(props: WeeklySchedulerProps) {
   ].filter(Boolean).join(' ');
 
   return <div className={`weekly-scheduler${trayOpen ? '' : ' is-tray-collapsed'}`}
-    style={{ '--scheduler-sidebar-width': `${sidebarWidth}px` } as CSSProperties}
+    style={{ '--scheduler-sidebar-width': `${sidebarWidth}px`,
+      '--scheduler-slot-height': `${slotHeight}px`, '--scheduler-hour-height': `${slotHeight * 2}px`,
+      '--scheduler-grid-height': `${(SCHEDULER_END_MINUTES - SCHEDULER_START_MINUTES) / 30 * slotHeight}px`,
+    } as CSSProperties}
+    data-density={density}
     data-sidebar-resizing={resizingSidebar}
     onDragStart={(event) => {
       if (dragStateRef.current) return;
@@ -192,6 +208,7 @@ export function WeeklyScheduler(props: WeeklySchedulerProps) {
         aria-controls="scheduler-tray" aria-expanded={trayOpen}
         onClick={() => setTrayOpen((open) => !open)}>
         <ChevronIcon direction={trayOpen ? 'left' : 'right'} />
+        {isMobile && <span>미배치 Todo {unplanned.length}개 {trayOpen ? '접기' : '펼치기'}</span>}
       </button>
 
       {trayOpen ? <>
@@ -205,7 +222,7 @@ export function WeeklyScheduler(props: WeeklySchedulerProps) {
           </div>
           <h2>Todo 시간표</h2>
         </header>
-        <CalendarModeTabs value={props.mode} onChange={props.onModeChange} />
+        {!isMobile && <CalendarModeTabs value={props.mode} onChange={props.onModeChange} />}
         <header className="scheduler-tray-heading">
           <div><span className="eyebrow">UNSCHEDULED</span><h2>미배치 Todo</h2></div>
           <div className="scheduler-tray-meta">
@@ -245,10 +262,16 @@ export function WeeklyScheduler(props: WeeklySchedulerProps) {
       onDoubleClick={() => setSidebarWidth(DEFAULT_SIDEBAR_WIDTH)} onKeyDown={resizeSidebarWithKeyboard} />}
 
     <section className="scheduler-grid-section" aria-label="주간 시간표">
+      {(isMobile || !trayOpen) && <div className="scheduler-main-modes"><CalendarModeTabs value={props.mode} onChange={props.onModeChange} /></div>}
       <header className="week-board-toolbar week-navigation-header scheduler-week-header">
         <WeekNavigator label={rangeLabel}
           onPrevious={props.onPreviousWeek} onCurrent={props.onCurrentWeek} onNext={props.onNextWeek} />
+        <div className="scheduler-density" role="group" aria-label="시간표 간격">
+          <button type="button" aria-pressed={density === 'compact'} onClick={() => setDensity('compact')}>촘촘하게</button>
+          <button type="button" aria-pressed={density === 'comfortable'} onClick={() => setDensity('comfortable')}>여유롭게</button>
+        </div>
       </header>
+      <p className="scheduler-purpose">실제로 할 시간을 배치하세요. Todo의 마감일은 그대로 유지돼요.</p>
       <div className="scheduler-scroll">
         <div className="scheduler-surface">
           <div className="scheduler-day-headers">
@@ -263,10 +286,10 @@ export function WeeklyScheduler(props: WeeklySchedulerProps) {
             <div className="scheduler-time-axis">
               {timeLabels().map(({ minute, label }) => <span key={minute}
                 className={minute === SCHEDULER_START_MINUTES ? 'is-first' : minute === SCHEDULER_END_MINUTES ? 'is-last' : ''}
-                style={{ top: minuteOffset(minute) }}>{label}</span>)}
+                style={{ top: minuteOffset(minute, slotHeight) }}>{label}</span>)}
             </div>
             <div className="scheduler-days">
-              {props.weekDates.map((date) => <DayLane key={date} date={date} today={today}
+              {props.weekDates.map((date) => <DayLane key={date} date={date} today={today} slotHeight={slotHeight}
                 items={planned.filter((item) => item.plannedStartAt && seoulDateKey(item.plannedStartAt) === date)}
                 preview={dropPreview?.date === date ? dropPreview : null}
                 dragState={dragState}
@@ -286,7 +309,7 @@ export function WeeklyScheduler(props: WeeklySchedulerProps) {
                   const start = minutesFromPlannedInstant(item.plannedStartAt);
                   props.onUpdatePlan(item, buildPlan(date, start, minutes - start));
                 }} />)}
-              {todayLine(props.weekDates, today)}
+              {todayLine(props.weekDates, today, slotHeight)}
             </div>
           </div>
         </div>
@@ -311,9 +334,9 @@ function UnplannedCard({ item, today, onSelect, onDragStart, onDragEnd }: {
   </button>;
 }
 
-function DayLane({ date, today, items, preview, dragState, onDrop, onPreview, onDragStart, onDragEnd,
+function DayLane({ date, today, slotHeight, items, preview, dragState, onDrop, onPreview, onDragStart, onDragEnd,
   onSelect, onResize }: {
-  date: string; today: string; items: CalendarItem[]; preview: DropPreview | null;
+  date: string; today: string; slotHeight: number; items: CalendarItem[]; preview: DropPreview | null;
   dragState: SchedulerDragState | null;
   onDrop(event: DragEvent<HTMLDivElement>, minutes: number): void;
   onPreview(preview: DropPreview | null): void;
@@ -351,7 +374,7 @@ function DayLane({ date, today, items, preview, dragState, onDrop, onPreview, on
     const rect = event.currentTarget.getBoundingClientRect();
     const pointerY = Number.isFinite(event.clientY) ? event.clientY : rect.top;
     const pointerMinutes = SCHEDULER_START_MINUTES
-      + ((pointerY - rect.top) / SLOT_HEIGHT) * SCHEDULER_SLOT_MINUTES;
+      + ((pointerY - rect.top) / slotHeight) * SCHEDULER_SLOT_MINUTES;
     const start = planStartFromPointer(pointerMinutes, dragState.grabOffsetMinutes, dragState.duration);
     return { date, start, duration: dragState.duration, color: '#7b2336' };
   }
@@ -373,14 +396,15 @@ function DayLane({ date, today, items, preview, dragState, onDrop, onPreview, on
       if (next) onDrop(event, next.start);
     }}>
     {preview && <div className="scheduler-drop-preview" aria-label="배치 미리보기"
-      style={{ top: minuteOffset(preview.start), height: preview.duration / 30 * SLOT_HEIGHT }} />}
+      style={{ top: minuteOffset(preview.start, slotHeight), height: preview.duration / 30 * slotHeight }} />}
     {items.map((item) => {
       const { start, end, duration } = plannedMinutesRange(item.plannedStartAt!, item.plannedEndAt!);
       const overdue = isOverdue(item, date);
       const position = layout.get(itemKey(item)) ?? { lane: 0, laneCount: 1 };
       const width = 100 / position.laneCount;
       return <div key={itemKey(item)}
-        className={`scheduler-block${overdue ? ' is-overdue' : ''}`}
+        className={`scheduler-block${overdue ? ' is-overdue' : ''}${duration <= 30 ? ' is-short' : ''}`}
+        title={`${item.title} · 실행 ${timeText(start)}–${timeText(end)} · 마감 ${deadlineKey(item)}`}
         role="button" tabIndex={0} aria-label={`${item.title} 상세보기`}
         onClick={(event) => {
           if (resizeClickSuppressed.current) {
@@ -398,7 +422,7 @@ function DayLane({ date, today, items, preview, dragState, onDrop, onPreview, on
         draggable onDragStart={(event) => onDragStart(item, event)} onDragEnd={onDragEnd}
         style={{
           '--item-color': item.color,
-          top: minuteOffset(start), height: Math.max(SLOT_HEIGHT, duration / 30 * SLOT_HEIGHT),
+          top: minuteOffset(start, slotHeight), height: Math.max(slotHeight, duration / 30 * slotHeight),
           left: `calc(${position.lane * width}% + 0.2rem)`,
           width: `calc(${width}% - 0.4rem)`,
         } as CSSProperties}>
@@ -409,15 +433,15 @@ function DayLane({ date, today, items, preview, dragState, onDrop, onPreview, on
         {overdue
           ? <small className="scheduler-block-warning">마감 이후 계획</small>
           : <small className="scheduler-block-course">{item.courseName ?? '미분류•기타'}</small>}
-        <ResizeHandle item={item} start={start} end={end} onResize={onResize}
+        <ResizeHandle slotHeight={slotHeight} item={item} start={start} end={end} onResize={onResize}
           onResizeStart={beginResize} onResizeEnd={finishResize} onResizeCancel={cancelResize} />
       </div>;
     })}
   </div>;
 }
 
-function ResizeHandle({ item, start, end, onResize, onResizeStart, onResizeEnd, onResizeCancel }: {
-  item: CalendarItem; start: number; end: number; onResize(item: CalendarItem, endMinutes: number): void;
+function ResizeHandle({ slotHeight, item, start, end, onResize, onResizeStart, onResizeEnd, onResizeCancel }: {
+  slotHeight: number; item: CalendarItem; start: number; end: number; onResize(item: CalendarItem, endMinutes: number): void;
   onResizeStart(): void; onResizeEnd(): void; onResizeCancel(): void;
 }) {
   function begin(event: PointerEvent<HTMLButtonElement>) {
@@ -427,9 +451,9 @@ function ResizeHandle({ item, start, end, onResize, onResizeStart, onResizeEnd, 
     const block = event.currentTarget.parentElement;
     const move = (pointer: globalThis.PointerEvent) => {
       const pointerY = Number.isFinite(pointer.clientY) ? pointer.clientY : originY;
-      const delta = Math.round((pointerY - originY) / SLOT_HEIGHT) * 30;
+      const delta = Math.round((pointerY - originY) / slotHeight) * 30;
       block?.style.setProperty('height',
-        `${Math.max(SLOT_HEIGHT, (Math.max(start + 30, end + delta) - start) / 30 * SLOT_HEIGHT)}px`);
+        `${Math.max(slotHeight, (Math.max(start + 30, end + delta) - start) / 30 * slotHeight)}px`);
     };
     const cleanup = () => {
       window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', finish);
@@ -437,7 +461,7 @@ function ResizeHandle({ item, start, end, onResize, onResizeStart, onResizeEnd, 
     };
     const finish = (pointer: globalThis.PointerEvent) => {
       const pointerY = Number.isFinite(pointer.clientY) ? pointer.clientY : originY;
-      const delta = Math.round((pointerY - originY) / SLOT_HEIGHT) * 30;
+      const delta = Math.round((pointerY - originY) / slotHeight) * 30;
       onResize(item, Math.min(SCHEDULER_END_MINUTES, Math.max(start + 30, end + delta)));
       cleanup();
       onResizeEnd();
@@ -454,7 +478,7 @@ function ResizeHandle({ item, start, end, onResize, onResizeStart, onResizeEnd, 
 }
 
 function itemKey(item: CalendarItem) { return `${item.type}:${item.id}`; }
-function minuteOffset(minutes: number) { return (minutes - SCHEDULER_START_MINUTES) / 30 * SLOT_HEIGHT; }
+function minuteOffset(minutes: number, slotHeight: number) { return (minutes - SCHEDULER_START_MINUTES) / 30 * slotHeight; }
 function timeText(minutes: number) {
   if (minutes === 24 * 60) return '24:00';
   return `${String(Math.floor(minutes / 60)).padStart(2, '0')}:${String(minutes % 60).padStart(2, '0')}`;
@@ -479,7 +503,7 @@ function deadlineKey(item: CalendarItem) {
 }
 function ddayForItem(item: CalendarItem, today: string) { return ddayLabel(deadlineKey(item), today); }
 function isOverdue(item: CalendarItem, plannedDate: string) { return plannedDate > deadlineKey(item); }
-function todayLine(weekDates: string[], today: string) {
+function todayLine(weekDates: string[], today: string, slotHeight: number) {
   const dayIndex = weekDates.indexOf(today);
   if (dayIndex < 0) return null;
   const now = new Date();
@@ -488,5 +512,5 @@ function todayLine(weekDates: string[], today: string) {
   const hour = Math.floor(minutes / 100); const minute = minutes % 100; const value = hour * 60 + minute;
   if (value < SCHEDULER_START_MINUTES || value > SCHEDULER_END_MINUTES) return null;
   return <span className="scheduler-now-line" aria-label="현재 시각"
-    style={{ top: minuteOffset(value), left: `${dayIndex / 7 * 100}%`, width: `${100 / 7}%` }} />;
+    style={{ top: minuteOffset(value, slotHeight), left: `${dayIndex / 7 * 100}%`, width: `${100 / 7}%` }} />;
 }

@@ -51,9 +51,7 @@ it('does not mix course filters or course colors into the todo library sidebar',
 });
 
 it('keeps only calendar-specific controls in the contextual sidebar', () => {
-  const onCalendarModeChange = vi.fn();
-  render(<Sidebar calendarMode="month"
-    onCalendarModeChange={onCalendarModeChange} />);
+  render(<Sidebar />);
 
   expect(screen.getByRole('heading', { name: 'Todo 캘린더' })).toBeInTheDocument();
   const help = screen.getByRole('button', { name: 'Todo 캘린더 안내' });
@@ -68,6 +66,5 @@ it('keeps only calendar-specific controls in the contextual sidebar', () => {
   expect(screen.queryByRole('button', { name: '모든 일정' })).not.toBeInTheDocument();
   expect(screen.queryByRole('button', { name: '남은 일정' })).not.toBeInTheDocument();
 
-  fireEvent.click(screen.getByRole('button', { name: '주간 달력' }));
-  expect(onCalendarModeChange).toHaveBeenCalledWith('week');
+  expect(screen.queryByRole('group', { name: 'Todo 보기 방식' })).not.toBeInTheDocument();
 });

@@ -885,3 +885,35 @@ function libraryCardTitles() {
   return Array.from(document.querySelectorAll<HTMLElement>('[data-library-card="true"]'))
     .map((card) => card.getAttribute('aria-label'));
 }
+
+it('reopens a collapsed date panel when selecting another calendar day', async () => {
+  render(<DashboardPage />);
+  await screen.findByRole('heading', { name: '7월 14일 일정' });
+  fireEvent.click(screen.getByRole('button', { name: '날짜 상세 접기' }));
+  expect(screen.queryByRole('heading', { name: '7월 14일 일정' })).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: '2026년 7월 15일 선택' }));
+  expect(screen.getByRole('heading', { name: '7월 15일 일정' })).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: '날짜 상세 접기' })).toHaveAttribute('aria-expanded', 'true');
+});
+
+it('treats compact date details as a keyboard modal and returns focus to the selected date', async () => {
+  vi.stubGlobal('innerWidth', 390);
+  render(<DashboardPage />);
+  const trigger = await screen.findByRole('button', { name: '2026년 7월 15일 선택' });
+  trigger.focus();
+  fireEvent.click(trigger);
+  const dialog = screen.getByRole('dialog', { name: '날짜 상세' });
+  expect(dialog).toHaveAttribute('aria-modal', 'true');
+  expect(screen.getByRole('button', { name: '날짜 상세 닫기' })).toHaveFocus();
+  expect(document.querySelector('.dashboard-layout')).toHaveAttribute('inert');
+  const controls = within(dialog).getAllByRole('button');
+  controls.at(-1)!.focus();
+  fireEvent.keyDown(document, { key: 'Tab' });
+  expect(controls[0]).toHaveFocus();
+  fireEvent.keyDown(document, { key: 'Tab', shiftKey: true });
+  expect(controls.at(-1)).toHaveFocus();
+  fireEvent.keyDown(document, { key: 'Escape' });
+  expect(screen.queryByRole('dialog', { name: '날짜 상세' })).not.toBeInTheDocument();
+  await waitFor(() => expect(trigger).toHaveFocus());
+  expect(document.querySelector('.dashboard-layout')).not.toHaveAttribute('inert');
+});

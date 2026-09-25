@@ -3,7 +3,6 @@ import type { CalendarItem, RecurringSchedule, RecurringScheduleInput, TodoColor
 import { ContextHelp } from '../shell/ContextHelp';
 import { RecurringSchedules } from './RecurringSchedules';
 import { TodoLibrary } from './TodoLibrary';
-import { CalendarModeTabs, type CalendarMode } from './CalendarModeTabs';
 
 interface SidebarProps {
   folders?: TodoFolder[];
@@ -26,8 +25,6 @@ interface SidebarProps {
   onUpdateColor?(id: string, label: string, color: string): Promise<void> | void;
   onDeleteColor?(id: string): Promise<void> | void;
   onTodoContextMenu?(item: CalendarItem, x: number, y: number): void;
-  calendarMode?: CalendarMode;
-  onCalendarModeChange?(mode: CalendarMode): void;
   railControl?: ReactNode;
 }
 
@@ -47,8 +44,7 @@ export function Sidebar(props: SidebarProps) {
         </div>
         <h2>Todo 캘린더</h2>
       </header>
-      <CalendarModeTabs value={props.calendarMode ?? 'month'}
-        onChange={(mode) => props.onCalendarModeChange?.(mode)} />
+
       <div className="sidebar-library-divider" />
       <TodoLibrary folders={folders} items={todos}
         onCreateTodo={() => props.onCreateTodo?.()}

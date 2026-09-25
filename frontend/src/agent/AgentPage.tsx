@@ -12,7 +12,7 @@ export function AgentPage({ railControl }: { railControl?: ReactNode } = {}) {
         <div className="context-eyebrow-row">
           <p className="eyebrow">AI WORKSPACE</p>
           <ContextHelp id="agent-context-tooltip" label="Serinder AI 안내">
-            질문을 분류한 뒤 필요한 조회 도구만 실행해요.
+            공지와 일정에서 필요한 정보를 찾아드려요.
           </ContextHelp>
         </div>
         <h2>Serinder AI</h2>

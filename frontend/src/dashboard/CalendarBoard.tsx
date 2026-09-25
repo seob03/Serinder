@@ -22,6 +22,7 @@ export function CalendarBoard(props: CalendarBoardProps) {
   const [hoveredDate, setHoveredDate] = useState<string | null>(null);
   const { month, items, selectedDate } = props;
   const days = monthCells(month);
+  const today = seoulDateKey(new Date().toISOString());
 
   useEffect(() => {
     const start = (event: globalThis.DragEvent) => {
@@ -54,14 +55,14 @@ export function CalendarBoard(props: CalendarBoardProps) {
     <div className="weekday-row" aria-hidden="true">
       {['일', '월', '화', '수', '목', '금', '토'].map((day) => <span key={day}>{day}</span>)}
     </div>
-    <div className="month-grid">
+    <div className="month-grid" style={{ '--month-weeks': days.length / 7 } as React.CSSProperties}>
       {days.map((date) => {
         const key = localDateKey(date);
         const dayItems = itemsForDate(items, key);
         const chips = monthChips(dayItems);
         const outside = date.getMonth() !== month.getMonth();
         return <div key={key} aria-label={`${key} Todo 놓기`}
-          className={`day-cell${outside ? ' outside-month' : ''}${key === selectedDate ? ' selected-day' : ''}${hoveredDate === key ? ' is-drop-hovered' : ''}`}
+          className={`day-cell${outside ? ' outside-month' : ''}${key === today ? ' is-today' : ''}${key === selectedDate ? ' selected-day' : ''}${hoveredDate === key ? ' is-drop-hovered' : ''}`}
           data-drop-eligible={todoDragging} data-drop-hovered={hoveredDate === key}
           onDragEnter={(event) => {
             if (!todoDragging && !hasCalendarDrag(event.dataTransfer)) return;
@@ -99,7 +100,7 @@ export function CalendarBoard(props: CalendarBoardProps) {
               }}
               onClick={() => chip.item ? props.onSelectItem(chip.item) : props.onSelectDate(key)}>
               <OverflowTitle text={chip.title} /></button>)}
-            {chips.length > 3 && <span className="overflow-count">외 {chips.length - 3}개</span>}
+            {chips.length > 3 && <button className="overflow-count" type="button" aria-label={`${key} 숨겨진 일정 ${chips.length - 3}개 보기`} onClick={() => props.onSelectDate(key)}>외 {chips.length - 3}개</button>}
           </div>
         </div>;
       })}
@@ -196,5 +197,7 @@ export function itemOccursOnDate(item: CalendarItem, date: string) {
 function monthCells(month: Date) {
   const first = new Date(month.getFullYear(), month.getMonth(), 1);
   const start = new Date(month.getFullYear(), month.getMonth(), 1 - first.getDay());
-  return Array.from({ length: 42 }, (_, index) => new Date(start.getFullYear(), start.getMonth(), start.getDate() + index));
+  const lastDay = new Date(month.getFullYear(), month.getMonth() + 1, 0).getDate();
+  const cellCount = Math.ceil((first.getDay() + lastDay) / 7) * 7;
+  return Array.from({ length: cellCount }, (_, index) => new Date(start.getFullYear(), start.getMonth(), start.getDate() + index));
 }
