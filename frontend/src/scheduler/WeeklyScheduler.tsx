@@ -222,7 +222,6 @@ export function WeeklyScheduler(props: WeeklySchedulerProps) {
           </div>
           <h2>Todo 시간표</h2>
         </header>
-        {!isMobile && <CalendarModeTabs value={props.mode} onChange={props.onModeChange} />}
         <header className="scheduler-tray-heading">
           <div><span className="eyebrow">UNSCHEDULED</span><h2>미배치 Todo</h2></div>
           <div className="scheduler-tray-meta">
@@ -262,8 +261,8 @@ export function WeeklyScheduler(props: WeeklySchedulerProps) {
       onDoubleClick={() => setSidebarWidth(DEFAULT_SIDEBAR_WIDTH)} onKeyDown={resizeSidebarWithKeyboard} />}
 
     <section className="scheduler-grid-section" aria-label="주간 시간표">
-      {(isMobile || !trayOpen) && <div className="scheduler-main-modes"><CalendarModeTabs value={props.mode} onChange={props.onModeChange} /></div>}
-      <header className="week-board-toolbar week-navigation-header scheduler-week-header">
+      <header className="week-board-toolbar week-navigation-header scheduler-week-header scheduler-main-toolbar">
+        <div className="scheduler-main-modes"><CalendarModeTabs value={props.mode} onChange={props.onModeChange} /></div>
         <WeekNavigator label={rangeLabel}
           onPrevious={props.onPreviousWeek} onCurrent={props.onCurrentWeek} onNext={props.onNextWeek} />
         <div className="scheduler-density" role="group" aria-label="시간표 간격">

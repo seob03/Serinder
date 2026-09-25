@@ -658,7 +658,7 @@ export function DashboardPage({ mode, onModeChange, weekStart: controlledWeekSta
   } as CSSProperties;
 
   const dayPanel = <div className="dashboard-right">
-      <button type="button" className="day-panel-close" onClick={() => setDayPanelOpen(false)} aria-label="날짜 상세 닫기">닫기 ×</button>
+      {compactCalendar && <button type="button" className="day-panel-close" onClick={() => setDayPanelOpen(false)} aria-label="날짜 상세 닫기">닫기 ×</button>}
       <div id="dashboard-selected-day">{creating ? <TodoEditor selectedDate={selectedDate} courses={courses}
         palette={palette} onAddColor={addPaletteColor} onUpdateColor={changePaletteColor}
         onDeleteColor={removePaletteColor} onSave={saveTodo} onClose={() => setCreating(false)} />

@@ -66,3 +66,13 @@ it('starts with a compact mobile tray while keeping calendar modes available', (
     expect(screen.getAllByRole('button', { name: '시간 배치' })).toHaveLength(1);
   } finally { Object.defineProperty(window, 'innerWidth', { configurable: true, value: width }); }
 });
+
+it('keeps calendar modes in the main toolbar while the desktop tray is open', () => {
+  render(<WeeklyScheduler weekDates={['2026-09-20','2026-09-21','2026-09-22','2026-09-23','2026-09-24','2026-09-25','2026-09-26']}
+    items={[]} loading={false} error="" mode="placement" onModeChange={vi.fn()} onPreviousWeek={vi.fn()}
+    onCurrentWeek={vi.fn()} onNextWeek={vi.fn()} onSelectItem={vi.fn()} onUpdatePlan={vi.fn()} />);
+
+  const placementMode = screen.getByRole('button', { name: '시간 배치' });
+  expect(placementMode.closest('.scheduler-main-toolbar')).toBeInTheDocument();
+  expect(document.querySelector('.scheduler-tray .calendar-mode-tabs')).not.toBeInTheDocument();
+});
