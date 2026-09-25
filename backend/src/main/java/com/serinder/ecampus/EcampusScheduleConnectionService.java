@@ -2,21 +2,35 @@ package com.serinder.ecampus;
 
 import com.serinder.calendarsubscription.CalendarSubscriptionResponse;
 import com.serinder.calendarsubscription.CalendarSubscriptionService;
+import com.serinder.ecampus.rag.EcampusContentCollector;
+import com.serinder.ecampus.rag.EcampusCourseDiscoveryException;
+import com.serinder.ecampus.rag.parser.EcampusCourseLink;
+import java.util.List;
 import java.util.UUID;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 
 @Service
 public class EcampusScheduleConnectionService {
+    private static final Logger log = LoggerFactory.getLogger(
+            EcampusScheduleConnectionService.class);
     private final EcampusAuthenticator authenticator;
     private final EcampusCalendarExportClient calendarExport;
+    private final EcampusContentCollector contentCollector;
+    private final EcampusCourseCatalog courseCatalog;
     private final CalendarSubscriptionService subscriptions;
 
     public EcampusScheduleConnectionService(
             EcampusAuthenticator authenticator,
             EcampusCalendarExportClient calendarExport,
+            EcampusContentCollector contentCollector,
+            EcampusCourseCatalog courseCatalog,
             CalendarSubscriptionService subscriptions) {
         this.authenticator = authenticator;
         this.calendarExport = calendarExport;
+        this.contentCollector = contentCollector;
+        this.courseCatalog = courseCatalog;
         this.subscriptions = subscriptions;
     }
 
@@ -24,6 +38,14 @@ public class EcampusScheduleConnectionService {
             UUID userId, String studentId, String password) {
         try (EcampusHttpSession session = authenticator.authenticate(studentId, password)) {
             EcampusCalendarExport exported = calendarExport.download(session);
+            try {
+                List<EcampusCourseLink> courses = contentCollector.discoverCourses(session);
+                courseCatalog.remember(userId, courses);
+            } catch (EcampusCourseDiscoveryException exception) {
+                log.warn(
+                        "ecampus-schedule stage=course-discovery result=fallback reason={}",
+                        exception.getCode());
+            }
             CalendarSubscriptionResponse connected = subscriptions.connect(
                     userId, exported.subscriptionUrl(), exported.content());
             return new EcampusScheduleConnectionResponse(

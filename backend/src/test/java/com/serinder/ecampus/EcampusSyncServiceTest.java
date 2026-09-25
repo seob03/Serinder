@@ -18,6 +18,7 @@ import com.serinder.ecampus.rag.EcampusContentCollector;
 import com.serinder.ecampus.rag.EcampusRagIndexer;
 import com.serinder.ecampus.rag.EcampusSourceType;
 import com.serinder.ecampus.rag.IndexingResult;
+import com.serinder.ecampus.rag.parser.EcampusCourseLink;
 import java.net.URI;
 import java.time.Instant;
 import java.util.List;
@@ -33,6 +34,8 @@ import org.slf4j.LoggerFactory;
 class EcampusScheduleConnectionServiceTest {
     @Mock EcampusAuthenticator authenticator;
     @Mock EcampusCalendarExportClient calendarExport;
+    @Mock EcampusContentCollector contentCollector;
+    @Mock EcampusCourseCatalog courseCatalog;
     @Mock CalendarSubscriptionService subscriptions;
     @Mock EcampusHttpSession session;
 
@@ -42,7 +45,7 @@ class EcampusScheduleConnectionServiceTest {
     @BeforeEach
     void setUp() {
         service = new EcampusScheduleConnectionService(
-                authenticator, calendarExport, subscriptions);
+                authenticator, calendarExport, contentCollector, courseCatalog, subscriptions);
         userId = UUID.randomUUID();
     }
 
@@ -53,12 +56,18 @@ class EcampusScheduleConnectionServiceTest {
                 new byte[] {1, 2, 3}, URI.create("https://example.test/export.ics?token=secret"));
         when(authenticator.authenticate("22010000", "pw")).thenReturn(session);
         when(calendarExport.download(session)).thenReturn(exported);
+        List<EcampusCourseLink> courses = List.of(new EcampusCourseLink(
+                "3210",
+                "Capstone디자인(산학협력프로젝트)",
+                URI.create("https://ecampus.sejong.ac.kr/course/view.php?id=3210")));
+        when(contentCollector.discoverCourses(session)).thenReturn(courses);
         when(subscriptions.connect(userId, exported.subscriptionUrl(), exported.content()))
                 .thenReturn(subscriptionResponse(12, refreshedAt));
 
         EcampusScheduleConnectionResponse response = service.connect(userId, "22010000", "pw");
 
         assertThat(response).isEqualTo(new EcampusScheduleConnectionResponse(12, true, refreshedAt));
+        verify(courseCatalog).remember(userId, courses);
         verify(subscriptions).connect(userId, exported.subscriptionUrl(), exported.content());
         verify(session).close();
     }
@@ -73,7 +82,7 @@ class EcampusScheduleConnectionServiceTest {
                         () -> service.connect(userId, "22010000", "pw"))
                 .isSameAs(failure);
 
-        verifyNoInteractions(calendarExport, subscriptions);
+        verifyNoInteractions(calendarExport, contentCollector, courseCatalog, subscriptions);
     }
 
     @Test
@@ -88,7 +97,7 @@ class EcampusScheduleConnectionServiceTest {
                 .isSameAs(failure);
 
         verify(session).close();
-        verifyNoInteractions(subscriptions);
+        verifyNoInteractions(contentCollector, courseCatalog, subscriptions);
     }
 
     @Test
@@ -98,6 +107,7 @@ class EcampusScheduleConnectionServiceTest {
         IllegalStateException failure = new IllegalStateException("subscription failure");
         when(authenticator.authenticate("22010000", "pw")).thenReturn(session);
         when(calendarExport.download(session)).thenReturn(exported);
+        when(contentCollector.discoverCourses(session)).thenReturn(List.of());
         when(subscriptions.connect(userId, exported.subscriptionUrl(), exported.content()))
                 .thenThrow(failure);
 
@@ -105,6 +115,27 @@ class EcampusScheduleConnectionServiceTest {
                         () -> service.connect(userId, "22010000", "pw"))
                 .isSameAs(failure);
 
+        verify(session).close();
+    }
+
+    @Test
+    void dashboardDiscoveryFailureStillConnectsDownloadedSchedule() {
+        Instant refreshedAt = Instant.parse("2026-08-02T00:00:00Z");
+        EcampusCalendarExport exported = new EcampusCalendarExport(
+                new byte[] {1, 2, 3}, URI.create("https://example.test/export.ics?token=secret"));
+        when(authenticator.authenticate("22010000", "pw")).thenReturn(session);
+        when(calendarExport.download(session)).thenReturn(exported);
+        when(contentCollector.discoverCourses(session))
+                .thenThrow(new com.serinder.ecampus.rag.EcampusCourseDiscoveryException(
+                        "DASHBOARD_FETCH_FAILED"));
+        when(subscriptions.connect(userId, exported.subscriptionUrl(), exported.content()))
+                .thenReturn(subscriptionResponse(12, refreshedAt));
+
+        EcampusScheduleConnectionResponse response = service.connect(userId, "22010000", "pw");
+
+        assertThat(response).isEqualTo(new EcampusScheduleConnectionResponse(12, true, refreshedAt));
+        verifyNoInteractions(courseCatalog);
+        verify(subscriptions).connect(userId, exported.subscriptionUrl(), exported.content());
         verify(session).close();
     }
 

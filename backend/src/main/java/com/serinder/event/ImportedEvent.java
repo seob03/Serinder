@@ -35,6 +35,15 @@ public class ImportedEvent {
     @Column(columnDefinition = "text")
     private String description;
 
+    @Column(name = "display_title", length = 500)
+    private String displayTitle;
+
+    @Column(name = "title_evidence", columnDefinition = "text")
+    private String titleEvidence;
+
+    @Column(name = "title_enrichment_attempted", nullable = false)
+    private boolean titleEnrichmentAttempted;
+
     @Column(name = "starts_at", nullable = false)
     private Instant startsAt;
 
@@ -102,6 +111,9 @@ public class ImportedEvent {
             Instant sourceLastModified,
             UUID importId,
             Instant now) {
+        boolean titleInputChanged = !Objects.equals(this.summary, summary)
+                || !Objects.equals(this.description, description)
+                || !Objects.equals(this.sourceLastModified, sourceLastModified);
         boolean changed = !Objects.equals(this.courseId, courseId)
                 || !Objects.equals(this.summary, summary)
                 || !Objects.equals(this.description, description)
@@ -119,6 +131,22 @@ public class ImportedEvent {
         this.sourceStatus = SourceStatus.ACTIVE;
         this.lastSeenImportId = importId;
         this.updatedAt = now;
+        if (titleInputChanged) {
+            this.displayTitle = null;
+            this.titleEvidence = null;
+            this.titleEnrichmentAttempted = false;
+        }
+        return changed;
+    }
+
+    public boolean applyTitleEnrichment(String displayTitle, String titleEvidence, Instant now) {
+        boolean changed = !this.titleEnrichmentAttempted
+                || !Objects.equals(this.displayTitle, displayTitle)
+                || !Objects.equals(this.titleEvidence, titleEvidence);
+        this.displayTitle = displayTitle;
+        this.titleEvidence = titleEvidence;
+        this.titleEnrichmentAttempted = true;
+        this.updatedAt = now;
         return changed;
     }
 
@@ -133,6 +161,12 @@ public class ImportedEvent {
     public String getSourceUid() { return sourceUid; }
     public String getSummary() { return summary; }
     public String getDescription() { return description; }
+    public String getDisplayTitle() { return displayTitle; }
+    public String getTitleEvidence() { return titleEvidence; }
+    public boolean isTitleEnrichmentAttempted() { return titleEnrichmentAttempted; }
+    public String getEffectiveTitle() {
+        return displayTitle == null || displayTitle.isBlank() ? summary : displayTitle;
+    }
     public Instant getStartsAt() { return startsAt; }
     public Instant getEndsAt() { return endsAt; }
     public boolean isAllDay() { return allDay; }

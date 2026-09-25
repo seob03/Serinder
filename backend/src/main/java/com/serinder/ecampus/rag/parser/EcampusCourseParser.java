@@ -16,7 +16,6 @@ import org.jsoup.nodes.Document;
 import org.jsoup.nodes.Element;
 
 public final class EcampusCourseParser {
-
     public List<EcampusCourseLink> parseCourseLinks(String html, URI pageUri) {
         Document page = Jsoup.parse(html, pageUri.toString());
         Map<String, EcampusCourseLink> courses = new LinkedHashMap<>();

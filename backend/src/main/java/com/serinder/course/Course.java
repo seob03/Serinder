@@ -50,6 +50,16 @@ public class Course {
         this.updatedAt = now;
     }
 
+    public boolean rename(String name, String normalizedName, Instant now) {
+        if (this.name.equals(name) && this.normalizedName.equals(normalizedName)) {
+            return false;
+        }
+        this.name = name;
+        this.normalizedName = normalizedName;
+        this.updatedAt = now;
+        return true;
+    }
+
     public UUID getId() { return id; }
     public UUID getUserId() { return userId; }
     public String getName() { return name; }

@@ -182,7 +182,7 @@ public class CalendarItemService {
     public static CalendarItemResponse event(ImportedEvent event, Course course, EventState state) {
         int baselineOrder = state == null ? 0 : state.getDisplayOrder();
         return new CalendarItemResponse(
-                "IMPORTED_EVENT", event.getId(), event.getSummary(), event.getStartsAt(), event.getStartsAt(),
+                "IMPORTED_EVENT", event.getId(), event.getEffectiveTitle(), event.getStartsAt(), event.getStartsAt(),
                 event.getEndsAt(),
                 event.isAllDay(), state != null && state.isCompleted(), state == null ? null : state.getCompletedAt(),
                 course.getColor(), course.getId(), course.getName(),
@@ -221,7 +221,7 @@ public class CalendarItemService {
         TodoFolder folder = placement == null || placement.getFolderId() == null
                 ? null : folders.findByIdAndUserId(placement.getFolderId(), userId).orElse(null);
         return new CalendarItemResponse(
-                "IMPORTED_EVENT", event.getId(), event.getSummary(), effectiveStart, event.getStartsAt(),
+                "IMPORTED_EVENT", event.getId(), event.getEffectiveTitle(), effectiveStart, event.getStartsAt(),
                 event.getEndsAt(),
                 event.isAllDay(), state != null && state.isCompleted(), state == null ? null : state.getCompletedAt(),
                 course.getColor(), course.getId(), course.getName(),

@@ -1,6 +1,7 @@
 package com.serinder.ecampus.rag;
 
 import com.serinder.ecampus.EcampusHttpSession;
+import com.serinder.ecampus.EcampusHttpException;
 import com.serinder.ecampus.EcampusProperties;
 import com.serinder.ecampus.rag.parser.AssignmentDocumentParser;
 import com.serinder.ecampus.rag.parser.EcampusActivityLink;
@@ -62,13 +63,7 @@ public final class EcampusContentCollector {
     }
 
     public ContentCollectionResult collect(EcampusHttpSession session) {
-        String dashboard = fetchHtml(
-                session, requireSameOrigin(properties.dashboardUrl()), "DASHBOARD_FETCH_FAILED");
-        List<EcampusCourseLink> courses = courseParser.parseCourseLinks(
-                dashboard, properties.dashboardUrl()).stream().limit(MAX_COURSES).toList();
-        log.info(
-                "ecampus-content stage=course-discovery result=success courses={}",
-                courses.size());
+        List<EcampusCourseLink> courses = discoverCourses(session);
         List<CollectedDocument> documents = new ArrayList<>();
         List<ContentCollectionFailure> failures = new ArrayList<>();
         Map<String, EcampusActivityLink> activities = new LinkedHashMap<>();
@@ -87,6 +82,34 @@ public final class EcampusContentCollector {
         collectDocuments(session, activities, documents, failures);
         logCollectionSummary(documents, failures);
         return new ContentCollectionResult(documents, failures);
+    }
+
+    public List<EcampusCourseLink> discoverCourses(EcampusHttpSession session) {
+        try {
+            URI dashboardUrl = koreanDashboardUrl();
+            String dashboard = fetchHtml(
+                    session,
+                    requireSameOrigin(dashboardUrl),
+                    "DASHBOARD_FETCH_FAILED");
+            List<EcampusCourseLink> courses = courseParser.parseCourseLinks(
+                    dashboard, dashboardUrl).stream().limit(MAX_COURSES).toList();
+            log.info(
+                    "ecampus-content stage=course-discovery result=success courses={}",
+                    courses.size());
+            return courses;
+        } catch (CollectionException exception) {
+            throw new EcampusCourseDiscoveryException(
+                    exception.reasonCode(), exception);
+        } catch (EcampusHttpException exception) {
+            throw new EcampusCourseDiscoveryException(
+                    "DASHBOARD_FETCH_FAILED", exception);
+        }
+    }
+
+    private URI koreanDashboardUrl() {
+        URI dashboardUrl = properties.dashboardUrl();
+        String separator = dashboardUrl.getRawQuery() == null ? "?" : "&";
+        return URI.create(dashboardUrl + separator + "lang=ko");
     }
 
     public ContentCollectionResult collectNotices(EcampusHttpSession session) {

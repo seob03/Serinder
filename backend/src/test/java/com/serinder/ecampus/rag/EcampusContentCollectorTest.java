@@ -1,6 +1,7 @@
 package com.serinder.ecampus.rag;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.spi.ILoggingEvent;
@@ -31,6 +32,7 @@ class EcampusContentCollectorTest {
     private final Set<String> requestedPaths = ConcurrentHashMap.newKeySet();
     private final Set<String> requestedTargets = ConcurrentHashMap.newKeySet();
     private final AtomicBoolean outsideRequested = new AtomicBoolean();
+    private final AtomicBoolean dashboardFailure = new AtomicBoolean();
     private final AtomicReference<String> noticeReferer = new AtomicReference<>();
     private final AtomicReference<String> noticeUserAgent = new AtomicReference<>();
     private final AtomicReference<String> noticeAcceptLanguage = new AtomicReference<>();
@@ -200,6 +202,38 @@ class EcampusContentCollectorTest {
                         "/mod/vod/view.php");
     }
 
+    @Test
+    void discoversCourseIdsAndNamesFromDashboardWithoutTraversingCourses() {
+        EcampusContentCollector collector = new EcampusContentCollector(properties());
+
+        java.util.List<com.serinder.ecampus.rag.parser.EcampusCourseLink> courses;
+        try (EcampusHttpSession session = EcampusHttpSession.create(Duration.ofSeconds(2))) {
+            courses = collector.discoverCourses(session);
+        }
+
+        assertThat(courses).containsExactly(
+                new com.serinder.ecampus.rag.parser.EcampusCourseLink(
+                        "10", "테스트 과목 A", baseUri.resolve("/course/view.php?id=10")),
+                new com.serinder.ecampus.rag.parser.EcampusCourseLink(
+                        "20", "테스트 과목 B", baseUri.resolve("/course/view.php?id=20")));
+        assertThat(requestedPaths)
+                .containsExactly("/dashboard.php")
+                .doesNotContain("/course/view.php");
+        assertThat(requestedTargets).containsExactly("/dashboard.php?lang=ko");
+    }
+
+    @Test
+    void wrapsDashboardHttpFailureAsCourseDiscoveryFailure() {
+        dashboardFailure.set(true);
+        EcampusContentCollector collector = new EcampusContentCollector(properties());
+
+        try (EcampusHttpSession session = EcampusHttpSession.create(Duration.ofSeconds(2))) {
+            assertThatThrownBy(() -> collector.discoverCourses(session))
+                    .isInstanceOf(EcampusCourseDiscoveryException.class)
+                    .hasMessage("DASHBOARD_FETCH_FAILED");
+        }
+    }
+
     private EcampusProperties properties() {
         return new EcampusProperties(
                 baseUri.resolve("/portal"),
@@ -219,10 +253,16 @@ class EcampusContentCollectorTest {
         requestedPaths.add(path);
         requestedTargets.add(exchange.getRequestURI().toString());
         switch (path) {
-            case "/dashboard.php" -> respond(exchange, 200, """
-                    <a class="course-link" href="/course/view.php?id=10">테스트 과목 A</a>
-                    <a class="course-link" href="/course/view.php?id=20">테스트 과목 B</a>
-                    """);
+            case "/dashboard.php" -> {
+                if (dashboardFailure.get()) {
+                    respond(exchange, 500, "dashboard unavailable");
+                } else {
+                    respond(exchange, 200, """
+                            <a class="course-link" href="/course/view.php?id=10">테스트 과목 A</a>
+                            <a class="course-link" href="/course/view.php?id=20">테스트 과목 B</a>
+                            """);
+                }
+            }
             case "/course/view.php" -> {
                 String query = exchange.getRequestURI().getQuery();
                 if ("id=10".equals(query)) {

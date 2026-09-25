@@ -50,6 +50,34 @@ class EcampusDocumentParserTest {
     }
 
     @Test
+    void preservesDashboardCourseMetadataNeededForCalendarMatching() {
+        String html = """
+                <a href="/course/view.php?id=32377">
+                  <span class="course-title">
+                    Capstone디자인(산학협력프로젝트) (009960-001) (2학기)
+                    009960-001 / 한동일 / 임태진
+                  </span>
+                </a>
+                <a href="/course/view.php?id=34832">
+                  <span class="course-title">
+                    동양고전강독2 (008932(001)-008932(002)()-008932(003))
+                    (2학기) 008932-001 / 임홍태
+                  </span>
+                </a>
+                """;
+
+        List<EcampusCourseLink> courses = courseParser.parseCourseLinks(html, COURSE_PAGE);
+
+        assertThat(courses)
+                .extracting(EcampusCourseLink::courseName)
+                .containsExactly(
+                        "Capstone디자인(산학협력프로젝트) (009960-001) (2학기) "
+                                + "009960-001 / 한동일 / 임태진",
+                        "동양고전강독2 (008932(001)-008932(002)()-008932(003)) "
+                                + "(2학기) 008932-001 / 임홍태");
+    }
+
+    @Test
     void parsesUbboardArticleWithoutAttachmentsOrPageChrome() {
         EcampusActivityLink activity = activity(
                 NOTICE,
