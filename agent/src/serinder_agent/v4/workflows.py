@@ -83,6 +83,10 @@ class GatherOutcome(StrictModel):
     candidates: list[Candidate] = Field(default_factory=list)
     prompt: StrictStr | None = None
     missing_fields: list[StrictStr] = Field(default_factory=list)
+    period_label: StrictStr | None = None
+    completion_filter: Literal[
+        "incomplete_only", "completed_only", "all"
+    ] | None = None
     timezone: StrictStr = "Asia/Seoul"
     trace: RunTrace = Field(default_factory=RunTrace)
 
@@ -115,6 +119,8 @@ async def gather(
             timezone=context.timezone,
         )
 
+    period_label = None
+    completion_filter = None
     try:
         if isinstance(request, CreateTodoRequest):
             return GatherOutcome(
@@ -157,12 +163,17 @@ async def gather(
             period = request.inputs.period
             start, end = resolve_period(period, context.reference_now, context.timezone)
             is_todos = isinstance(request, ListTodosRequest)
+            if is_todos:
+                period_label = _todo_period_label(period)
+                completion_filter = request.inputs.completion_filter
             result = await read_planner(
                 PlannerReadQuery(
                     mode="todos" if is_todos else "schedule",
                     start=start,
                     end=end,
-                    completed=request.inputs.completed if is_todos else "exclude",
+                    completion_filter=(
+                        request.inputs.completion_filter if is_todos else "incomplete_only"
+                    ),
                     title_query=request.inputs.title_query if is_todos else None,
                     include_undated=request.inputs.include_undated if is_todos else False,
                 ),
@@ -239,6 +250,8 @@ async def gather(
         read_result=result,
         timezone=context.timezone,
         trace=trace,
+        period_label=period_label,
+        completion_filter=completion_filter,
     )
 
 
@@ -335,6 +348,11 @@ def resolve_period(
     except ValueError as exc:
         raise PeriodResolutionError("unsupported period") from exc
     return _day_start(exact, zone), _day_start(exact + timedelta(days=1), zone)
+
+
+def _todo_period_label(period: str | None) -> str | None:
+    normalized = "".join((period or "이번 주").strip().casefold().split())
+    return "이번 주" if normalized in {"이번주", "thisweek"} else None
 
 
 def _optional_period(

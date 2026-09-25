@@ -264,6 +264,29 @@ async def test_notice_read_uses_only_academic_capability(context):
 
 
 @pytest.mark.asyncio
+async def test_periodless_todo_read_defaults_to_this_week_incomplete_items_and_announces_scope(context):
+    completed = {**todo_raw(item_id="done", title="완료 항목"), "completed": True}
+    client = PlannerClient(items=[todo_raw(item_id="open", title="미완료 항목"), completed])
+    request = ListTodosRequest(
+        kind="list_todos",
+        status="ready",
+        reference_now=NOW,
+        inputs=ListTodosInputs(period=None),
+    )
+    graph = build_graph_v4(client)
+
+    final_state = await graph.ainvoke({"request": request, "context": context})
+
+    response = final_state["response"]
+    assert response.message == "이번 주 기준으로 미완료 Todo 1개를 찾았어요."
+    assert [item.title for item in response.sections[0].items] == ["미완료 항목"]
+    planner_range, kwargs = client.calls[0]
+    assert planner_range.start.isoformat() == "2026-09-21T00:00:00+09:00"
+    assert planner_range.end.isoformat() == "2026-09-28T00:00:00+09:00"
+    assert kwargs["include_completed"] is False
+
+
+@pytest.mark.asyncio
 async def test_unknown_schedule_period_requests_input_without_backend_call(context):
     request = ListScheduleRequest(
         kind="list_schedule",

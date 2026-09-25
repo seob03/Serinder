@@ -56,3 +56,25 @@ def test_update_date_role_is_a_closed_semantic_choice():
                 },
             }],
         }})
+
+
+def test_list_todo_completion_filter_uses_unambiguous_semantic_values():
+    output = InterpretationOutput.model_validate({"interpretation": {
+        "status": "resolved",
+        "operations": [{
+            "kind": "list_todos",
+            "inputs": {"completion_filter": "incomplete_only"},
+        }],
+    }})
+
+    operation = output.interpretation.operations[0]
+    assert operation.inputs.completion_filter == "incomplete_only"
+
+    with pytest.raises(ValidationError):
+        InterpretationOutput.model_validate({"interpretation": {
+            "status": "resolved",
+            "operations": [{
+                "kind": "list_todos",
+                "inputs": {"completed": "only"},
+            }],
+        }})

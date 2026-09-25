@@ -61,7 +61,14 @@ Timing = TypeAdapter(TimingValue)
 
 class ListTodosInputs(StrictModel):
     period: StrictStr | None = None
-    completed: Literal["exclude", "include", "only"] = "exclude"
+    completion_filter: Literal[
+        "incomplete_only", "completed_only", "all"
+    ] = Field(
+        default="incomplete_only",
+        description=(
+            "incomplete_only는 미완료만, completed_only는 완료만, all은 모두 조회"
+        ),
+    )
     course_query: StrictStr | None = None
     title_query: StrictStr | None = None
     include_undated: StrictBool = True

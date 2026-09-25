@@ -21,7 +21,9 @@ class PlannerReadQuery(StrictModel):
     mode: Literal["todos", "schedule"]
     start: datetime
     end: datetime
-    completed: Literal["exclude", "include", "only"] = "exclude"
+    completion_filter: Literal[
+        "incomplete_only", "completed_only", "all"
+    ] = "incomplete_only"
     course_ids: list[StrictStr] | None = None
     title_query: StrictStr | None = None
     include_undated: StrictBool = True
@@ -64,6 +66,7 @@ class TodoFact(StrictModel):
     id: StrictStr
     type: StrictStr
     title: StrictStr
+    effective_start: StrictStr | None = None
     original_start: StrictStr | None = None
     original_end: StrictStr | None = None
     scheduled_date: StrictStr | None = None
@@ -134,6 +137,7 @@ def normalize_todo(raw: dict[str, Any], provenance: Provenance | None) -> TodoFa
         id=str(raw.get("id") or ""),
         type=str(raw.get("type") or "TODO"),
         title=str(raw.get("title") or ""),
+        effective_start=_string_or_none(raw.get("startsAt")),
         original_start=original_start,
         original_end=_string_or_none(raw.get("endsAt")),
         scheduled_date=_string_or_none(raw.get("scheduledDate")),
@@ -164,7 +168,7 @@ async def read_planner(query: PlannerReadQuery, client: Any) -> ReadResult:
     try:
         response = await client.get_planner_items(
             PlannerRange(start=query.start, end=query.end),
-            include_completed=query.completed != "exclude",
+            include_completed=query.completion_filter != "incomplete_only",
             course_ids=query.course_ids,
         )
         adapter_result = _as_adapter_result(response)
@@ -191,7 +195,13 @@ async def read_planner(query: PlannerReadQuery, client: Any) -> ReadResult:
                 if not isinstance(raw, dict) or not _matches_mode(raw, query.mode):
                     continue
                 fact = normalize_todo(raw, provenance=None)
-                if not _matches_completed(fact, query.completed):
+                if (
+                    query.course_ids
+                    and fact.type == "IMPORTED_EVENT"
+                    and fact.course_id not in query.course_ids
+                ):
+                    continue
+                if not _matches_completed(fact, query.completion_filter):
                     continue
                 if query.title_query and not _matches_title(fact.title, query.title_query):
                     continue
@@ -333,13 +343,17 @@ def _as_adapter_result(response: Any) -> AdapterResult:
 def _matches_mode(raw: dict[str, Any], mode: str) -> bool:
     if mode == "schedule":
         return not bool(raw.get("inLibrary", False))
-    return "TODO" in str(raw.get("type") or "").upper()
+    return str(raw.get("type") or "").upper() in {
+        "TODO",
+        "PERSONAL_TODO",
+        "IMPORTED_EVENT",
+    }
 
 
-def _matches_completed(fact: TodoFact, completed: str) -> bool:
-    if completed == "only":
+def _matches_completed(fact: TodoFact, completion_filter: str) -> bool:
+    if completion_filter == "completed_only":
         return fact.completed
-    if completed == "exclude":
+    if completion_filter == "incomplete_only":
         return not fact.completed
     return True
 
@@ -355,7 +369,7 @@ def _is_in_scope(fact: TodoFact, query: PlannerReadQuery, collection: str) -> bo
     # 포함하라고 한 경우에는 백엔드가 반환한 보관함 전체를 유지한다.
     if collection == "library" or fact.in_library:
         return bool(query.include_undated and query.mode == "todos")
-    candidate = fact.planned_start or fact.original_start
+    candidate = fact.planned_start or fact.effective_start or fact.original_start
     parsed = _parse_datetime(candidate)
     if parsed is None:
         return query.include_undated and query.mode == "todos"

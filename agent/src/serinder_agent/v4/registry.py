@@ -31,7 +31,14 @@ class WorkflowSpec:
 
 
 WORKFLOWS: dict[str, WorkflowSpec] = {
-    "list_todos": WorkflowSpec("list_todos", "list_todos", interpretation_hint="Todo 목록 조회; 기간·완료 여부는 inputs에 보존"),
+    "list_todos": WorkflowSpec(
+        "list_todos",
+        "list_todos",
+        interpretation_hint=(
+            "Todo 목록 조회; 기간은 inputs.period, 완료 범위는 "
+            "inputs.completion_filter(incomplete_only/completed_only/all)에 보존"
+        ),
+    ),
     "list_schedule": WorkflowSpec("list_schedule", "list_schedule", ("inputs.period",), interpretation_hint="시간표 조회; 조회 기간은 inputs.period"),
     "list_notices": WorkflowSpec("list_notices", "list_notices", interpretation_hint="공지 목록 조회; 과목·기간 조건 보존"),
     "search_notices": WorkflowSpec("search_notices", "search_notices", ("inputs.query",), interpretation_hint="공지 키워드 검색; 검색어는 inputs.query"),

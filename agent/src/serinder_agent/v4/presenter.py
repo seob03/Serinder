@@ -137,8 +137,16 @@ def present(result: ReadResult | GatherOutcome) -> PublicResponse:
             result.read_result,
             workflow_id=result.workflow_id,
             timezone_name=result.timezone,
+            period_label=result.period_label,
+            completion_filter=result.completion_filter,
         )
-    return _present_read(result, workflow_id=None, timezone_name="Asia/Seoul")
+    return _present_read(
+        result,
+        workflow_id=None,
+        timezone_name="Asia/Seoul",
+        period_label=None,
+        completion_filter=None,
+    )
 
 
 def present_change_set(
@@ -274,13 +282,20 @@ def _present_read(
     *,
     workflow_id: str | None,
     timezone_name: str,
+    period_label: str | None,
+    completion_filter: str | None,
 ) -> PublicResponse:
     if result.status == "failed":
         return _failed_response()
     if not result.items:
         return PublicResponse(
             status="success",
-            message=_empty_message(workflow_id, result),
+            message=_empty_message(
+                workflow_id,
+                result,
+                period_label=period_label,
+                completion_filter=completion_filter,
+            ),
         )
 
     if all(isinstance(item, NoticeFact) for item in result.items):
@@ -297,9 +312,14 @@ def _present_read(
     is_schedule = workflow_id == "list_schedule"
     public_items = [_public_todo(item, timezone_name, is_schedule) for item in todos]
     noun = "일정" if is_schedule else "Todo"
+    prefix = ""
+    if not is_schedule:
+        scope = f"{period_label} 기준으로 " if period_label else ""
+        status = _completion_label(completion_filter)
+        prefix = f"{scope}{status}"
     return PublicResponse(
         status="success",
-        message=f"{noun} {len(public_items)}개를 찾았어요.",
+        message=f"{prefix}{noun} {len(public_items)}개를 찾았어요.",
         sections=[PublicSection(
             kind="schedule" if is_schedule else "todos",
             items=public_items,
@@ -315,12 +335,28 @@ def _failed_response() -> PublicResponse:
     )
 
 
-def _empty_message(workflow_id: str | None, result: ReadResult) -> str:
+def _empty_message(
+    workflow_id: str | None,
+    result: ReadResult,
+    *,
+    period_label: str | None,
+    completion_filter: str | None,
+) -> str:
     if workflow_id == "list_schedule":
         return "해당 기간에 등록된 일정이 없어요."
     if workflow_id in {"list_notices", "search_notices"} or result.coverage.collections == ["notices"]:
         return "조건에 맞는 공지가 없어요."
+    if workflow_id == "list_todos" and period_label:
+        return f"{period_label} 기준으로 등록된 {_completion_label(completion_filter)}Todo가 없어요."
     return "해당 기간에 등록된 Todo가 없어요."
+
+
+def _completion_label(completion_filter: str | None) -> str:
+    if completion_filter == "incomplete_only":
+        return "미완료 "
+    if completion_filter == "completed_only":
+        return "완료 "
+    return ""
 
 
 def _public_todo(item: TodoFact, timezone_name: str, schedule: bool) -> PublicItem:

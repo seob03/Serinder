@@ -100,7 +100,7 @@ def week_query() -> PlannerReadQuery:
         mode="todos",
         start=datetime.fromisoformat(f"2026-09-21T00:00:00{SEOUL}"),
         end=datetime.fromisoformat(f"2026-09-28T00:00:00{SEOUL}"),
-        completed="exclude",
+        completion_filter="incomplete_only",
         title_query=None,
         include_undated=True,
     )
@@ -142,6 +142,85 @@ async def test_generic_todo_word_is_not_title_filter(client_with_week_todos, wee
     assert result.status == "success"
     assert {item.title for item in result.items} == {"자료구조 복습", "미팅"}
     assert week_query.title_query is None
+
+
+@pytest.mark.asyncio
+async def test_todo_read_includes_incomplete_imported_events(week_query):
+    client = PlannerClient({
+        "scheduled": [
+            calendar_item(item_id="todo-1", title="자료구조 복습"),
+            calendar_item(
+                item_id="event-1",
+                title="현대예술의이해 4주차 : Progress start",
+                item_type="IMPORTED_EVENT",
+                completed=False,
+            ),
+        ],
+        "library": [],
+    })
+
+    result = await read_planner(week_query, client)
+
+    assert {item.title for item in result.items} == {
+        "자료구조 복습",
+        "현대예술의이해 4주차 : Progress start",
+    }
+
+
+@pytest.mark.asyncio
+async def test_todo_read_uses_effective_start_for_moved_imported_event(week_query):
+    client = PlannerClient({
+        "scheduled": [
+            calendar_item(
+                item_id="event-1",
+                title="옮긴 eCampus 일정",
+                item_type="IMPORTED_EVENT",
+                starts_at="2026-09-24T01:00:00Z",
+                original_starts_at="2026-10-10T01:00:00Z",
+                scheduled_date="2026-09-24",
+            ),
+        ],
+        "library": [],
+    })
+
+    result = await read_planner(week_query, client)
+
+    assert [item.title for item in result.items] == ["옮긴 eCampus 일정"]
+
+
+@pytest.mark.asyncio
+async def test_course_scoped_todo_read_filters_imported_library_items(week_query):
+    query = week_query.model_copy(update={"course_ids": ["course-1"]})
+    included = calendar_item(
+        item_id="event-1",
+        title="알고리즘 과제",
+        item_type="IMPORTED_EVENT",
+        scheduled_date=None,
+        in_library=True,
+    )
+    included["courseId"] = "course-1"
+    excluded = calendar_item(
+        item_id="event-2",
+        title="운영체제 과제",
+        item_type="IMPORTED_EVENT",
+        scheduled_date=None,
+        in_library=True,
+    )
+    excluded["courseId"] = "course-2"
+    personal = calendar_item(
+        item_id="todo-1",
+        title="개인 장보기",
+        scheduled_date=None,
+        in_library=True,
+    )
+    client = PlannerClient({
+        "scheduled": [],
+        "library": [included, excluded, personal],
+    })
+
+    result = await read_planner(query, client)
+
+    assert [item.title for item in result.items] == ["알고리즘 과제", "개인 장보기"]
 
 
 def test_library_fallback_is_not_known_deadline(library_raw):

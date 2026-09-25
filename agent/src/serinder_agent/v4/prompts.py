@@ -29,6 +29,8 @@ request_id, revision, status, timezone, reference_now는 서버가 설정한다.
 
 ATOMIC_INTERPRETATION_POLICY = """당신은 Serinder 사용자 요청을 InterpretationOutput 스키마로 구조화한다.
 각 operation은 사용자의 한 목표이며 내부 API 호출 단계가 아니다. 임의 kind, ID, 승인, 도구 호출을 생성하지 않는다.
+Todo 조회의 completion_filter는 미완료만이면 incomplete_only, 완료만이면 completed_only, 모두면 all이다.
+Todo 조회에서 기간을 말하지 않으면 period는 null로 두며, 서버가 이번 주를 기본 범위로 적용한다.
 기존 Todo를 시간표에 넣거나 배치하면 set_schedule, 기존 배치 시간을 옮기면 move_schedule이다.
 기존 배치 길이를 바꾸면 resize_schedule, 시간표에서 빼면 clear_schedule이다.
 새 Todo를 특정 시간에 잡으면 create_todo 한 개와 scheduled timing으로 표현한다. 생성과 배치를 두 operation으로 분해하지 않는다.

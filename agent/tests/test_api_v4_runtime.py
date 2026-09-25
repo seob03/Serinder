@@ -9,7 +9,11 @@ class StubRunnable:
     async def ainvoke(self, _messages):
         return {
             "kind": "list_todos",
-            "inputs": {"period": "이번 주", "completed": "exclude", "include_undated": True},
+            "inputs": {
+                "period": "이번 주",
+                "completion_filter": "incomplete_only",
+                "include_undated": True,
+            },
         }
 
 
@@ -49,7 +53,7 @@ def test_explicit_v4_engine_runs_v4_and_returns_public_projection(tmp_path):
     assert response.status_code == 200
     body = response.json()
     assert body["metadata"]["graphVersion"] == "v4"
-    assert body["answer"] == "Todo 1개를 찾았어요."
+    assert body["answer"] == "이번 주 기준으로 미완료 Todo 1개를 찾았어요."
     serialized = response.text
     assert "자료구조 복습" in serialized
     assert "todo-1" not in serialized
