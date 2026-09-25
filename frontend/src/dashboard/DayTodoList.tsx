@@ -7,7 +7,6 @@ import { seoulDateKey } from './CalendarBoard';
 import { deadlineLabel } from './deadline';
 import { useCardAsDragPreview } from './dragPreview';
 import { OverflowTitle } from './OverflowTitle';
-import { DEFAULT_TODO_SUBJECT } from '../todos/TodoEditor';
 import {
   createTodoInsertionLayout,
   createTodoTransformPreview,
@@ -236,7 +235,6 @@ export function DayTodoList(props: DayTodoListProps) {
       {ordered.map((item, index) => {
         const itemKey = calendarItemKey(item);
         const deadline = deadlineLabel(item.endsAt, seoulDateKey(new Date().toISOString()), item.allDay);
-        const subject = item.courseName ?? (item.type === 'PERSONAL_TODO' ? DEFAULT_TODO_SUBJECT : null);
         return <Fragment key={itemKey}>
           <DropSlot insertionIndex={index} label={`${item.title} 일정 앞에 놓기`}
             draggedKey={draggedKey} reorderEnabled={reorderingWithinList} activeSlot={activeSlot}
@@ -272,7 +270,6 @@ export function DayTodoList(props: DayTodoListProps) {
             <button className="today-item-content" type="button" aria-label={`${item.title} 일정 열기`}
               onClick={() => props.onSelect(item)}>
               <OverflowTitle text={item.title} />
-              {subject && <OverflowTitle text={subject} className="course-name" />}
               {(deadline || item.important) && <span
                 className={`todo-card-meta${item.important && !deadline ? ' is-important-only' : ''}`}
                 data-testid="todo-card-meta">

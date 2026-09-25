@@ -545,7 +545,7 @@ it('shows an importance badge even when the todo has no deadline', () => {
   expect(screen.getByLabelText('중요 일정')).toHaveClass('important-badge');
 });
 
-it('keeps the deadline and a single-line hover-reveal course name on compact cards', () => {
+it('keeps the deadline while hiding course metadata on compact cards', () => {
   vi.useFakeTimers();
   vi.setSystemTime(new Date('2030-07-14T03:00:00Z'));
   const courseName = '아주 긴 자료구조와 알고리즘 강좌 이름';
@@ -557,9 +557,7 @@ it('keeps the deadline and a single-line hover-reveal course name on compact car
   };
   render(<DayTodoList date="2026-07-14" items={[due]} onToggle={vi.fn()} onSelect={vi.fn()} />);
 
-  const course = screen.getByTitle(courseName);
-  expect(course).toHaveClass('overflow-title', 'course-name');
-  expect(course.querySelector('.overflow-title-measure')).toHaveTextContent(courseName);
+  expect(screen.queryByTitle(courseName)).not.toBeInTheDocument();
   expect(screen.getByText('D-4')).toBeInTheDocument();
   expect(screen.queryByText(/오늘 기준/)).not.toBeInTheDocument();
   expect(screen.queryByText('미분류•기타')).not.toBeInTheDocument();
@@ -567,11 +565,11 @@ it('keeps the deadline and a single-line hover-reveal course name on compact car
   vi.useRealTimers();
 });
 
-it('shows the default subject line for a custom todo without a chosen course', () => {
+it('does not add a default subject line to a custom todo card', () => {
   render(<DayTodoList date="2026-07-14" items={[item('plain', '개인 일정')]}
     onToggle={vi.fn()} onSelect={vi.fn()} />);
 
-  expect(screen.getByTitle('미분류•기타')).toHaveClass('course-name');
+  expect(screen.queryByText('미분류•기타')).not.toBeInTheDocument();
 });
 
 function rect(top: number, height: number) {

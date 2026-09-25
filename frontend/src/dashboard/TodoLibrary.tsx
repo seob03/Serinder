@@ -7,7 +7,6 @@ import { ArchiveIcon, ChevronIcon, FolderIcon } from './Icons';
 import { OverflowTitle } from './OverflowTitle';
 import { deadlineLabel } from './deadline';
 import { seoulDateKey } from './CalendarBoard';
-import { DEFAULT_TODO_SUBJECT } from '../todos/TodoEditor';
 import { ImportantBadge } from './DayTodoList';
 import { reorderAtInsertionIndex } from './reorderPreview';
 import {
@@ -654,7 +653,6 @@ function TodoCards({
       const itemKey = calendarItemKey(item);
       const isDragSource = draggedItemKey === itemKey;
       const renderedIndex = index;
-      const subject = item.courseName ?? (item.type === 'PERSONAL_TODO' ? DEFAULT_TODO_SUBJECT : null);
       const deadline = deadlineLabel(item.endsAt, seoulDateKey(new Date().toISOString()), item.allDay);
       return <Fragment key={itemKey}>
         <LibraryDropGap folderId={folderId} index={renderedIndex} suppressed={activeInsertion !== renderedIndex}
@@ -707,7 +705,6 @@ function TodoCards({
             <span className="library-drag-hint" aria-hidden="true">⠿</span>
             <span className="library-todo-content">
               <OverflowTitle text={item.title} />
-              {subject && <OverflowTitle text={subject} className="course-name" />}
               {(deadline || item.important) && <span
                 className={`todo-card-meta${item.important && !deadline ? ' is-important-only' : ''}`}>
                 {deadline && <small className="deadline-status">{deadline}</small>}

@@ -185,6 +185,8 @@ it('uses the full weekly board for seven checkable day columns with compact add 
   fireEvent.click(await screen.findByRole('button', { name: '주간 확대' }));
 
   const week = screen.getByRole('region', { name: '주간 달력' });
+  expect(within(week).getByRole('button', { name: '주간 달력' }).closest('.week-board-toolbar'))
+    .not.toBeNull();
   expect(within(week).getAllByRole('region', { name: /2026년 7월 \d+일 할 일/ })).toHaveLength(7);
   expect(within(week).getByRole('checkbox', { name: '3주차 퀴즈 제출 완료' })).toBeInTheDocument();
   expect(within(week).getByRole('button', { name: '2026년 7월 14일 새 할 일' })).toHaveClass('week-add-todo');
@@ -327,7 +329,7 @@ it('marks a monthly course summary complete only when every event is complete', 
   expect(within(dateCell).getByRole('button', { name: '자료구조 · 2개, 전체 완료' })).toHaveClass('completed');
 });
 
-it('shows a range item once in week with its course on the compact card', async () => {
+it('shows a range item once in week without course metadata on the compact card', async () => {
   items = [{
     ...imported('event-retreat', '여름 집중 세미나', '2026-07-13T15:00:00Z', courses[0]),
     endsAt: '2026-07-16T15:00:00Z', allDay: true,
@@ -345,7 +347,7 @@ it('shows a range item once in week with its course on the compact card', async 
   fireEvent.click(screen.getByRole('button', { name: '확인' }));
   expect(screen.queryByRole('dialog', { name: '주간 일정 편집' })).not.toBeInTheDocument();
   expect(within(dateColumn).getByText('여름 집중 세미나')).toBeInTheDocument();
-  expect(within(dateColumn).getByText('자료구조').closest('.overflow-title')).toHaveClass('course-name');
+  expect(within(dateColumn).queryByText('자료구조')).not.toBeInTheDocument();
 });
 
 it('updates a course color from the shared user palette', async () => {

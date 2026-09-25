@@ -2004,18 +2004,19 @@ button:disabled {
 }
 
 .week-day[data-drop-eligible='true'] {
-  background: #7b233605;
-  box-shadow: inset 0 0 0 1px #7b233626;
+  background: transparent;
+  outline-style: none;
+  box-shadow: none;
 }
 
 .week-day[data-drop-eligible='true']:not([data-drop-hovered='true']) {
-  outline: 1px dashed #7b233638;
-  outline-offset: -4px;
+  outline: 0;
 }
 
 .week-day[data-drop-hovered='true'] {
-  background: #7b23360d;
-  box-shadow: inset 0 0 0 2px #7b23367a;
+  background: transparent;
+  outline-style: none;
+  box-shadow: none;
 }
 
 .week-todo-column {
@@ -2287,11 +2288,8 @@ button:disabled {
 }
 
 .today-drop-surface[data-external-drop-active='true'] {
-  background: #7b233608;
-  outline-width: 1px;
-  outline-style: dashed;
-  outline-color: #7b233659;
-  outline-offset: -2px;
+  background: transparent;
+  outline: 0;
 }
 
 .today-external-drop-overlay {
@@ -2300,20 +2298,21 @@ button:disabled {
   z-index: 6;
   display: grid;
   place-items: center;
-  border: 2px dashed #7b233680;
-  border-radius: 0.55rem;
-  background: #fffaf0d9;
-  box-shadow: inset 0 0 0 3px #ffffff8f, 0 6px 18px #7b23361f;
+  border: 0;
+  border-style: none;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
   pointer-events: none;
 }
 
 .today-external-drop-overlay span {
   padding: 0.52rem 0.9rem;
-  border: 1px solid #7b233647;
+  border: 1px solid #ddcbd0;
   border-radius: 999px;
-  background: #ffffffeb;
-  box-shadow: 0 5px 14px #7b233624;
-  color: var(--color-burgundy);
+  background: #f6f2f3f2;
+  box-shadow: 0 4px 12px #17233c14;
+  color: #6f3342;
   font-size: 0.78rem;
   font-weight: 800;
   letter-spacing: -0.01em;
@@ -2558,9 +2557,9 @@ button:disabled {
 .today-drop-slot[data-active='true'],
 .today-drop-slot[data-gap-open='true'] {
   height: var(--drag-card-height, 4.25rem);
-  background: #7b233608;
-  border: 1px dashed #7b233668;
-  border-radius: 0.4rem;
+  background: transparent;
+  border: 0;
+  border-radius: 0;
   opacity: 1;
 }
 
@@ -2575,8 +2574,12 @@ button:disabled {
 }
 
 .today-drop-slot span {
-  padding-top: 0.2rem;
-  color: #7b233699;
+  padding: 0.42rem 0.72rem;
+  color: #6f3342;
+  background: #f6f2f3f2;
+  border: 1px solid #ddcbd0;
+  border-radius: 999px;
+  box-shadow: 0 4px 12px #17233c14;
   font-size: 0.66rem;
   font-weight: 800;
   pointer-events: none;
@@ -6448,20 +6451,20 @@ button:disabled {
   width: 1.9rem;
   height: 1.9rem;
   padding: 0;
-  color: #7b2336;
-  background: #fffdfb;
-  border: 1px solid #d9cec5;
-  border-radius: 0.58rem;
-  box-shadow: 0 0.25rem 0.8rem #37222a12;
+  color: #626977;
+  background: #fff;
+  border: 1px solid #dde0e6;
+  border-radius: 0.5rem;
+  box-shadow: none;
   pointer-events: auto;
   transition: left 180ms ease, color 140ms ease, background 140ms ease, border-color 140ms ease;
 }
 
 .rail-visibility-toggle:hover,
 .rail-visibility-toggle[aria-pressed='true'] {
-  color: #6c1e31;
-  background: #f8ecee;
-  border-color: #c79aa4;
+  color: #17233c;
+  background: #f1f2f5;
+  border-color: #cdd1d9;
 }
 
 .rail-visibility-toggle:focus-visible {

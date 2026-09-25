@@ -1,4 +1,4 @@
-import { useEffect, useState, type DragEvent } from 'react';
+import { useEffect, useState, type DragEvent, type ReactNode } from 'react';
 import type { CalendarItem } from '../api/calendar';
 import { addDaysToDateKey, itemsForDate, seoulDateKey } from './CalendarBoard';
 import { CALENDAR_DRAG_TYPE } from '../todos/todoScheduling';
@@ -21,6 +21,7 @@ interface WeekBoardProps {
   onDropItem?(itemKey: string, date: string): void;
   onReorder?(draggedKey: string, date: string, insertionIndex: number): void;
   onContextMenu?(item: CalendarItem, x: number, y: number): void;
+  toolbarLeading?: ReactNode;
 }
 
 const weekdays = ['일', '월', '화', '수', '목', '금', '토'];
@@ -63,6 +64,7 @@ export function WeekBoard(props: WeekBoardProps) {
 
   return <section className="week-board week-agenda" aria-label="주간 달력">
     <header className="week-board-toolbar week-navigation-header">
+      {props.toolbarLeading && <div className="week-toolbar-modes">{props.toolbarLeading}</div>}
       <WeekNavigator label={weekRangeLabel(props.weekStart, weekEnd)} onPrevious={props.onPrevious}
         onCurrent={props.onThisWeek} onNext={props.onNext} />
     </header>

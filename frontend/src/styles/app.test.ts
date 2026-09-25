@@ -98,21 +98,28 @@ it('animates archive card transforms only while a drag is active', () => {
     .not.toContain('transform');
 });
 
-it('highlights the whole selected-day list for an external Todo drop', () => {
-  document.body.innerHTML = `<div class="today-drop-surface" data-external-drop-active="true">
+it('shows only a muted placement pill for an external Todo drop', () => {
+  document.body.innerHTML = `<article class="week-day" data-drop-eligible="true" data-drop-hovered="true">
+  <div class="today-drop-surface" data-external-drop-active="true">
     <div class="today-external-drop-overlay"><span>여기에 놓기</span></div>
     <ul class="today-list"><li class="today-item"></li></ul>
-  </div>`;
+  </div></article>`;
 
+  const day = getComputedStyle(document.querySelector('.week-day')!);
   const surface = getComputedStyle(document.querySelector('.today-drop-surface')!);
   const overlay = getComputedStyle(document.querySelector('.today-external-drop-overlay')!);
-  expect(surface.backgroundColor).not.toBe('rgba(0, 0, 0, 0)');
+  const pill = getComputedStyle(document.querySelector('.today-external-drop-overlay span')!);
+  expect(day.outlineStyle).toBe('none');
+  expect(day.boxShadow).toBe('none');
+  expect(surface.backgroundColor).toBe('rgba(0, 0, 0, 0)');
   expect(surface.position).toBe('relative');
   expect(overlay.position).toBe('absolute');
   expect(overlay.pointerEvents).toBe('none');
   expect(Number(overlay.zIndex)).toBeGreaterThan(1);
-  expect(overlay.borderStyle).toBe('dashed');
-  expect(overlay.backgroundColor).not.toBe('rgba(0, 0, 0, 0)');
+  expect(parseFloat(overlay.borderTopWidth || '0')).toBe(0);
+  expect(overlay.backgroundColor).toBe('rgba(0, 0, 0, 0)');
+  expect(pill.backgroundColor).not.toBe('rgba(0, 0, 0, 0)');
+  expect(pill.borderStyle).toBe('solid');
 });
 
 it('does not visually highlight every archive destination while merely eligible', () => {

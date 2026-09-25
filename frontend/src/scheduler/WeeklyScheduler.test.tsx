@@ -3,7 +3,7 @@ import { expect, it, vi } from 'vitest';
 import { WeeklyScheduler } from './WeeklyScheduler';
 import type { CalendarItem } from '../api/calendar';
 it('keeps a 10am drop aligned with the time grid in both densities', () => {
-  const item = { type: 'PERSONAL_TODO', id: '1', title: '과제', startsAt: '2026-09-21T00:00:00Z', color: '#7b2336', plannedStartAt: null, plannedEndAt: null } as CalendarItem;
+  const item = { type: 'PERSONAL_TODO', id: '1', title: '과제', startsAt: '2026-09-21T00:00:00Z', color: '#7b2336', courseName: '자료구조', plannedStartAt: null, plannedEndAt: null } as CalendarItem;
   const onUpdatePlan = vi.fn();
   render(<WeeklyScheduler weekDates={['2026-09-20','2026-09-21','2026-09-22','2026-09-23','2026-09-24','2026-09-25','2026-09-26']} items={[item]} loading={false} error="" mode="placement" onModeChange={vi.fn()} onPreviousWeek={vi.fn()} onCurrentWeek={vi.fn()} onNextWeek={vi.fn()} onSelectItem={vi.fn()} onUpdatePlan={onUpdatePlan} />);
   const transfer = { setData: vi.fn(), getData: () => 'PERSONAL_TODO:1', setDragImage: vi.fn(), effectAllowed: '', dropEffect: '' };
@@ -16,6 +16,7 @@ it('keeps a 10am drop aligned with the time grid in both densities', () => {
     expect(onUpdatePlan).toHaveBeenLastCalledWith(item, { plannedStartAt: '2026-09-21T01:00:00.000Z', plannedEndAt: '2026-09-21T02:00:00.000Z' });
   };
   expect(screen.getByRole('button', { name: '촘촘하게' })).toHaveAttribute('aria-pressed', 'true');
+  expect(screen.queryByText('자료구조')).not.toBeInTheDocument();
   dropAt(144);
   fireEvent.click(screen.getByRole('button', { name: '여유롭게' }));
   dropAt(216);

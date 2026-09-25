@@ -145,6 +145,8 @@ it('blocks folder deletion while it contains an imported campus event', () => {
     onCreateTodo={vi.fn()} onCreateFolder={vi.fn()} onUpdateFolder={vi.fn()}
     onDeleteFolder={onDeleteFolder} onSelectItem={vi.fn()} onMove={vi.fn()} />);
 
+  expect(screen.queryByText('자료구조')).not.toBeInTheDocument();
+
   fireEvent.click(screen.getByRole('button', { name: '물리학 폴더 옵션' }));
   fireEvent.click(screen.getByRole('button', { name: '삭제' }));
   const dialog = screen.getByRole('dialog', { name: '물리학 폴더 삭제 확인' });

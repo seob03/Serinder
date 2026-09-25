@@ -44,8 +44,7 @@ export function AppShell({ userEmail, onLogout }: AppShellProps) {
     aria-pressed={railPinned} title={railPinned ? '공통 메뉴바 자동 숨김 사용' : '공통 메뉴바 항상 열기'}
     onClick={() => { setRailPinned((pinned) => !pinned); setRailRevealed(false); }}>
     <svg aria-hidden="true" viewBox="0 0 24 24">
-      <rect x="3.5" y="4" width="17" height="16" rx="2.5" />
-      <path d="M8.5 4v16" />
+      <path d="M5 7h14M5 12h14M5 17h14" />
     </svg>
   </button>;
 

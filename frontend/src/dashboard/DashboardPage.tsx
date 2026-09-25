@@ -703,13 +703,13 @@ export function DashboardPage({ mode, onModeChange, weekStart: controlledWeekSta
         onKeyDown={resizeSidebarWithKeyboard} />}
     </div>
     <main className="dashboard-main">
-      <div className="calendar-workspace-toolbar">
+      {calendarView === 'month' && <div className="calendar-workspace-toolbar">
         <CalendarModeTabs value={calendarView} onChange={changeCalendarMode} />
-        {calendarView === 'month' && <button className="day-panel-toggle" type="button" aria-expanded={dayPanelOpen}
+        <button className="day-panel-toggle" type="button" aria-expanded={dayPanelOpen}
           aria-controls="dashboard-selected-day" onClick={() => setDayPanelOpen(!dayPanelOpen)}>
           {dayPanelOpen ? '날짜 상세 접기' : '날짜 상세 보기'}
-        </button>}
-      </div>
+        </button>
+      </div>}
       {calendarView === 'month' ? <CalendarBoard month={month} items={items} selectedDate={selectedDate}
         onPrevious={() => setMonth(new Date(month.getFullYear(), month.getMonth() - 1, 1))}
         onNext={() => setMonth(new Date(month.getFullYear(), month.getMonth() + 1, 1))}
@@ -728,6 +728,7 @@ export function DashboardPage({ mode, onModeChange, weekStart: controlledWeekSta
         onThisWeek={() => {
           changeWeekStart(startOfWeekKey(todayKey)); setSelectedDate(todayKey);
         }}
+        toolbarLeading={<CalendarModeTabs value={calendarView} onChange={changeCalendarMode} />}
         onToggle={(item) => void toggleCompletion(item)}
         onCreate={(date) => { setSelectedDate(date); setSelectedItem(null); setCreating(true); }}
         onDropItem={(itemKey, date) => void moveDroppedTodo(itemKey, date)}

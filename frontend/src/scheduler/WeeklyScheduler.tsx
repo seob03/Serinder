@@ -328,7 +328,7 @@ function UnplannedCard({ item, today, onSelect, onDragStart, onDragEnd }: {
     onDragStart(event);
   }} onDragEnd={onDragEnd}
     style={{ '--item-color': item.color } as CSSProperties}>
-    <div><strong>{item.title}</strong><span>{item.courseName ?? '미분류•기타'}</span></div>
+    <div><strong>{item.title}</strong></div>
     <em>{ddayForItem(item, today)}</em>
   </button>;
 }
@@ -429,9 +429,7 @@ function DayLane({ date, today, slotHeight, items, preview, dragState, onDrop, o
           <span>{timeText(start)}–{timeText(end)}</span><em>{ddayForItem(item, today)}</em>
         </div>
         <strong>{item.title}</strong>
-        {overdue
-          ? <small className="scheduler-block-warning">마감 이후 계획</small>
-          : <small className="scheduler-block-course">{item.courseName ?? '미분류•기타'}</small>}
+        {overdue && <small className="scheduler-block-warning">마감 이후 계획</small>}
         <ResizeHandle slotHeight={slotHeight} item={item} start={start} end={end} onResize={onResize}
           onResizeStart={beginResize} onResizeEnd={finishResize} onResizeCancel={cancelResize} />
       </div>;
