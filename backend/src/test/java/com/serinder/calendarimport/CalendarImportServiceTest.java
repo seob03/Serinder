@@ -80,9 +80,9 @@ class CalendarImportServiceTest {
         OffsetDateTime now = OffsetDateTime.now(ZoneOffset.UTC);
         jdbc.update("""
                 insert into calendar_item_placements
-                    (id, user_id, item_type, item_id, scheduled_date, folder_id,
+                    (id, user_id, item_type, item_id, scheduled_date,
                      display_order, user_modified, created_at, updated_at)
-                values (?, ?, 'IMPORTED_EVENT', ?, ?, null, 4, true, ?, ?)
+                values (?, ?, 'IMPORTED_EVENT', ?, ?, 4, true, ?, ?)
                 """, UUID.randomUUID(), userId, first.getId(), LocalDate.of(2026, 7, 25), now, now);
         jdbc.update("""
                 insert into calendar_item_order_overrides

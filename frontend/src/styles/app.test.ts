@@ -135,7 +135,7 @@ it('keeps the temporary Todo title and actions on separate compact rows', () => 
     <section class="todo-library">
       <div class="sidebar-section-title">
         <h2>임시 Todo 보관함</h2>
-        <div class="todo-library-actions"><button>+ Todo</button><button>+ 폴더</button></div>
+        <div class="todo-library-actions"><button>+ Todo</button></div>
       </div>
     </section>`;
 
@@ -438,26 +438,16 @@ it('keeps the recurring add card visibly distinct from recurring todo cards', ()
   );
 });
 
-it('indents temporary todos nested inside a folder', () => {
-  document.body.innerHTML = `
-    <section class="todo-folder"><ul class="sidebar-todo-list"><li>할 일</li></ul></section>`;
-
-  const nested = getComputedStyle(document.querySelector('.todo-folder .sidebar-todo-list')!);
-  expect(parseFloat(nested.marginLeft)).toBeGreaterThan(0);
-  expect(parseFloat(nested.paddingLeft)).toBeGreaterThan(0);
-});
-
-it('keeps calendar and folder drag sources in their native layout boxes', () => {
+it('keeps calendar drag sources in their native layout boxes', () => {
   document.body.innerHTML = `
     <ul class="today-list" data-dragging="true" style="--drag-card-height: 76px">
       <li class="today-item is-drag-source" data-drag-source="true"></li>
       <li class="today-drop-slot"></li>
       <li class="today-item" data-testid="following-card"></li>
     </ul>
-    <ul class="sidebar-todo-list"><li class="is-drag-source" data-drag-source="true"></li></ul>
-    <section class="todo-folder is-drag-source" data-drag-source="true"></section>`;
+    <ul class="sidebar-todo-list"><li class="is-drag-source" data-drag-source="true"></li></ul>`;
 
-  for (const selector of ['.today-item', '.todo-folder']) {
+  for (const selector of ['.today-item']) {
     const style = getComputedStyle(document.querySelector(selector)!);
     expect(style.maxHeight).not.toBe('0px');
     expect(style.pointerEvents).not.toBe('none');
@@ -555,14 +545,6 @@ it('keeps recurring Todo cards vertically compact', () => {
   expect(appCss).toMatch(/\.recurring-card\s*>\s*button\s*\{[^}]*padding-block:\s*0\.34rem;/s);
 });
 
-it('opens a dedicated folder insertion slot without changing folder margins', () => {
-  document.body.innerHTML = `
-    <div class="folder-drop-slot" data-visible="true" data-gap-open="true"></div>
-    <section class="todo-folder"></section>`;
-  expect(getComputedStyle(document.querySelector('.todo-folder')!).marginTop).toBe('0px');
-  expect(appCss).toMatch(/\.todo-library-folders\s+\.folder-drop-slot\[data-gap-open='true'\]\s*\{[^}]*height:\s*var\(--drag-card-height,\s*3rem\);[^}]*min-height:\s*0;/s);
-});
-
 it('fills the entire color editor picker with its selected color', () => {
   document.body.innerHTML = `
     <label class="named-color-picker">
@@ -579,7 +561,7 @@ it('aligns the archive add menu to the full add-card width', () => {
   document.body.innerHTML = `
     <div class="library-add-control">
       <div class="library-create-menu library-add-card-menu"></div>
-      <button class="library-add-card">일정 또는 폴더 추가하기</button>
+      <button class="library-add-card">Todo 추가하기</button>
     </div>`;
 
   const menu = getComputedStyle(document.querySelector('.library-add-card-menu')!);

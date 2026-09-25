@@ -52,8 +52,7 @@ class TodoController {
     @ResponseStatus(HttpStatus.CREATED)
     CalendarItemResponse create(@Valid @RequestBody CreateRequest request, Authentication authentication) {
         return service.create(userId(authentication), request.title(), request.subject(), request.dueAt(),
-                request.endsAt(), request.allDay(), request.color(), Boolean.TRUE.equals(request.important()),
-                request.folderId());
+                request.endsAt(), request.allDay(), request.color(), Boolean.TRUE.equals(request.important()));
     }
 
     @PostMapping("/library")
@@ -68,10 +67,10 @@ class TodoController {
         CalendarItemResponse created = service.create(
                 userId, request.title(), request.subject(),
                 dueAt, request.endsAt(), allDay,
-                request.color(), Boolean.TRUE.equals(request.important()), request.folderId());
+                request.color(), Boolean.TRUE.equals(request.important()));
         placementService.move(
                 userId, CalendarItemOrderOverride.ItemType.PERSONAL_TODO,
-                created.id(), null, request.folderId(), 0);
+                created.id(), null, 0);
         return calendarItems.item(
                 userId, CalendarItemOrderOverride.ItemType.PERSONAL_TODO, created.id());
     }
@@ -82,8 +81,7 @@ class TodoController {
         UUID userId = userId(authentication);
         service.update(userId, todoId, request.getTitle(), request.getSubject(), request.isSubjectPresent(),
                 request.getDueAt(), request.getEndsAt(), request.isEndsAtPresent(),
-                request.getAllDay(), request.getCompleted(), request.getColor(), request.getImportant(),
-                request.getFolderId(), request.isFolderIdPresent());
+                request.getAllDay(), request.getCompleted(), request.getColor(), request.getImportant());
         return calendarItems.item(userId, CalendarItemOrderOverride.ItemType.PERSONAL_TODO, todoId);
     }
 
@@ -115,8 +113,7 @@ class TodoController {
             String endsAt,
             @NotNull Boolean allDay,
             String color,
-            Boolean important,
-            UUID folderId) {}
+            Boolean important) {}
 
     record LibraryCreateRequest(
             @NotBlank @Size(max = 200) String title,
@@ -125,8 +122,7 @@ class TodoController {
             String endsAt,
             Boolean allDay,
             String color,
-            Boolean important,
-            UUID folderId) {}
+            Boolean important) {}
 
     static final class UpdateRequest {
         private String title;
@@ -139,8 +135,6 @@ class TodoController {
         private Boolean completed;
         private String color;
         private Boolean important;
-        private UUID folderId;
-        private boolean folderIdPresent;
 
         @Size(min = 1, max = 200)
         @Pattern(regexp = ".*\\S.*")
@@ -167,9 +161,5 @@ class TodoController {
         public void setColor(String color) { this.color = color; }
         public Boolean getImportant() { return important; }
         public void setImportant(Boolean important) { this.important = important; }
-        public UUID getFolderId() { return folderId; }
-        @JsonSetter("folderId")
-        public void setFolderId(UUID folderId) { this.folderId = folderId; this.folderIdPresent = true; }
-        public boolean isFolderIdPresent() { return folderIdPresent; }
     }
 }

@@ -4,7 +4,6 @@ import com.serinder.common.RequestValidationException;
 import com.serinder.common.ResourceNotFoundException;
 import com.serinder.event.EventRepository;
 import com.serinder.event.ImportedEvent;
-import com.serinder.todo.TodoFolderRepository;
 import com.serinder.todo.TodoRepository;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -23,17 +22,14 @@ public class CalendarItemPlacementService {
     private final CalendarItemPlacementRepository placements;
     private final EventRepository events;
     private final TodoRepository todos;
-    private final TodoFolderRepository folders;
 
     CalendarItemPlacementService(
             CalendarItemPlacementRepository placements,
             EventRepository events,
-            TodoRepository todos,
-            TodoFolderRepository folders) {
+            TodoRepository todos) {
         this.placements = placements;
         this.events = events;
         this.todos = todos;
-        this.folders = folders;
     }
 
     @Transactional
@@ -42,24 +38,16 @@ public class CalendarItemPlacementService {
             CalendarItemOrderOverride.ItemType type,
             UUID itemId,
             LocalDate scheduledDate,
-            UUID folderId,
             int displayOrder) {
         requireOwnedItem(userId, type, itemId);
         if (displayOrder < 0) {
             throw new RequestValidationException("INVALID_PLACEMENT", "displayOrder must not be negative");
         }
-        if (scheduledDate != null && folderId != null) {
-            throw new RequestValidationException(
-                    "INVALID_PLACEMENT", "scheduled items cannot belong to a library folder");
-        }
-        if (folderId != null && folders.findByIdAndUserId(folderId, userId).isEmpty()) {
-            throw new ResourceNotFoundException();
-        }
         Instant now = Instant.now();
         CalendarItemPlacement placement = placements
                 .findByUserIdAndItemTypeAndItemId(userId, type, itemId)
                 .orElseGet(() -> new CalendarItemPlacement(UUID.randomUUID(), userId, type, itemId, now));
-        placement.move(scheduledDate, folderId, displayOrder, now);
+        placement.move(scheduledDate, displayOrder, now);
         return placements.saveAndFlush(placement);
     }
 
@@ -103,10 +91,7 @@ public class CalendarItemPlacementService {
     }
 
     @Transactional
-    public void reorderLibrary(UUID userId, UUID folderId, List<LibraryReorderItem> items) {
-        if (folderId != null && folders.findByIdAndUserId(folderId, userId).isEmpty()) {
-            throw new ResourceNotFoundException();
-        }
+    public void reorderLibrary(UUID userId, List<LibraryReorderItem> items) {
         Set<String> itemKeys = new HashSet<>();
         Set<Integer> displayOrders = new HashSet<>();
         for (LibraryReorderItem item : items) {
@@ -125,7 +110,7 @@ public class CalendarItemPlacementService {
                     .findByUserIdAndItemTypeAndItemId(userId, item.type(), item.id())
                     .orElseGet(() -> new CalendarItemPlacement(
                             UUID.randomUUID(), userId, item.type(), item.id(), now));
-            placement.move(null, folderId, item.displayOrder(), now);
+            placement.move(null, item.displayOrder(), now);
             reordered.add(placement);
         }
         placements.saveAllAndFlush(reordered);

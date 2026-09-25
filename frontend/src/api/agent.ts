@@ -126,7 +126,6 @@ export interface AgentTodoCandidate {
   title: string;
   subject?: string | null;
   courseName?: string | null;
-  folderName?: string | null;
   scheduledDate?: string | null;
   startsAt?: string | null;
   endsAt?: string | null;

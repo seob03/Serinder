@@ -136,12 +136,12 @@ class WeeklyRecurrenceMigrationTest {
         sql.executeUpdate("""
                 insert into personal_todos (
                     id, user_id, title, note, due_at, ends_at, all_day, completed, completed_at,
-                    color, important, folder_id, display_order, recurring_group_id,
+                    color, important, display_order, recurring_group_id,
                     recurring_schedule_id, occurrence_number, detached, created_at, updated_at
                 ) values (
                     '%s', '%s', '격주 강의 %d회차', null,
                     '%s 00:00:00+09', '%s 00:00:00+09'::timestamptz + interval '8 days',
-                    true, %s, %s, '#2563EB', false, null, 0, '%s', '%s', %d, false, now(), now()
+                    true, %s, %s, '#2563EB', false, 0, '%s', '%s', %d, false, now(), now()
                 )
                 """.formatted(
                 id, userId, occurrenceNumber, dueDate, dueDate, completed,

@@ -1,12 +1,9 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type DragEvent,
-  type KeyboardEvent as ReactKeyboardEvent, type PointerEvent, type ReactNode } from 'react';
+  type KeyboardEvent as ReactKeyboardEvent, type PointerEvent } from 'react';
 import type { CalendarItem, ScheduleInput } from '../api/calendar';
 import { addDaysToDateKey, seoulDateKey } from '../dashboard/CalendarBoard';
 import { ChevronIcon } from '../dashboard/Icons';
 import { ContextHelp } from '../shell/ContextHelp';
-import { CalendarModeTabs, type CalendarMode } from '../dashboard/CalendarModeTabs';
-import { WeekNavigator } from '../dashboard/WeekNavigator';
-import { weekRangeLabel } from '../dashboard/weekRangeLabel';
 import { useCardAsDragPreview } from '../dashboard/dragPreview';
 import {
   clampSidebarWidth, DEFAULT_SIDEBAR_WIDTH, MAX_SIDEBAR_WIDTH, MIN_SIDEBAR_WIDTH,
@@ -35,14 +32,8 @@ interface WeeklySchedulerProps {
   items: CalendarItem[];
   loading: boolean;
   error: string;
-  onPreviousWeek(): void;
-  onCurrentWeek(): void;
-  onNextWeek(): void;
   onUpdatePlan(item: CalendarItem, plan: ScheduleInput): void;
   onSelectItem(item: CalendarItem): void;
-  mode: CalendarMode;
-  onModeChange(mode: CalendarMode): void;
-  railControl?: ReactNode;
 }
 
 interface SchedulerDragState {
@@ -84,7 +75,6 @@ export function WeeklyScheduler(props: WeeklySchedulerProps) {
   const today = seoulDateKey(new Date().toISOString());
   const planned = props.items.filter((item) => !item.inLibrary && item.plannedStartAt && item.plannedEndAt);
   const unplanned = props.items.filter((item) => !item.inLibrary && (!item.plannedStartAt || !item.plannedEndAt));
-  const rangeLabel = weekRangeLabel(props.weekDates[0], props.weekDates[6]);
 
   const groupedUnplanned = useMemo(() => props.weekDates.map((date) => ({
     date,
@@ -212,7 +202,6 @@ export function WeeklyScheduler(props: WeeklySchedulerProps) {
       </button>
 
       {trayOpen ? <>
-        {props.railControl}
         <header className="scheduler-intro context-panel-header">
           <div className="context-eyebrow-row">
             <p className="eyebrow">TIME TABLE</p>
@@ -262,9 +251,6 @@ export function WeeklyScheduler(props: WeeklySchedulerProps) {
 
     <section className="scheduler-grid-section" aria-label="주간 시간표">
       <header className="week-board-toolbar week-navigation-header scheduler-week-header scheduler-main-toolbar">
-        <div className="scheduler-main-modes"><CalendarModeTabs value={props.mode} onChange={props.onModeChange} /></div>
-        <WeekNavigator label={rangeLabel}
-          onPrevious={props.onPreviousWeek} onCurrent={props.onCurrentWeek} onNext={props.onNextWeek} />
         <div className="scheduler-density" role="group" aria-label="시간표 간격">
           <button type="button" aria-pressed={density === 'compact'} onClick={() => setDensity('compact')}>촘촘하게</button>
           <button type="button" aria-pressed={density === 'comfortable'} onClick={() => setDensity('comfortable')}>여유롭게</button>

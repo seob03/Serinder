@@ -19,8 +19,6 @@ public record CalendarItemResponse(
         UUID courseId,
         String courseName,
         boolean important,
-        UUID folderId,
-        String folderName,
         int displayOrder,
         Map<String, Integer> displayOrderByDate,
         LocalDate scheduledDate,

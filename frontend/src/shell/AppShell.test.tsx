@@ -14,8 +14,8 @@ it('switches between global workspaces and exposes the current location', () => 
   const agent = navigation.getByRole('button', { name: 'Serinder AI' });
   const integrations = screen.getByRole('button', { name: '연동 관리' });
 
-  expect(screen.getByRole('heading', { name: 'Todo 캘린더', level: 2 })).toBeInTheDocument();
-  expect(screen.getByRole('button', { name: 'Todo 캘린더 안내' })).toBeInTheDocument();
+  expect(screen.getByRole('region', { name: '월간 달력' })).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: '미배치 Todo 0' })).toBeInTheDocument();
   expect(document.querySelector('.context-description')).not.toBeInTheDocument();
   expect(calendar).toHaveAttribute('aria-current', 'page');
   expect(notices).not.toHaveAttribute('aria-current');
@@ -34,7 +34,7 @@ it('switches between global workspaces and exposes the current location', () => 
 
   fireEvent.click(screen.getByRole('button', { name: '주간 달력' }));
   expect(screen.getByRole('region', { name: '주간 달력' })).toBeInTheDocument();
-  expect(screen.getByRole('heading', { name: '반복 일정', level: 2 })).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: '반복 일정' })).toBeInTheDocument();
 
   fireEvent.click(notices);
   expect(screen.getByRole('heading', { name: '공지 모음', level: 1 })).toBeInTheDocument();
@@ -68,14 +68,14 @@ it('renders the selected Serinder logo asset in the rail brand mark', () => {
   expect(brand.querySelector('img')).toHaveAttribute('alt', '');
 });
 
-it('reveals the global menu from the left edge and lets the contextual toggle pin it open', () => {
+it('reveals the global menu from the left edge and lets the workspace control pin it open', () => {
   const { unmount } = render(<AppShell userEmail="student@serinder.dev" onLogout={vi.fn()} />);
   const shell = document.querySelector('.serinder-shell')!;
   const layer = document.querySelector('.app-rail-layer')!;
   const rail = document.querySelector('.app-rail')!;
   const pin = screen.getByRole('button', { name: '공통 메뉴바 고정' });
 
-  expect(pin.closest('#dashboard-sidebar')).not.toBeNull();
+  expect(pin.closest('.calendar-workspace-header')).not.toBeNull();
 
   expect(shell).toHaveAttribute('data-rail-pinned', 'false');
   expect(shell).toHaveAttribute('data-rail-visible', 'false');
@@ -102,10 +102,9 @@ it('reveals the global menu from the left edge and lets the contextual toggle pi
   expect(document.querySelector('.serinder-shell')).toHaveAttribute('data-rail-visible', 'false');
 });
 
-it('hides the global menu pin control together with a collapsed contextual sidebar', () => {
+it('keeps the global menu pin control available without a contextual sidebar', () => {
   render(<AppShell userEmail="student@serinder.dev" onLogout={vi.fn()} />);
 
   expect(screen.getByRole('button', { name: '공통 메뉴바 고정' })).toBeInTheDocument();
-  fireEvent.click(screen.getByRole('button', { name: '왼쪽 패널 닫기' }));
-  expect(screen.queryByRole('button', { name: '공통 메뉴바 고정' })).not.toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: '왼쪽 패널 닫기' })).not.toBeInTheDocument();
 });

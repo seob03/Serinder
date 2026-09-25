@@ -1,35 +1,32 @@
-import { useEffect, useMemo, useRef, useState, type CSSProperties,
-  type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
-  createLibraryTodo, createRecurringSchedule, createTodo, createTodoColor, createTodoFolder,
+  createLibraryTodo, createRecurringSchedule, createTodo, createTodoColor,
   deleteRecurringSchedule, deleteTodo, deleteTodoColor,
-  deleteTodoFolder, getCalendarItems, getCourses, getRecurringSchedules, getTodoFolders,
+  getCalendarItems, getCourses, getRecurringSchedules,
   getTodoColors, getTodoLibrary, reorderCalendarItems, reorderLibraryItems,
-  reorderTodoFolders,
   moveCalendarItem, updateCourseColor, updateImportedEvent,
-  updateRecurringSchedule, updateTodo, updateTodoColor, updateTodoFolder,
+  updateRecurringSchedule, updateTodo, updateTodoColor,
   type CalendarItem, type Course, type RecurringSchedule,
-  type RecurringScheduleInput, type TodoColor, type TodoFolder, type TodoInput,
+  type RecurringScheduleInput, type TodoColor, type TodoInput,
 } from '../api/calendar';
 import { TodoEditor } from '../todos/TodoEditor';
-import { reorderForDateAt, sortItemsForDate } from '../todos/todoScheduling';
+import { CALENDAR_DRAG_TYPE, reorderForDateAt, sortItemsForDate } from '../todos/todoScheduling';
 import {
   addDaysToDateKey, CalendarBoard, itemsForDate, localDateKey, seoulDateKey,
   seoulMidnight, startOfWeekKey,
 } from './CalendarBoard';
 import { ItemDetail } from './ItemDetail';
-import { Sidebar } from './Sidebar';
+import { TodoLibrary } from './TodoLibrary';
+import { RecurringSchedules } from './RecurringSchedules';
 import { TodayPanel } from './TodayPanel';
 import { WeekBoard } from './WeekBoard';
 import { WeeklyItemDialog } from './WeeklyItemDialog';
 import { ItemContextMenu } from './ItemContextMenu';
-import { ChevronIcon } from './Icons';
 import { ConfirmDialog } from './ConfirmDialog';
-import { CalendarModeTabs, type CalendarMode } from './CalendarModeTabs';
-import {
-  clampSidebarWidth, DEFAULT_SIDEBAR_WIDTH, MAX_SIDEBAR_WIDTH, MIN_SIDEBAR_WIDTH,
-  readSidebarWidth, SIDEBAR_WIDTH_STORAGE_KEY,
-} from './sidebarSizing';
+import { type CalendarMode } from './CalendarModeTabs';
+import { CalendarWorkspaceHeader } from './CalendarWorkspaceHeader';
+import { WeekNavigator } from './WeekNavigator';
+import { weekRangeLabel } from './weekRangeLabel';
 
 interface DashboardPageProps {
   mode?: 'month' | 'week';
@@ -51,12 +48,11 @@ export function DashboardPage({ mode, onModeChange, weekStart: controlledWeekSta
   const [selectedDate, setSelectedDate] = useState(todayKey);
   const [courses, setCourses] = useState<Course[]>([]);
   const [palette, setPalette] = useState<TodoColor[]>([]);
-  const [folders, setFolders] = useState<TodoFolder[]>([]);
   const [items, setItems] = useState<CalendarItem[]>([]);
   const [todoLibrary, setTodoLibrary] = useState<CalendarItem[]>([]);
   const [recurringSchedules, setRecurringSchedules] = useState<RecurringSchedule[]>([]);
   const [dataRevision, setDataRevision] = useState(0);
-  const [leftPanelOpen, setLeftPanelOpen] = useState(() => window.innerWidth > 720);
+  const [drawer, setDrawer] = useState<'library' | 'recurring' | null>(null);
   const [compactCalendar, setCompactCalendar] = useState(() => window.innerWidth <= 900);
   useEffect(() => {
     const update = () => setCompactCalendar(window.innerWidth <= 900);
@@ -64,8 +60,6 @@ export function DashboardPage({ mode, onModeChange, weekStart: controlledWeekSta
     return () => window.removeEventListener('resize', update);
   }, []);
   const [dayPanelOpen, setDayPanelOpen] = useState(() => window.innerWidth > 900);
-  const [leftPanelWidth, setLeftPanelWidth] = useState(readSidebarWidth);
-  const [resizingLeftPanel, setResizingLeftPanel] = useState(false);
   const [selectedItem, setSelectedItem] = useState<CalendarItem | null>(null);
   const [creating, setCreating] = useState(false);
   const [libraryCreating, setLibraryCreating] = useState(false);
@@ -73,7 +67,6 @@ export function DashboardPage({ mode, onModeChange, weekStart: controlledWeekSta
   const [deleteCandidate, setDeleteCandidate] = useState<CalendarItem | null>(null);
   const [error, setError] = useState('');
   const weeklyDialogWasOpen = useRef(false);
-  const sidebarResizeOrigin = useRef<{ x: number; width: number } | null>(null);
   const placementSequence = useRef(new Map<string, number>());
   const calendarCache = useRef(new Map<string, CalendarItem[]>());
   const calendarCacheGeneration = useRef(0);
@@ -113,13 +106,6 @@ export function DashboardPage({ mode, onModeChange, weekStart: controlledWeekSta
 
   useEffect(() => {
     let active = true;
-    getTodoFolders().then((loaded) => { if (active) setFolders(loaded); })
-      .catch(() => { if (active) setError('Todo 폴더를 불러오지 못했습니다.'); });
-    return () => { active = false; };
-  }, [dataRevision]);
-
-  useEffect(() => {
-    let active = true;
     getRecurringSchedules().then((loaded) => { if (active) setRecurringSchedules(loaded); })
       .catch(() => { if (active) setError('반복 일정을 불러오지 못했습니다.'); });
     return () => { active = false; };
@@ -147,33 +133,7 @@ export function DashboardPage({ mode, onModeChange, weekStart: controlledWeekSta
     return () => { active = false; };
   }, [calendarView, dataRevision, month, weekStart]);
 
-  useEffect(() => {
-    localStorage.setItem(SIDEBAR_WIDTH_STORAGE_KEY, String(leftPanelWidth));
-  }, [leftPanelWidth]);
-
-  useEffect(() => {
-    if (!resizingLeftPanel) return undefined;
-    function resize(event: PointerEvent) {
-      const origin = sidebarResizeOrigin.current;
-      if (!origin) return;
-      setLeftPanelWidth(clampSidebarWidth(origin.width + event.clientX - origin.x));
-    }
-    function stopResizing() {
-      sidebarResizeOrigin.current = null;
-      setResizingLeftPanel(false);
-    }
-    window.addEventListener('pointermove', resize);
-    window.addEventListener('pointerup', stopResizing);
-    window.addEventListener('pointercancel', stopResizing);
-    return () => {
-      window.removeEventListener('pointermove', resize);
-      window.removeEventListener('pointerup', stopResizing);
-      window.removeEventListener('pointercancel', stopResizing);
-    };
-  }, [resizingLeftPanel]);
-
   const dayItems = itemsForDate(items, selectedDate);
-  const leftPanelVisible = leftPanelOpen;
 
   function invalidateCalendarCache() {
     calendarCacheGeneration.current += 1;
@@ -256,66 +216,10 @@ export function DashboardPage({ mode, onModeChange, weekStart: controlledWeekSta
     setSelectedItem(null);
   }
 
-  async function addFolder(name: string) {
-    try {
-      const created = await createTodoFolder(name);
-      setFolders((current) => [...current, created]);
-    } catch { setError('Todo 폴더를 만들지 못했습니다.'); }
-  }
-
   function beginLibraryTodo() {
     setSelectedItem(null);
     setCreating(false);
     setLibraryCreating(true);
-  }
-
-  async function reorderFolders(folderIds: string[]) {
-    const before = folders;
-    const byId = new Map(folders.map((folder) => [folder.id, folder]));
-    setFolders(folderIds.map((id, index) => ({ ...byId.get(id)!, displayOrder: index })));
-    try {
-      setFolders(await reorderTodoFolders(folderIds));
-    } catch {
-      setFolders(before);
-      setError('Todo 폴더 순서를 저장하지 못했습니다.');
-    }
-  }
-
-  async function changeFolder(id: string, patch: { name?: string; collapsed?: boolean }) {
-    const before = folders;
-    setFolders((current) => current.map((folder) => folder.id === id ? { ...folder, ...patch } : folder));
-    try {
-      const updated = await updateTodoFolder(id, patch);
-      setFolders((current) => current.map((folder) => folder.id === id ? updated : folder));
-      if (patch.name) {
-        invalidateCalendarCache();
-        setItems((current) => current.map((item) => item.folderId === id ? { ...item, folderName: updated.name } : item));
-        setTodoLibrary((current) => current.map((item) => item.folderId === id ? { ...item, folderName: updated.name } : item));
-      }
-    } catch {
-      setFolders(before);
-      setError('Todo 폴더 변경을 저장하지 못했습니다.');
-    }
-  }
-
-  async function removeFolder(id: string) {
-    invalidateCalendarCache();
-    const beforeFolders = folders;
-    const beforeItems = items;
-    const beforeLibrary = todoLibrary;
-    const beforeSelectedItem = selectedItem;
-    setFolders((current) => current.filter((folder) => folder.id !== id));
-    setItems((current) => removeFolderContents(current, id));
-    setTodoLibrary((current) => removeFolderContents(current, id));
-    setSelectedItem((current) => current?.folderId !== id
-      ? current
-      : current.type === 'IMPORTED_EVENT' ? { ...current, folderId: null, folderName: null } : null);
-    try { await deleteTodoFolder(id); }
-    catch {
-      setFolders(beforeFolders); setItems(beforeItems); setTodoLibrary(beforeLibrary);
-      setSelectedItem(beforeSelectedItem);
-      setError('Todo 폴더를 삭제하지 못했습니다.');
-    }
   }
 
   async function addRecurring(input: RecurringScheduleInput) {
@@ -354,20 +258,19 @@ export function DashboardPage({ mode, onModeChange, weekStart: controlledWeekSta
   async function moveDroppedTodo(itemKey: string, date: string) {
     const item = findItem([...items, ...todoLibrary], itemKey);
     if (!item) return;
-    await moveItem(item, { scheduledDate: date, folderId: null, displayOrder: itemsForDate(items, date).length });
+    await moveItem(item, { scheduledDate: date, displayOrder: itemsForDate(items, date).length });
   }
 
-  async function moveToLibrary(itemKey: string, folderId: string | null, displayOrder: number) {
+  async function moveToLibrary(itemKey: string, displayOrder: number) {
     const item = findItem([...items, ...todoLibrary], itemKey);
     if (!item) return;
-    await moveItem(item, { scheduledDate: null, folderId, displayOrder });
+    await moveItem(item, { scheduledDate: null, displayOrder });
   }
 
-  async function reorderLibrary(folderId: string | null, itemKeys: string[]) {
+  async function reorderLibrary(itemKeys: string[]) {
     const beforeItems = items;
     const beforeLibrary = todoLibrary;
     const available = [...items, ...todoLibrary];
-    const folderName = folders.find((folder) => folder.id === folderId)?.name ?? null;
     const reordered = itemKeys.flatMap((itemKey, displayOrder) => {
       const item = findItem(available, itemKey);
       return item ? [{
@@ -375,8 +278,6 @@ export function DashboardPage({ mode, onModeChange, weekStart: controlledWeekSta
         scheduledDate: null,
         inLibrary: true,
         userModified: true,
-        folderId,
-        folderName,
         displayOrder,
       }] : [];
     });
@@ -384,12 +285,11 @@ export function DashboardPage({ mode, onModeChange, weekStart: controlledWeekSta
     invalidateCalendarCache();
     setItems((current) => current.filter((item) => !reorderedKeys.has(`${item.type}:${item.id}`)));
     setTodoLibrary((current) => [
-      ...current.filter((item) => item.folderId !== folderId
-        && !reorderedKeys.has(`${item.type}:${item.id}`)),
+      ...current.filter((item) => !reorderedKeys.has(`${item.type}:${item.id}`)),
       ...reordered,
     ]);
     try {
-      const saved = await reorderLibraryItems(folderId, itemKeys.map((itemKey, displayOrder) => {
+      const saved = await reorderLibraryItems(itemKeys.map((itemKey, displayOrder) => {
         const separator = itemKey.indexOf(':');
         return {
           type: itemKey.slice(0, separator) as CalendarItem['type'],
@@ -409,7 +309,7 @@ export function DashboardPage({ mode, onModeChange, weekStart: controlledWeekSta
 
   async function moveItem(
     item: CalendarItem,
-    placement: { scheduledDate: string | null; folderId: string | null; displayOrder: number },
+    placement: { scheduledDate: string | null; displayOrder: number },
   ) {
     const key = `${item.type}:${item.id}`;
     const sequence = (placementSequence.current.get(key) ?? 0) + 1;
@@ -418,11 +318,9 @@ export function DashboardPage({ mode, onModeChange, weekStart: controlledWeekSta
     const beforeLibrary = todoLibrary;
     const optimistic = placement.scheduledDate === null
       ? { ...item, scheduledDate: null, inLibrary: true, userModified: true,
-        folderId: placement.folderId,
-        folderName: folders.find((folder) => folder.id === placement.folderId)?.name ?? null,
         displayOrder: placement.displayOrder }
       : { ...item, scheduledDate: placement.scheduledDate, inLibrary: false, userModified: true,
-        folderId: null, folderName: null, displayOrder: placement.displayOrder,
+        displayOrder: placement.displayOrder,
         startsAt: moveInstantToDate(item.startsAt, placement.scheduledDate, item.allDay) };
     placeInCollections(optimistic);
     try {
@@ -458,7 +356,7 @@ export function DashboardPage({ mode, onModeChange, weekStart: controlledWeekSta
     if (!targetItems.some((item) => sameItem(item, dragged))) {
       const withoutDragged = sortItemsForDate(targetItems, date);
       const insertionIndex = Math.max(0, Math.min(withoutDragged.length, renderedInsertionIndex));
-      await moveItem(dragged, { scheduledDate: date, folderId: null, displayOrder: insertionIndex });
+      await moveItem(dragged, { scheduledDate: date, displayOrder: insertionIndex });
       const ordered = [...withoutDragged];
       ordered.splice(insertionIndex, 0, dragged);
       try {
@@ -585,8 +483,7 @@ export function DashboardPage({ mode, onModeChange, weekStart: controlledWeekSta
 
   async function archiveItem(item: CalendarItem) {
     setContextMenu(null);
-    const rootOrder = todoLibrary.filter((candidate) => candidate.folderId === null).length;
-    await moveItem(item, { scheduledDate: null, folderId: null, displayOrder: rootOrder });
+    await moveItem(item, { scheduledDate: null, displayOrder: todoLibrary.length });
   }
 
   async function confirmContextDelete() {
@@ -627,35 +524,8 @@ export function DashboardPage({ mode, onModeChange, weekStart: controlledWeekSta
     setSelectedItem(null);
   }
 
-  function setLeftPanelVisible(open: boolean) {
-    setLeftPanelOpen(open);
-  }
-
-  function startSidebarResize(event: ReactPointerEvent<HTMLDivElement>) {
-    event.preventDefault();
-    sidebarResizeOrigin.current = { x: event.clientX, width: leftPanelWidth };
-    setResizingLeftPanel(true);
-  }
-
-  function resizeSidebarWithKeyboard(event: ReactKeyboardEvent<HTMLDivElement>) {
-    const widths: Partial<Record<string, number>> = {
-      ArrowLeft: leftPanelWidth - 8,
-      ArrowRight: leftPanelWidth + 8,
-      Home: MIN_SIDEBAR_WIDTH,
-      End: MAX_SIDEBAR_WIDTH,
-    };
-    const next = widths[event.key];
-    if (next === undefined) return;
-    event.preventDefault();
-    setLeftPanelWidth(clampSidebarWidth(next));
-  }
-
-  const layoutClass = `dashboard-layout ${leftPanelVisible ? 'left-panel-open' : 'left-panel-closed'} ${
+  const layoutClass = `dashboard-layout calendar-sidebar-free ${
     calendarView === 'week' ? 'weekly-focus' : dayPanelOpen ? 'right-panel-open' : 'right-panel-closed'}`;
-
-  const layoutStyle = {
-    '--left-panel-width': leftPanelVisible ? `${leftPanelWidth}px` : '2.6rem',
-  } as CSSProperties;
 
   const dayPanel = <div className="dashboard-right">
       {compactCalendar && <button type="button" className="day-panel-close" onClick={() => setDayPanelOpen(false)} aria-label="날짜 상세 닫기">닫기 ×</button>}
@@ -678,38 +548,34 @@ export function DashboardPage({ mode, onModeChange, weekStart: controlledWeekSta
           onSelect={selectItem} onCreate={() => { setCreating(true); setSelectedItem(null); }} />}</div>
     </div>;
 
-  return <><div className={layoutClass} style={layoutStyle}
-    data-sidebar-resizing={resizingLeftPanel}>
-    <div className="dashboard-left">
-      <PanelToggle side="left" expanded={leftPanelVisible} controls="dashboard-sidebar"
-        onToggle={() => setLeftPanelVisible(!leftPanelVisible)} />
-      <div id="dashboard-sidebar" className="sidebar-shell" data-open={leftPanelVisible}
-        aria-hidden={!leftPanelVisible} inert={!leftPanelVisible}>
-        <Sidebar folders={folders} todos={todoLibrary} railControl={railControl}
-        onCreateTodo={beginLibraryTodo} onCreateFolder={addFolder} onUpdateFolder={changeFolder}
-        onDeleteFolder={removeFolder} onMoveTodo={moveToLibrary} onReorderTodoItems={reorderLibrary}
-        onReorderFolders={reorderFolders}
-        interactionResetKey={calendarView}
-        recurringSchedules={recurringSchedules} onCreateRecurring={addRecurring}
-        onUpdateRecurring={changeRecurring} onDeleteRecurring={removeRecurring}
-        palette={palette} onAddColor={addPaletteColor} onUpdateColor={changePaletteColor}
-        onDeleteColor={removePaletteColor}
-        onSelectTodo={selectItem} onTodoContextMenu={showContextMenu} /></div>
-      {leftPanelVisible && <div className="sidebar-resize-handle" role="separator"
-        aria-label="캘린더 사이드바 너비 조절" aria-orientation="vertical"
-        aria-valuemin={MIN_SIDEBAR_WIDTH} aria-valuemax={MAX_SIDEBAR_WIDTH}
-        aria-valuenow={leftPanelWidth} tabIndex={0}
-        onPointerDown={startSidebarResize} onDoubleClick={() => setLeftPanelWidth(DEFAULT_SIDEBAR_WIDTH)}
-        onKeyDown={resizeSidebarWithKeyboard} />}
-    </div>
+  return <><div className={layoutClass}>
     <main className="dashboard-main">
-      {calendarView === 'month' && <div className="calendar-workspace-toolbar">
-        <CalendarModeTabs value={calendarView} onChange={changeCalendarMode} />
-        <button className="day-panel-toggle" type="button" aria-expanded={dayPanelOpen}
-          aria-controls="dashboard-selected-day" onClick={() => setDayPanelOpen(!dayPanelOpen)}>
-          {dayPanelOpen ? '날짜 상세 접기' : '날짜 상세 보기'}
-        </button>
-      </div>}
+      <CalendarWorkspaceHeader mode={calendarView} onModeChange={changeCalendarMode} railControl={railControl}
+        context={calendarView === 'week' ? <WeekNavigator label={weekRangeLabel(weekStart, addDaysToDateKey(weekStart, 6))}
+          onPrevious={() => changeWeekStart((current) => addDaysToDateKey(current, -7))}
+          onCurrent={() => { changeWeekStart(startOfWeekKey(todayKey)); setSelectedDate(todayKey); }}
+          onNext={() => changeWeekStart((current) => addDaysToDateKey(current, 7))} /> : undefined}
+        actions={<>
+          <button className="workspace-utility-button" type="button" aria-expanded={drawer === 'library'}
+            onDragOver={(event) => { event.preventDefault(); event.dataTransfer.dropEffect = 'move'; }}
+            onDrop={(event) => {
+              event.preventDefault();
+              const itemKey = event.dataTransfer.getData(CALENDAR_DRAG_TYPE);
+              if (itemKey) void moveToLibrary(itemKey, todoLibrary.length);
+            }}
+            onClick={() => setDrawer((current) => current === 'library' ? null : 'library')}>
+            미배치 Todo {todoLibrary.length}
+          </button>
+          <button className="workspace-utility-button" type="button" aria-expanded={drawer === 'recurring'}
+            onClick={() => setDrawer((current) => current === 'recurring' ? null : 'recurring')}>
+            반복 일정
+          </button>
+          {calendarView === 'month' && <button className="day-panel-toggle" type="button"
+            aria-expanded={dayPanelOpen} aria-controls="dashboard-selected-day"
+            onClick={() => setDayPanelOpen(!dayPanelOpen)}>
+            {dayPanelOpen ? '날짜 상세 접기' : '날짜 상세 보기'}
+          </button>}
+        </>} />
       {calendarView === 'month' ? <CalendarBoard month={month} items={items} selectedDate={selectedDate}
         onPrevious={() => setMonth(new Date(month.getFullYear(), month.getMonth() - 1, 1))}
         onNext={() => setMonth(new Date(month.getFullYear(), month.getMonth() + 1, 1))}
@@ -723,12 +589,6 @@ export function DashboardPage({ mode, onModeChange, weekStart: controlledWeekSta
         onDropItem={(itemKey, date) => void moveDroppedTodo(itemKey, date)}
         onSelectDate={(date) => { setDayPanelOpen(true); setSelectedDate(date); setSelectedItem(null); setCreating(false); }}
         onSelectItem={selectItem} /> : <WeekBoard weekStart={weekStart} items={items} selectedDate={selectedDate}
-        onPrevious={() => changeWeekStart((current) => addDaysToDateKey(current, -7))}
-        onNext={() => changeWeekStart((current) => addDaysToDateKey(current, 7))}
-        onThisWeek={() => {
-          changeWeekStart(startOfWeekKey(todayKey)); setSelectedDate(todayKey);
-        }}
-        toolbarLeading={<CalendarModeTabs value={calendarView} onChange={changeCalendarMode} />}
         onToggle={(item) => void toggleCompletion(item)}
         onCreate={(date) => { setSelectedDate(date); setSelectedItem(null); setCreating(true); }}
         onDropItem={(itemKey, date) => void moveDroppedTodo(itemKey, date)}
@@ -740,6 +600,22 @@ export function DashboardPage({ mode, onModeChange, weekStart: controlledWeekSta
     {calendarView === 'month' && dayPanelOpen && !compactCalendar && dayPanel}
 
   </div>
+  {drawer && <div className="calendar-drawer-backdrop" role="presentation" onMouseDown={(event) => {
+    if (event.target === event.currentTarget) setDrawer(null);
+  }}>
+    <aside className="calendar-utility-drawer" role="dialog"
+      aria-label={drawer === 'library' ? '미배치 Todo' : '반복 일정'}>
+      <button className="calendar-drawer-close" type="button" aria-label="패널 닫기"
+        onClick={() => setDrawer(null)}>닫기 ×</button>
+      {drawer === 'library' ? <TodoLibrary items={todoLibrary} onCreateTodo={beginLibraryTodo}
+        onSelectItem={(item) => { selectItem(item); setDrawer(null); }}
+        onMove={moveToLibrary} onReorderItems={reorderLibrary} onContextMenu={showContextMenu} />
+        : <RecurringSchedules schedules={recurringSchedules} onCreate={addRecurring}
+          onUpdate={changeRecurring} onDelete={removeRecurring}
+          palette={palette} onAddColor={addPaletteColor} onUpdateColor={changePaletteColor}
+          onDeleteColor={removePaletteColor} />}
+    </aside>
+  </div>}
   {calendarView === 'month' && dayPanelOpen && compactCalendar && <WeeklyItemDialog
     label="날짜 상세" className="date-detail-dialog" onClose={() => setDayPanelOpen(false)}>
     {dayPanel}
@@ -772,23 +648,6 @@ export function DashboardPage({ mode, onModeChange, weekStart: controlledWeekSta
     message={deleteCandidate ? `${deleteCandidate.title} 항목은 삭제하면 복구할 수 없습니다.` : ''}
     onCancel={() => setDeleteCandidate(null)} onConfirm={() => void confirmContextDelete()} />
   </>;
-}
-
-interface PanelToggleProps {
-  side: 'left';
-  expanded: boolean;
-  controls: string;
-  onToggle(): void;
-}
-
-function PanelToggle({ side, expanded, controls, onToggle }: PanelToggleProps) {
-  const sideLabel = '왼쪽';
-  return <button className={`panel-toggle panel-toggle-${side}${expanded ? '' : ' panel-bookmark'}`} type="button"
-    data-expanded={expanded}
-    aria-label={`${sideLabel} 패널 ${expanded ? '닫기' : '열기'}`}
-    aria-controls={controls} aria-expanded={expanded} onClick={onToggle}>
-    <ChevronIcon direction={expanded ? 'left' : 'right'} />
-  </button>;
 }
 
 function dateFromKey(date: string) {
@@ -831,17 +690,7 @@ function preserveCalendarPosition(previous: CalendarItem, updated: CalendarItem)
     scheduledDate: previous.scheduledDate,
     inLibrary: previous.inLibrary,
     userModified: previous.userModified,
-    folderId: previous.folderId,
-    folderName: previous.folderName,
   };
-}
-
-function removeFolderContents(collection: CalendarItem[], folderId: string) {
-  return collection.flatMap((item) => {
-    if (item.folderId !== folderId) return [item];
-    if (item.type === 'PERSONAL_TODO') return [];
-    return [{ ...item, folderId: null, folderName: null }];
-  });
 }
 
 function moveInstantToDate(value: string, date: string, allDay: boolean) {

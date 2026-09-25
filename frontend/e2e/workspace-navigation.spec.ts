@@ -60,7 +60,6 @@ async function mockApi(page: Page) {
       { id: 'burgundy', label: '기본 색상 1', color: '#7B2336', displayOrder: 0 },
       { id: 'blue', label: '기본 색상 2', color: '#2563EB', displayOrder: 1 },
     ]);
-    if (pathname === '/api/todo-folders') return json(route, []);
     if (pathname === '/api/recurring-schedules') return json(route, []);
     if (pathname === '/api/calendar-items/library') return json(route, []);
     if (pathname === '/api/calendar-items') return json(route, []);

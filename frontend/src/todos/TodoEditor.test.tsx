@@ -11,7 +11,7 @@ it('edits an existing timed todo as a date-only deadline and hides time controls
   const item: CalendarItem = {
     type: 'PERSONAL_TODO', id: 'todo-1', title: '발표 준비',     startsAt: '2026-07-14T00:30:00Z', endsAt: null, allDay: false,
     completed: false, completedAt: null, color: '#7B2336', courseId: null, courseName: null,
-    important: false, folderId: null, folderName: null, displayOrder: 0,
+    important: false, displayOrder: 0,
     displayOrderByDate: { '2026-07-14': 0 },
   };
   render(<TodoEditor item={item} selectedDate="2026-07-14" onSave={onSave} onDelete={vi.fn()} onClose={onClose} />);
@@ -63,7 +63,7 @@ it('keeps importance in the editor header and puts delete beside save', () => {
   const item: CalendarItem = {
     type: 'PERSONAL_TODO', id: 'todo-delete', title: '삭제할 일',     startsAt: '2026-07-14T00:00:00Z', endsAt: null, allDay: true,
     completed: false, completedAt: null, color: '#7B2336', courseId: null, courseName: '미분류•기타',
-    important: false, folderId: null, folderName: null, displayOrder: 0, displayOrderByDate: {},
+    important: false, displayOrder: 0, displayOrderByDate: {},
   };
   const onDelete = vi.fn().mockResolvedValue(undefined);
   render(<TodoEditor item={item} selectedDate="2026-07-14"
@@ -167,7 +167,7 @@ it('keeps start and end dates in one grid without exposing time assignment contr
   expect(screen.queryByLabelText('시작 시간')).not.toBeInTheDocument();
 });
 
-it('submits an inclusive all-day range without mixing in library folder assignment', async () => {
+it('submits an inclusive all-day range', async () => {
   const onSave = vi.fn().mockResolvedValue(undefined);
   render(<TodoEditor selectedDate="2026-07-14" onSave={onSave} onClose={vi.fn()} />);
 
@@ -178,7 +178,6 @@ it('submits an inclusive all-day range without mixing in library folder assignme
   const important = screen.getByLabelText('중요한 할 일');
   expect(important.closest('label')).toHaveClass('important-toggle');
   fireEvent.click(important);
-  expect(screen.queryByLabelText('할 일 폴더')).not.toBeInTheDocument();
   fireEvent.click(screen.getByRole('button', { name: '할 일 저장' }));
 
   await waitFor(() => expect(onSave).toHaveBeenCalledWith(expect.objectContaining({
@@ -187,7 +186,6 @@ it('submits an inclusive all-day range without mixing in library folder assignme
     allDay: true,
     color: '#2563EB',
     important: true,
-    folderId: null,
   })));
 });
 
@@ -198,7 +196,7 @@ it('uses the original deadline date when editing an item planned onto another da
     startsAt: '2026-07-20T15:00:00Z', originalStartsAt: '2026-07-13T15:00:00Z',
     endsAt: '2026-07-14T15:00:00Z', allDay: true, completed: false, completedAt: null,
     color: '#7B2336', courseId: null, courseName: null, important: false,
-    folderId: null, folderName: null, displayOrder: 0, displayOrderByDate: {},
+    displayOrder: 0, displayOrderByDate: {},
     scheduledDate: '2026-07-21', plannedStartAt: '2026-07-21T01:00:00Z',
     plannedEndAt: '2026-07-21T02:00:00Z',
   };
@@ -219,7 +217,7 @@ it('shows scheduler placement separately and submits a changed placement date', 
     startsAt: '2026-07-20T15:00:00Z', originalStartsAt: '2026-07-13T15:00:00Z',
     endsAt: '2026-07-14T15:00:00Z', allDay: true, completed: false, completedAt: null,
     color: '#7B2336', courseId: null, courseName: '운영체제', important: false,
-    folderId: null, folderName: null, displayOrder: 0, displayOrderByDate: {},
+    displayOrder: 0, displayOrderByDate: {},
     scheduledDate: '2026-07-21', plannedStartAt: '2026-07-21T01:00:00Z',
     plannedEndAt: '2026-07-21T02:30:00Z',
   };

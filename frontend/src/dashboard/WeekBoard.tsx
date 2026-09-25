@@ -1,18 +1,16 @@
-import { useEffect, useState, type DragEvent, type ReactNode } from 'react';
+import { useEffect, useState, type DragEvent } from 'react';
 import type { CalendarItem } from '../api/calendar';
 import { addDaysToDateKey, itemsForDate, seoulDateKey } from './CalendarBoard';
 import { CALENDAR_DRAG_TYPE } from '../todos/todoScheduling';
 import { DayTodoList } from './DayTodoList';
-import { WeekNavigator } from './WeekNavigator';
-import { weekRangeLabel } from './weekRangeLabel';
 
 interface WeekBoardProps {
   weekStart: string;
   items: CalendarItem[];
   selectedDate: string;
-  onPrevious(): void;
-  onNext(): void;
-  onThisWeek(): void;
+  onPrevious?(): void;
+  onNext?(): void;
+  onThisWeek?(): void;
   onShowMonth?(): void;
   onSelectDate(date: string): void;
   onSelectItem(item: CalendarItem, renderedDate: string): void;
@@ -21,7 +19,6 @@ interface WeekBoardProps {
   onDropItem?(itemKey: string, date: string): void;
   onReorder?(draggedKey: string, date: string, insertionIndex: number): void;
   onContextMenu?(item: CalendarItem, x: number, y: number): void;
-  toolbarLeading?: ReactNode;
 }
 
 const weekdays = ['일', '월', '화', '수', '목', '금', '토'];
@@ -31,7 +28,6 @@ export function WeekBoard(props: WeekBoardProps) {
   const [todoDragging, setTodoDragging] = useState(false);
   const [hoveredDate, setHoveredDate] = useState<string | null>(null);
   const days = Array.from({ length: 7 }, (_, index) => addDaysToDateKey(props.weekStart, index));
-  const weekEnd = days[6];
   const today = seoulDateKey(new Date().toISOString());
   const dayGroups = days.map((date) => ({ date, items: itemsForDate(props.items, date) }));
   const weekItems = dayGroups.flatMap((group) => group.items);
@@ -63,11 +59,6 @@ export function WeekBoard(props: WeekBoardProps) {
   }, []);
 
   return <section className="week-board week-agenda" aria-label="주간 달력">
-    <header className="week-board-toolbar week-navigation-header">
-      {props.toolbarLeading && <div className="week-toolbar-modes">{props.toolbarLeading}</div>}
-      <WeekNavigator label={weekRangeLabel(props.weekStart, weekEnd)} onPrevious={props.onPrevious}
-        onCurrent={props.onThisWeek} onNext={props.onNext} />
-    </header>
     <div className="week-overview">
       <p>이번 주 <strong>{weekItems.length}개</strong>의 할 일 <span>· {completedCount}개 완료</span></p>
       {weekItems.length > 0 && <progress aria-label="이번 주 완료율" max={weekItems.length} value={completedCount} />}

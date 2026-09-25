@@ -19,7 +19,7 @@ _SCHEDULE_OPERATIONS = {"place", "move", "resize", "remove"}
 _SEMANTIC_FIELDS = (
     "id", "type", "title", "subject", "dueAt", "duePrecision", "deadlineKnown",
     "startsAt", "endsAt", "scheduledDate", "completed", "inLibrary", "allDay",
-    "color", "important", "folderId", "displayOrder", "originalStartsAt",
+    "color", "important", "displayOrder", "originalStartsAt",
 )
 _PRESERVED_FIELDS = ("title", "subject", "dueAt", "duePrecision", "allDay", "completed", "important", "color")
 _OUTPUT_STATUS = {
@@ -129,7 +129,7 @@ def _payload_and_expected(step: ExecutionStep, before: dict) -> tuple[dict, dict
     if operation in _TODO_OPERATIONS:
         payload = {key: value for key, value in args.items() if key != "itemId"}
         if operation == "update":
-            for key in ("folderId", "inLibrary", "startsAt"):
+            for key in ("inLibrary", "startsAt"):
                 expected[key] = target.get(key)
             if "dueDate" not in payload:
                 for key in ("originalStartsAt", "scheduledDate"):
@@ -152,11 +152,11 @@ def _payload_and_expected(step: ExecutionStep, before: dict) -> tuple[dict, dict
 
     payload = {"operation": operation, **{key: value for key, value in args.items() if key != "todoId"}}
     expected["originalStartsAt"] = target.get("originalStartsAt")
-    for key in ("folderId", "displayOrder"):
+    for key in ("displayOrder",):
         if key in args:
             expected[key] = args[key]
     if operation == "remove":
-        expected.update(startsAt=None, endsAt=None, scheduledDate=None, folderId=None)
+        expected.update(startsAt=None, endsAt=None, scheduledDate=None)
         return payload, expected
     if operation == "resize":
         if not target.get("startsAt") or args.get("duration") is None:

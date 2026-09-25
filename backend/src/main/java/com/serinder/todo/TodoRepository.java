@@ -5,7 +5,6 @@ import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.data.repository.Repository;
-import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
@@ -34,13 +33,6 @@ public interface TodoRepository extends Repository<PersonalTodo, UUID> {
 
     List<PersonalTodo> findByUserIdAndDueAtGreaterThanEqualAndDueAtLessThan(
             UUID userId, Instant from, Instant to);
-
-    @Modifying(clearAutomatically = true, flushAutomatically = true)
-    @Query("""
-            update PersonalTodo todo set todo.folderId = null
-            where todo.userId = :userId and todo.folderId = :folderId
-            """)
-    int clearStoredFolder(@Param("userId") UUID userId, @Param("folderId") UUID folderId);
 
     void deleteByIdAndUserId(UUID id, UUID userId);
     void deleteById(UUID id);

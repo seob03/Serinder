@@ -24,6 +24,9 @@ import { WeeklyItemDialog } from '../dashboard/WeeklyItemDialog';
 import { DEFAULT_TODO_PALETTE, TodoEditor } from '../todos/TodoEditor';
 import { WeeklyScheduler } from './WeeklyScheduler';
 import type { CalendarMode } from '../dashboard/CalendarModeTabs';
+import { CalendarWorkspaceHeader } from '../dashboard/CalendarWorkspaceHeader';
+import { WeekNavigator } from '../dashboard/WeekNavigator';
+import { weekRangeLabel } from '../dashboard/weekRangeLabel';
 
 interface SchedulerPageProps {
   mode: CalendarMode;
@@ -111,7 +114,7 @@ export function SchedulerPage({ mode, onModeChange, weekStart: controlledWeekSta
           });
         }
         updated = await moveCalendarItem(selectedItem.type, selectedItem.id, {
-          scheduledDate: placementDate!, folderId: null,
+          scheduledDate: placementDate!,
           displayOrder: unplannedCountForDate(items, placementDate!),
         });
       }
@@ -164,17 +167,16 @@ export function SchedulerPage({ mode, onModeChange, weekStart: controlledWeekSta
   }
 
   return <><main className="scheduler-page">
+    <CalendarWorkspaceHeader mode={mode} onModeChange={onModeChange} railControl={railControl}
+      context={<WeekNavigator label={weekRangeLabel(weekDates[0], weekDates[6])}
+        onPrevious={() => changeWeekStart(addDaysToDateKey(weekStart, -7))}
+        onCurrent={() => changeWeekStart(startOfWeekKey(seoulDateKey(new Date().toISOString())))}
+        onNext={() => changeWeekStart(addDaysToDateKey(weekStart, 7))} />} />
     <WeeklyScheduler
       weekDates={weekDates}
       items={items}
       loading={loading}
       error={error}
-      mode={mode}
-      onModeChange={onModeChange}
-      railControl={railControl}
-      onPreviousWeek={() => changeWeekStart(addDaysToDateKey(weekStart, -7))}
-      onCurrentWeek={() => changeWeekStart(startOfWeekKey(seoulDateKey(new Date().toISOString())))}
-      onNextWeek={() => changeWeekStart(addDaysToDateKey(weekStart, 7))}
       onSelectItem={setSelectedItem}
       onUpdatePlan={(item, plan) => void updatePlan(item, plan)} />
   </main>

@@ -105,7 +105,7 @@ class MemoryClient:
         item = next(item for item in self.items if item["id"] == todo_id)
         operation = payload["operation"]
         if operation == "remove":
-            item.update(plannedStartAt=None, plannedEndAt=None, scheduledDate=None, folderId=None)
+            item.update(plannedStartAt=None, plannedEndAt=None, scheduledDate=None)
         elif payload.get("start"):
             start = datetime.fromisoformat(payload["start"].replace("Z", "+00:00"))
             item.update(plannedStartAt=start.isoformat(),
@@ -483,14 +483,13 @@ async def test_fixture_schedule_without_date_field_uses_actual_start_day():
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("corruption", ["schedule", "folder", "unknown_due"])
+@pytest.mark.parametrize("corruption", ["schedule", "unknown_due"])
 async def test_title_update_preserves_unrequested_fields_even_when_deadline_is_unknown(corruption):
     original = scheduled_todo() if corruption != "unknown_due" else TODO | {"inLibrary": True}
     client, action = MemoryClient([original]), step(title="새 제목")
     before = await mutations.prepare_mutation(client, COOKIE, action)
     field, value = {
         "schedule": ("plannedStartAt", "2026-09-17T11:00:00+09:00"),
-        "folder": ("folderId", "unapproved-folder"),
         "unknown_due": ("originalStartsAt", "2026-10-01T00:00:00+09:00"),
     }[corruption]
     client.after_write = lambda client: client.items[0].update({field: value})
@@ -500,7 +499,7 @@ async def test_title_update_preserves_unrequested_fields_even_when_deadline_is_u
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("args", [{"folderId": "requested-folder"}, {"displayOrder": 7}])
+@pytest.mark.parametrize("args", [{"displayOrder": 7}])
 async def test_schedule_detects_ignored_explicit_placement_fields(args):
     client, action = MemoryClient(), step("move", date="2026-09-20", **args)
     before = await mutations.prepare_mutation(client, COOKIE, action)

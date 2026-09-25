@@ -7,7 +7,6 @@ function Icon({ children, ...props }: SVGProps<SVGSVGElement>) {
   </svg>;
 }
 
-export const FolderIcon = () => <Icon><path d="M3.5 6.5h6l2 2h9v9.5a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z" /></Icon>;
 export const ArchiveIcon = () => <Icon><path d="M4 7h16v13H4zM3 4h18v3H3zM9 11h6" /></Icon>;
 export const RepeatIcon = () => <Icon><path d="M17 2l3 3-3 3" /><path d="M4 11V9a4 4 0 0 1 4-4h12" /><path d="m7 22-3-3 3-3" /><path d="M20 13v2a4 4 0 0 1-4 4H4" /></Icon>;
 export const EditIcon = () => <Icon><path d="m4 20 4.2-1 10.7-10.7-3.2-3.2L5 15.8z" /><path d="m13.8 7 3.2 3.2" /></Icon>;

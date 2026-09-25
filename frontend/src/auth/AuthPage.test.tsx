@@ -177,7 +177,6 @@ function dashboardReadResponse(path: string) {
   if ([
     '/api/courses',
     '/api/todo-colors',
-    '/api/todo-folders',
     '/api/recurring-schedules',
     '/api/calendar-items/library',
     '/api/calendar-items',

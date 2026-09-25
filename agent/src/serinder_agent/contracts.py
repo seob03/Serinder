@@ -123,7 +123,6 @@ class TodoResolveInput(ContractInputModel):
     title_hint: StrictStr | None = Field(default=None, alias="titleHint")
     subject_hint: StrictStr | None = Field(default=None, alias="subjectHint")
     date_hint: StrictStr | None = Field(default=None, alias="dateHint")
-    folder_hint: StrictStr | None = Field(default=None, alias="folderHint")
     item_id: StrictStr | None = Field(default=None, alias="itemId")
     top_k: StrictInt = Field(default=20, ge=1, le=50, alias="topK")
 
@@ -138,7 +137,6 @@ class TodoCreateInput(ContractInputModel):
     all_day: StrictBool | None = Field(default=None, alias="allDay")
     color: StrictStr | None = None
     important: StrictBool | None = None
-    folder_id: StrictStr | None = Field(default=None, alias="folderId")
     completed: StrictBool | None = None
 
 
@@ -153,7 +151,6 @@ class TodoUpdateInput(ContractInputModel):
     all_day: StrictBool | None = Field(default=None, alias="allDay")
     color: StrictStr | None = None
     important: StrictBool | None = None
-    folder_id: StrictStr | None = Field(default=None, alias="folderId")
     completed: StrictBool | None = None
 
 
@@ -170,7 +167,6 @@ class SchedulePlaceInput(ContractInputModel):
     date: StrictStr | None = None
     start: StrictStr | None = None
     duration: StrictInt | None = Field(default=None, ge=30, le=1440, multiple_of=30)
-    folder_id: StrictStr | None = Field(default=None, alias="folderId")
     display_order: StrictInt = Field(default=0, alias="displayOrder")
 
 
@@ -181,7 +177,6 @@ class ScheduleMoveInput(ContractInputModel):
     date: StrictStr | None = None
     start: StrictStr | None = None
     duration: StrictInt | None = Field(default=None, ge=30, le=1440, multiple_of=30)
-    folder_id: StrictStr | None = Field(default=None, alias="folderId")
     display_order: StrictInt = Field(default=0, alias="displayOrder")
 
 

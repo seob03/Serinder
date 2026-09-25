@@ -17,15 +17,12 @@ import org.springframework.transaction.annotation.Transactional;
 public class TodoService {
     private static final ZoneId SEOUL = ZoneId.of("Asia/Seoul");
     private final TodoRepository todos;
-    private final TodoFolderRepository folders;
     private final TodoDeletionService deletionService;
 
     TodoService(
             TodoRepository todos,
-            TodoFolderRepository folders,
             TodoDeletionService deletionService) {
         this.todos = todos;
-        this.folders = folders;
         this.deletionService = deletionService;
     }
 
@@ -38,10 +35,8 @@ public class TodoService {
             String endsAt,
             boolean allDay,
             String color,
-            boolean important,
-            UUID folderId) {
+            boolean important) {
         Instant now = Instant.now();
-        TodoFolder folder = requireFolder(userId, folderId);
         Instant parsedDueAt = parseAt(dueAt, allDay, "dueAt");
         Instant parsedEndsAt = endsAt == null ? null : parseAt(endsAt, allDay, "endsAt");
         if (allDay) {
@@ -53,20 +48,19 @@ public class TodoService {
         int displayOrder = todos.findNextDisplayOrderByUserId(userId);
         PersonalTodo todo = todos.saveAndFlush(new PersonalTodo(
                 UUID.randomUUID(), userId, title, normalizeSubject(subject), parsedDueAt, parsedEndsAt, allDay,
-                false, null, TodoColorPalette.require(color), important, folderId, displayOrder, now));
-        return CalendarItemService.todo(todo, folder);
+                false, null, TodoColorPalette.require(color), important, displayOrder, now));
+        return CalendarItemService.todo(todo);
     }
 
     @Transactional
     public CalendarItemResponse update(
             UUID userId, UUID todoId, String title, String subject, boolean subjectPresent,
             String dueAt, String endsAt, boolean endsAtPresent, Boolean allDay, Boolean completed,
-            String color, Boolean important, UUID folderId, boolean folderPresent) {
+            String color, Boolean important) {
         PersonalTodo todo = require(userId, todoId);
         boolean targetAllDay = allDay == null ? todo.isAllDay() : allDay;
         Instant parsedDueAt = dueAt == null ? null : parseAt(dueAt, targetAllDay, "dueAt");
         Instant parsedEndsAt = endsAt == null ? null : parseAt(endsAt, targetAllDay, "endsAt");
-        TodoFolder folder = folderPresent ? requireFolder(userId, folderId) : currentFolder(userId, todo);
         String normalizedColor = color == null ? null : TodoColorPalette.require(color);
         Instant resultingDueAt = parsedDueAt == null ? todo.getDueAt() : parsedDueAt;
         Instant resultingEndsAt = endsAtPresent ? parsedEndsAt : todo.getEndsAt();
@@ -79,14 +73,14 @@ public class TodoService {
         boolean normalizeAllDay = targetAllDay;
         if (todo.getRecurringScheduleId() != null
                 && (title != null || subjectPresent || dueAt != null || endsAtPresent || allDay != null
-                || color != null || important != null || folderPresent)) {
+                || color != null || important != null)) {
             todo.markDetached(Instant.now());
         }
         todo.update(title, normalizeSubject(subject), subjectPresent,
                 normalizeAllDay ? resultingDueAt : parsedDueAt,
                 normalizeAllDay ? resultingEndsAt : parsedEndsAt, endsAtPresent || (normalizeAllDay && resultingEndsAt != null),
-                allDay, completed, normalizedColor, important, folderId, folderPresent, Instant.now());
-        return CalendarItemService.todo(todos.saveAndFlush(todo), folder);
+                allDay, completed, normalizedColor, important, Instant.now());
+        return CalendarItemService.todo(todos.saveAndFlush(todo));
     }
 
     @Transactional
@@ -98,27 +92,15 @@ public class TodoService {
     @Transactional(readOnly = true)
     public List<CalendarItemResponse> library(UUID userId) {
         return todos.findByUserId(userId).stream()
-                .sorted(Comparator.comparing(PersonalTodo::getFolderId,
-                                Comparator.nullsFirst(Comparator.naturalOrder()))
-                        .thenComparingInt(PersonalTodo::getDisplayOrder)
+                .sorted(Comparator.comparingInt(PersonalTodo::getDisplayOrder)
                         .thenComparing(PersonalTodo::getTitle)
                         .thenComparing(PersonalTodo::getId))
-                .map(todo -> CalendarItemService.todo(todo,
-                        todo.getFolderId() == null ? null : currentFolder(userId, todo)))
+                .map(CalendarItemService::todo)
                 .toList();
     }
 
     private PersonalTodo require(UUID userId, UUID todoId) {
         return todos.findByIdAndUserId(todoId, userId).orElseThrow(ResourceNotFoundException::new);
-    }
-
-    private TodoFolder currentFolder(UUID userId, PersonalTodo todo) {
-        return requireFolder(userId, todo.getFolderId());
-    }
-
-    private TodoFolder requireFolder(UUID userId, UUID folderId) {
-        if (folderId == null) return null;
-        return folders.findByIdAndUserId(folderId, userId).orElseThrow(ResourceNotFoundException::new);
     }
 
     private String normalizeSubject(String subject) {

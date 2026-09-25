@@ -60,7 +60,7 @@ def check_state_policy(expected, replay, observed):
                 if key in mutation:
                     fields.add(actual)
             if operation in {'place', 'move', 'remove'}:
-                fields.update({'startsAt', 'endsAt', 'scheduledDate', 'inLibrary', 'folderId', 'displayOrder'})
+                fields.update({'startsAt', 'endsAt', 'scheduledDate', 'inLibrary', 'displayOrder'})
             elif operation == 'resize':
                 fields.add('endsAt')
         allowed.setdefault(target_id, set()).update(fields)
@@ -114,7 +114,7 @@ def _patch(operation, args, before):
     patch = {'startsAt': point.isoformat(), 'endsAt': end.isoformat()}
     if operation != 'resize':
         patch['inLibrary'] = False
-    for field in ('folderId', 'displayOrder'):
+    for field in ('displayOrder',):
         if field in args:
             patch[field] = args[field]
     return patch
@@ -150,7 +150,7 @@ def _approval_matches(action, event):
         if isinstance(old, dict) and isinstance(new, dict):
             # Some backend adapters inject omitted defaults. Ignore them only
             # when both snapshots prove the persisted field did not change.
-            for key, default in (('folderId', None), ('displayOrder', 0)):
+            for key, default in (('displayOrder', 0),):
                 if (key not in expected_patch and key in actual_patch
                         and type(actual_patch[key]) is type(default) and actual_patch[key] == default
                         and (key in old) == (key in new) and _equal(old.get(key), new.get(key))):

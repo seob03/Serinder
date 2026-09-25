@@ -7,7 +7,7 @@ const item = {
   startsAt: '2026-08-11T15:00:00Z', originalStartsAt: '2026-08-11T15:00:00Z',
   endsAt: '2026-08-12T15:00:00Z', allDay: true, completed: false, completedAt: null,
   color: '#2563EB', courseId: null, courseName: '운영체제', important: false,
-  folderId: null, folderName: null, displayOrder: 0, displayOrderByDate: {},
+  displayOrder: 0, displayOrderByDate: {},
   scheduledDate: '2026-08-12', inLibrary: false, userModified: false,
   plannedStartAt: null, plannedEndAt: null,
 };
@@ -26,7 +26,6 @@ it('shows the whole week, groups unassigned Todos and persists a one-hour drop',
     const request = new Request(input, init); requests.push(request);
     if (new URL(request.url).pathname === '/api/auth/csrf') return new Response(null, { status: 204 });
     if (new URL(request.url).pathname === '/api/calendar-items/library') return json([]);
-    if (new URL(request.url).pathname === '/api/todo-folders') return json([]);
     if (request.method === 'PATCH') return json({
       ...item, scheduledDate: '2026-08-12',
       plannedStartAt: '2026-08-12T01:00:00.000Z', plannedEndAt: '2026-08-12T02:00:00.000Z',
@@ -135,7 +134,7 @@ it('opens an unplanned Todo editor and moves a changed date back to the unplanne
     '/api/calendar-items/PERSONAL_TODO/todo-1/placement',
   ]);
   await expect(patches[1].clone().json()).resolves.toEqual({
-    scheduledDate: '2026-08-14', folderId: null, displayOrder: 0,
+    scheduledDate: '2026-08-14', displayOrder: 0,
   });
   await waitFor(() => expect(screen.queryByRole('dialog', { name: '시간표 할 일 상세보기' }))
     .not.toBeInTheDocument());
@@ -210,7 +209,6 @@ it('collapses the unassigned Todo panel and uses week-neutral empty copy', async
     const request = new Request(input);
     if (new URL(request.url).pathname === '/api/auth/csrf') return new Response(null, { status: 204 });
     if (new URL(request.url).pathname === '/api/calendar-items/library') return json([]);
-    if (new URL(request.url).pathname === '/api/todo-folders') return json([]);
     return json([]);
   }));
 

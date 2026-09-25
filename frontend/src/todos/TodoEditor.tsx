@@ -70,7 +70,7 @@ export function TodoEditor({
       }
       const input = {
         title, subject: subject.trim() || null, dueAt: dueValue, endsAt: endsValue, allDay: true,
-        color, important, folderId: null,
+        color, important,
       };
       if (placement) await onSave(input, placementDate);
       else await onSave(input);

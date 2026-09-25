@@ -58,7 +58,7 @@ _FIELDS = {
         "id", "type", "title", "dueAt", "duePrecision", "deadlineKnown",
         "startsAt", "endsAt", "scheduledDate", "completed", "inLibrary",
         "plannedStartAt", "plannedEndAt", "originalStartsAt", "allDay",
-        "courseId", "courseName", "folderId", "folderName", "important",
+        "courseId", "courseName", "important",
     }),
     "notice": frozenset({"id", "title", "content", "body", "text", "summary", "courseName", "sourceUrl", "publishedAt"}),
     "planner": frozenset({"scheduled", "library", "items", "from", "to", "fromDate", "toDate"}),

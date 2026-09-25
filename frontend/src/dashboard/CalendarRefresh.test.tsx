@@ -13,7 +13,7 @@ it('omits a wholly unused final week without losing dates in six-week months', (
   expect(screen.getByRole('button', { name: '2026년 8월 31일 선택' })).toBeInTheDocument();
 });
 it('opens the selected day from the hidden item count', () => {
-  const items: CalendarItem[] = Array.from({ length: 5 }, (_, i) => ({ type: 'PERSONAL_TODO', id: String(i), title: `할 일 ${i}`, startsAt: '2026-09-01T00:00:00+09:00', endsAt: null, allDay: true, completed: false, completedAt: null, color: '#7b2336', courseId: null, courseName: null, important: false, folderId: null, folderName: null, displayOrder: i, displayOrderByDate: {} }));
+  const items: CalendarItem[] = Array.from({ length: 5 }, (_, i) => ({ type: 'PERSONAL_TODO', id: String(i), title: `할 일 ${i}`, startsAt: '2026-09-01T00:00:00+09:00', endsAt: null, allDay: true, completed: false, completedAt: null, color: '#7b2336', courseId: null, courseName: null, important: false, displayOrder: i, displayOrderByDate: {} }));
   const onSelectDate = vi.fn();
   render(<CalendarBoard {...common} items={items} onSelectDate={onSelectDate} month={new Date(2026, 8, 1)} />);
   fireEvent.click(screen.getByRole('button', { name: /2026-09-01.*2개/ }));

@@ -165,7 +165,6 @@ def create_agent_tools(client: BackendClient, cookie: str) -> AgentTools:
         titleHint: str | None = None,
         subjectHint: str | None = None,
         dateHint: str | None = None,
-        folderHint: str | None = None,
         itemId: str | None = None,
         topK: int = 20,
     ) -> dict[str, Any]:
@@ -197,7 +196,6 @@ def create_agent_tools(client: BackendClient, cookie: str) -> AgentTools:
             title_hint=titleHint,
             subject_hint=subjectHint,
             date_hint=dateHint,
-            folder_hint=folderHint,
             item_id=itemId,
             top_k=topK,
         )
@@ -220,7 +218,6 @@ def create_agent_tools(client: BackendClient, cookie: str) -> AgentTools:
         allDay: bool | None = None,
         color: str | None = None,
         important: bool | None = None,
-        folderId: str | None = None,
         completed: bool | None = None,
     ) -> dict[str, Any]:
         """승인된 create/update/delete 작업을 해당 client 메서드로 위임한다."""
@@ -237,7 +234,6 @@ def create_agent_tools(client: BackendClient, cookie: str) -> AgentTools:
                 "allDay": allDay,
                 "color": color,
                 "important": important,
-                "folderId": folderId,
                 "completed": completed,
             }.items()
             if value is not None
@@ -268,7 +264,6 @@ def create_agent_tools(client: BackendClient, cookie: str) -> AgentTools:
         date: str | None = None,
         start: str | None = None,
         duration: int | None = None,
-        folderId: str | None = None,
         displayOrder: int = 0,
     ) -> dict[str, Any]:
         """승인된 Todo 배치·이동·시간표 해제 작업을 저장한다."""
@@ -279,7 +274,6 @@ def create_agent_tools(client: BackendClient, cookie: str) -> AgentTools:
             "date": date,
             "start": start,
             "duration": duration,
-            "folderId": folderId,
             "displayOrder": displayOrder,
         }
         return await client.mutate_schedule(cookie, todoId, payload)
@@ -367,8 +361,7 @@ def _filter_planner_data(data: Any, todo_query: str | None) -> Any:
         searchable = " ".join(
             str(item.get(key) or "")
             for key in (
-                "title", "summary", "subject", "course", "courseName",
-                "folderName", "description",
+                "title", "summary", "subject", "course", "courseName", "description",
             )
         )
         item_tokens = tokenize(searchable)
