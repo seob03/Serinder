@@ -32,8 +32,9 @@ it('switches between global workspaces and exposes the current location', () => 
   expect(screen.queryByRole('heading', { name: '보관함', level: 2 })).not.toBeInTheDocument();
   expect(screen.queryByRole('heading', { name: '반복 일정' })).not.toBeInTheDocument();
 
-  fireEvent.click(screen.getByRole('button', { name: '주간 달력' }));
-  expect(screen.getByRole('region', { name: '주간 달력' })).toBeInTheDocument();
+  fireEvent.click(within(document.querySelector('.calendar-workspace-header')!)
+    .getByRole('button', { name: '캘린더' }));
+  expect(screen.getByRole('region', { name: '월간 달력' })).toBeInTheDocument();
   expect(screen.getByRole('button', { name: '반복 일정' })).toBeInTheDocument();
 
   fireEvent.click(notices);

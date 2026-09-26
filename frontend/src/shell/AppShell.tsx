@@ -15,7 +15,7 @@ interface AppShellProps {
 
 export function AppShell({ userEmail, onLogout }: AppShellProps) {
   const [activeWorkspace, setActiveWorkspace] = useState<WorkspaceId>('calendar');
-  const [calendarMode, setCalendarMode] = useState<CalendarMode>('month');
+  const [calendarMode, setCalendarMode] = useState<CalendarMode>('calendar');
   const [weekStart, setWeekStart] = useState(() => startOfWeekKey(seoulDateKey(new Date().toISOString())));
   const [railPinned, setRailPinned] = useState(() => localStorage.getItem('serinder.app-rail-pinned') === 'true');
   const [railRevealed, setRailRevealed] = useState(false);
@@ -59,7 +59,7 @@ export function AppShell({ userEmail, onLogout }: AppShellProps) {
       {activeWorkspace === 'calendar' && (calendarMode === 'placement'
         ? <SchedulerPage mode={calendarMode} onModeChange={setCalendarMode}
           weekStart={weekStart} onWeekStartChange={setWeekStart} railControl={railControl} />
-        : <DashboardPage mode={calendarMode} onModeChange={setCalendarMode}
+        : <DashboardPage onModeChange={setCalendarMode}
           weekStart={weekStart} onWeekStartChange={setWeekStart} railControl={railControl} />)}
       {activeWorkspace === 'notices' && <NoticesPage railControl={railControl} />}
       {activeWorkspace === 'agent' && <AgentPage railControl={railControl} />}

@@ -95,13 +95,13 @@ it('does not restore stale prefetched state after completing an item and returni
   expect(screen.getByRole('checkbox', { name: '운영체제 강의 완료' })).toBeChecked();
 });
 
-it('closes an unsaved monthly editor when switching to the weekly calendar', async () => {
+it('closes an unsaved monthly editor when expanding the weekly agenda', async () => {
   items = [personal('todo-edit', '편집할 할 일', '2026-07-14T01:00:00Z')];
   render(<DashboardPage />);
   fireEvent.click(await screen.findByRole('button', { name: '편집할 할 일 일정 열기' }));
   expect(screen.getByRole('heading', { name: '할 일 편집' })).toBeInTheDocument();
 
-  fireEvent.click(screen.getByRole('button', { name: '주간 달력' }));
+  fireEvent.click(screen.getByRole('button', { name: '주간 확대' }));
 
   expect(screen.queryByRole('heading', { name: '할 일 편집' })).not.toBeInTheDocument();
   expect(screen.getByRole('region', { name: '주간 달력' })).toBeInTheDocument();
@@ -112,7 +112,7 @@ it('uses the full weekly board for seven checkable day columns with compact add 
   fireEvent.click(await screen.findByRole('button', { name: '주간 확대' }));
 
   const week = screen.getByRole('region', { name: '주간 달력' });
-  expect(screen.getByRole('button', { name: '주간 달력' }).closest('.calendar-workspace-header')).not.toBeNull();
+  expect(screen.getByRole('button', { name: '캘린더' }).closest('.calendar-workspace-header')).not.toBeNull();
   expect(within(week).getAllByRole('region', { name: /2026년 7월 \d+일 할 일/ })).toHaveLength(7);
   expect(within(week).getByRole('checkbox', { name: '3주차 퀴즈 제출 완료' })).toBeInTheDocument();
   expect(within(week).getByRole('button', { name: '2026년 7월 14일 새 할 일' })).toHaveClass('week-add-todo');
@@ -212,8 +212,6 @@ it('opens a seven-day weekly calendar and navigates weeks', async () => {
   expect(screen.getByRole('button', { name: '2026년 7월 19일 선택' })).toBeInTheDocument();
   fireEvent.click(screen.getByRole('button', { name: '이번 주' }));
   expect(screen.getByRole('button', { name: '2026년 7월 12일 선택' })).toBeInTheDocument();
-  fireEvent.click(screen.getByRole('button', { name: '월간 달력' }));
-  expect(screen.getByRole('region', { name: '월간 달력' })).toBeInTheDocument();
 });
 
 it('requests weekly items from Seoul midnight boundaries', async () => {

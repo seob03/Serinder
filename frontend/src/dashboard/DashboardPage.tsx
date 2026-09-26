@@ -29,20 +29,19 @@ import { WeekNavigator } from './WeekNavigator';
 import { weekRangeLabel } from './weekRangeLabel';
 
 interface DashboardPageProps {
-  mode?: 'month' | 'week';
   onModeChange?(mode: CalendarMode): void;
   weekStart?: string;
   onWeekStartChange?(weekStart: string): void;
   railControl?: ReactNode;
 }
 
-export function DashboardPage({ mode, onModeChange, weekStart: controlledWeekStart,
+export function DashboardPage({ onModeChange, weekStart: controlledWeekStart,
   onWeekStartChange, railControl }: DashboardPageProps = {}) {
   const today = useMemo(() => new Date(), []);
   const todayKey = useMemo(() => seoulDateKey(today.toISOString()), [today]);
   const [month, setMonth] = useState(() => dateFromKey(`${todayKey.slice(0, 7)}-01`));
   const [internalCalendarView, setInternalCalendarView] = useState<'month' | 'week'>('month');
-  const calendarView = mode ?? internalCalendarView;
+  const calendarView = internalCalendarView;
   const [internalWeekStart, setInternalWeekStart] = useState(() => startOfWeekKey(todayKey));
   const weekStart = controlledWeekStart ?? internalWeekStart;
   const [selectedDate, setSelectedDate] = useState(todayKey);
@@ -141,9 +140,9 @@ export function DashboardPage({ mode, onModeChange, weekStart: controlledWeekSta
   }
 
   function changeCalendarMode(next: CalendarMode) {
-    if (next !== calendarView) clearTransientPanels();
+    if (next !== 'placement') return;
+    clearTransientPanels();
     onModeChange?.(next);
-    if (next !== 'placement' && mode === undefined) setInternalCalendarView(next);
   }
 
   function changeWeekStart(next: string | ((current: string) => string)) {
@@ -471,12 +470,6 @@ export function DashboardPage({ mode, onModeChange, weekStart: controlledWeekSta
     setSelectedDate(renderedDate);
   }
 
-  function showMonth() {
-    setMonth(dateFromKey(`${weekStart.slice(0, 7)}-01`));
-    changeCalendarMode('month');
-    clearTransientPanels();
-  }
-
   function showContextMenu(item: CalendarItem, x: number, y: number) {
     setContextMenu({ item, x, y });
   }
@@ -550,7 +543,7 @@ export function DashboardPage({ mode, onModeChange, weekStart: controlledWeekSta
 
   return <><div className={layoutClass}>
     <main className="dashboard-main">
-      <CalendarWorkspaceHeader mode={calendarView} onModeChange={changeCalendarMode} railControl={railControl}
+      <CalendarWorkspaceHeader mode="calendar" onModeChange={changeCalendarMode} railControl={railControl}
         context={calendarView === 'week' ? <WeekNavigator label={weekRangeLabel(weekStart, addDaysToDateKey(weekStart, 6))}
           onPrevious={() => changeWeekStart((current) => addDaysToDateKey(current, -7))}
           onCurrent={() => { changeWeekStart(startOfWeekKey(todayKey)); setSelectedDate(todayKey); }}
@@ -582,7 +575,7 @@ export function DashboardPage({ mode, onModeChange, weekStart: controlledWeekSta
         onToday={() => { setMonth(dateFromKey(`${todayKey.slice(0, 7)}-01`)); setSelectedDate(todayKey); }}
         onExpandWeek={() => {
           changeWeekStart(startOfWeekKey(selectedDate));
-          changeCalendarMode('week');
+          setInternalCalendarView('week');
           clearTransientPanels();
         }}
         onContextMenu={showContextMenu}
