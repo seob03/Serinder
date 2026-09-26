@@ -169,3 +169,19 @@ function json(body: unknown, status = 200) {
     headers: { 'Content-Type': 'application/json' },
   });
 }
+
+it('opens mobile detail separately and returns to the selected row without losing list position', async () => {
+  vi.stubGlobal('innerWidth', 390);
+  stubNoticeResponse(NOTICES);
+  render(<NoticesPage />);
+  const row = await screen.findByRole('button', { name: /수강 기간 안내/ });
+  const list = screen.getByRole('region', { name: '공지 목록' });
+  list.scrollTop = 240;
+  fireEvent.click(row);
+  expect(screen.queryByRole('region', { name: '공지 목록' })).not.toBeInTheDocument();
+  expect(screen.getByRole('article', { name: '수강 기간 안내' })).toBeVisible();
+  fireEvent.click(screen.getByRole('button', { name: '공지 목록으로 돌아가기' }));
+  expect(screen.queryByRole('article')).not.toBeInTheDocument();
+  expect(screen.getByRole('region', { name: '공지 목록' }).scrollTop).toBe(240);
+  expect(row).toHaveFocus();
+});

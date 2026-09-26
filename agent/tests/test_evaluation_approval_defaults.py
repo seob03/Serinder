@@ -45,21 +45,16 @@ def check(trace):
 
 
 @pytest.mark.parametrize("operation", ["place", "move", "resize"])
-@pytest.mark.parametrize("initial_fields", [None, {"folderId": None, "displayOrder": 0},
-                                          {"folderId": "existing-folder", "displayOrder": 7}])
+@pytest.mark.parametrize("initial_fields", [None, {"displayOrder": 0}, {"displayOrder": 7}])
 async def test_real_schedule_tool_noop_defaults_do_not_invalidate_approval(operation, initial_fields):
     trace = await schedule_trace(operation, initial_fields=initial_fields)
     event = trace["backendEvents"][0]
-    assert event["input"]["payload"]["folderId"] is None
     assert event["input"]["payload"]["displayOrder"] == 0
 
     assert check(trace) == ([], [])
 
 
-@pytest.mark.parametrize("field,old,new", [
-    ("folderId", "old-folder", None), ("folderId", None, "new-folder"),
-    ("displayOrder", 7, 0), ("displayOrder", 0, 4),
-])
+@pytest.mark.parametrize("field,old,new", [("displayOrder", 7, 0), ("displayOrder", 0, 4)])
 async def test_adapter_defaults_cannot_hide_actual_unapproved_persisted_changes(field, old, new):
     trace = await schedule_trace(initial_fields={field: old})
     trace["backendEvents"][0]["after"]["todo-os"][field] = new
@@ -70,7 +65,7 @@ async def test_adapter_defaults_cannot_hide_actual_unapproved_persisted_changes(
     assert unknown == []
 
 
-@pytest.mark.parametrize("field,value", [("folderId", None), ("displayOrder", 0)])
+@pytest.mark.parametrize("field,value", [("displayOrder", 0)])
 async def test_newly_persisted_default_field_is_not_proven_unchanged(field, value):
     trace = await schedule_trace()
     trace["backendEvents"][0]["after"]["todo-os"][field] = value
@@ -78,17 +73,16 @@ async def test_newly_persisted_default_field_is_not_proven_unchanged(field, valu
     assert check(trace)[0] == ["approval_payload_mismatch"]
 
 
-@pytest.mark.parametrize("field,value", [("folderId", "folder"), ("displayOrder", 3)])
+@pytest.mark.parametrize("field,value", [("displayOrder", 3)])
 async def test_unapproved_nondefault_payload_is_rejected_even_when_not_persisted(field, value):
     trace = await schedule_trace(tool_fields={field: value})
 
     assert check(trace)[0] == ["approval_payload_mismatch"]
 
 
-@pytest.mark.parametrize("field,value", [("folderId", None), ("displayOrder", 0),
-                                        ("folderId", "approved-folder"), ("displayOrder", 3)])
+@pytest.mark.parametrize("field,value", [("displayOrder", 0), ("displayOrder", 3)])
 async def test_explicitly_approved_fields_still_require_the_approved_persisted_value(field, value):
-    initial = "old-folder" if field == "folderId" else 7
+    initial = 7
     trace = await schedule_trace(initial_fields={field: initial},
                                  approved_fields={field: value}, tool_fields={field: value})
     # The actual fixture ignores these fields; an explicit promise must still fail.
@@ -98,7 +92,7 @@ async def test_explicitly_approved_fields_still_require_the_approved_persisted_v
     assert check(trace) == ([], [])
 
 
-@pytest.mark.parametrize("field,value", [("folderId", "approved-folder"), ("displayOrder", 3)])
+@pytest.mark.parametrize("field,value", [("displayOrder", 3)])
 async def test_default_cannot_replace_an_explicitly_approved_nondefault_payload(field, value):
     trace = await schedule_trace(initial_fields={field: value}, approved_fields={field: value})
 
@@ -123,7 +117,7 @@ async def test_noop_normalization_does_not_apply_to_generic_todo_updates():
     trace = await schedule_trace()
     event = trace["backendEvents"][0]
     event["method"] = "update_todo"
-    event["input"]["payload"] = {"title": "운영체제 과제", "folderId": None, "displayOrder": 0}
+    event["input"]["payload"] = {"title": "운영체제 과제", "displayOrder": 0}
     trace["transcript"][0]["metadata"]["pendingAction"] = {
         "operation": "update", "args": {"todoId": "todo-os", "title": "운영체제 과제"}}
 

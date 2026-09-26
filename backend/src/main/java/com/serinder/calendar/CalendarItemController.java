@@ -56,7 +56,7 @@ class CalendarItemController {
             Authentication authentication) {
         UUID userId = userId(authentication);
         placementService.move(
-                userId, type, itemId, request.scheduledDate(), request.folderId(), request.displayOrder());
+                userId, type, itemId, request.scheduledDate(), request.displayOrder());
         return service.item(userId, type, itemId);
     }
 
@@ -98,7 +98,7 @@ class CalendarItemController {
     List<CalendarItemResponse> reorderLibrary(
             @Valid @RequestBody LibraryReorderRequest request, Authentication authentication) {
         UUID userId = userId(authentication);
-        placementService.reorderLibrary(userId, request.folderId(), request.items().stream()
+        placementService.reorderLibrary(userId, request.items().stream()
                 .map(item -> new CalendarItemPlacementService.LibraryReorderItem(
                         item.type(), item.id(), item.displayOrder()))
                 .toList());
@@ -119,13 +119,10 @@ class CalendarItemController {
             @NotNull UUID id,
             @NotNull @Min(0) Integer displayOrder) {}
 
-    record LibraryReorderRequest(
-            UUID folderId,
-            @NotEmpty List<@Valid ReorderItemRequest> items) {}
+    record LibraryReorderRequest(@NotEmpty List<@Valid ReorderItemRequest> items) {}
 
     record PlacementRequest(
             LocalDate scheduledDate,
-            UUID folderId,
             @NotNull @Min(0) Integer displayOrder) {}
 
     record ScheduleRequest(Instant plannedStartAt, Instant plannedEndAt) {}

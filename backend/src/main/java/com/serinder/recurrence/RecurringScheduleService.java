@@ -119,7 +119,7 @@ public class RecurringScheduleService {
             PersonalTodo todo = new PersonalTodo(
                     UUID.randomUUID(), schedule.getUserId(), schedule.getBaseTitle() + " " + number + "회차",
                     atStart(date), atStart(deadline.plusDays(1)), true,
-                    false, null, schedule.getColor(), schedule.isImportant(), null, 0, now);
+                    false, null, schedule.getColor(), schedule.isImportant(), 0, now);
             todo.attachToRecurring(schedule.getId(), number, now);
             todos.saveAndFlush(todo);
         }

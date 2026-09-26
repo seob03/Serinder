@@ -40,9 +40,6 @@ public class PersonalTodo {
     @Column(nullable = false)
     private boolean important;
 
-    @Column(name = "folder_id")
-    private UUID folderId;
-
     @Column(name = "display_order", nullable = false)
     private int displayOrder;
 
@@ -79,7 +76,7 @@ public class PersonalTodo {
             Instant completedAt,
             Instant now) {
         this(id, userId, title, dueAt, null, allDay, completed, completedAt,
-                TodoColorPalette.DEFAULT, false, null, 0, now);
+                TodoColorPalette.DEFAULT, false, 0, now);
     }
 
     public PersonalTodo(
@@ -93,11 +90,10 @@ public class PersonalTodo {
             Instant completedAt,
             String color,
             boolean important,
-            UUID folderId,
             int displayOrder,
             Instant now) {
         this(id, userId, title, null, dueAt, endsAt, allDay, completed, completedAt,
-                color, important, folderId, displayOrder, now);
+                color, important, displayOrder, now);
     }
 
     public PersonalTodo(
@@ -112,7 +108,6 @@ public class PersonalTodo {
             Instant completedAt,
             String color,
             boolean important,
-            UUID folderId,
             int displayOrder,
             Instant now) {
         this.id = id;
@@ -126,7 +121,6 @@ public class PersonalTodo {
         this.completedAt = completedAt;
         this.color = color;
         this.important = important;
-        this.folderId = folderId;
         this.displayOrder = displayOrder;
         this.detached = false;
         this.createdAt = now;
@@ -167,8 +161,6 @@ public class PersonalTodo {
             Boolean completed,
             String color,
             Boolean important,
-            UUID folderId,
-            boolean updateFolder,
             Instant now) {
         if (title != null) this.title = title;
         if (updateSubject) this.subject = subject;
@@ -182,7 +174,6 @@ public class PersonalTodo {
         }
         if (color != null) this.color = color;
         if (important != null) this.important = important;
-        if (updateFolder) this.folderId = folderId;
         this.updatedAt = now;
     }
 
@@ -197,7 +188,6 @@ public class PersonalTodo {
     public Instant getCompletedAt() { return completedAt; }
     public String getColor() { return color; }
     public boolean isImportant() { return important; }
-    public UUID getFolderId() { return folderId; }
     public int getDisplayOrder() { return displayOrder; }
     public UUID getRecurringScheduleId() { return recurringScheduleId; }
     public Integer getOccurrenceNumber() { return occurrenceNumber; }

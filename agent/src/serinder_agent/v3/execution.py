@@ -43,7 +43,7 @@ def tool_args(step: ExecutionStep) -> dict[str, Any]:
     if step.tool is ToolName.TODO_RESOLVE:
         return {
             key: source[key]
-            for key in ("query", "targetQuery", "titleHint", "subjectHint", "dateHint", "folderHint", "itemId", "topK")
+            for key in ("query", "targetQuery", "titleHint", "subjectHint", "dateHint", "itemId", "topK")
             if key in source
         }
     if step.tool is ToolName.PLANNER_QUERY:
@@ -66,7 +66,7 @@ def tool_args(step: ExecutionStep) -> dict[str, Any]:
     if step.tool is ToolName.TODO_MUTATION:
         args = {
             key: source[key]
-            for key in ("title", "itemId", "subject", "dueDate", "endsAt", "allDay", "color", "important", "folderId", "completed")
+            for key in ("title", "itemId", "subject", "dueDate", "endsAt", "allDay", "color", "important", "completed")
             if key in source
         }
         args["operation"] = step.operation.value
@@ -74,7 +74,7 @@ def tool_args(step: ExecutionStep) -> dict[str, Any]:
     if step.tool is ToolName.SCHEDULE_MUTATION:
         args = {
             key: source[key]
-            for key in ("todoId", "date", "start", "duration", "folderId", "displayOrder")
+            for key in ("todoId", "date", "start", "duration", "displayOrder")
             if key in source
         }
         args["operation"] = step.operation.value

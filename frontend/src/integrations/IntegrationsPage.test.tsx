@@ -64,7 +64,7 @@ it('shows the current subscription and only the eCampus integration dialogs', as
   fireEvent.click(screen.getByRole('button', { name: '검색 자료 가져오기 창 닫기' }));
 
   expect(screen.queryByRole('button', { name: 'ICS 일정 연동 열기' })).not.toBeInTheDocument();
-  expect(screen.getByText('eCampus 자동 갱신')).toBeInTheDocument();
+  expect(screen.getByText(/eCampus 자동 갱신/)).toBeInTheDocument();
 
   await waitFor(() => expect(getSubscription).toHaveBeenCalledTimes(1));
 });

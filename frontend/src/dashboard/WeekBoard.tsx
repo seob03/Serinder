@@ -1,18 +1,17 @@
 import { useEffect, useState, type DragEvent } from 'react';
 import type { CalendarItem } from '../api/calendar';
-import { addDaysToDateKey, itemsForDate } from './CalendarBoard';
+import { addDaysToDateKey, itemsForDate, seoulDateKey } from './calendarDates';
 import { CALENDAR_DRAG_TYPE } from '../todos/todoScheduling';
 import { DayTodoList } from './DayTodoList';
-import { WeekNavigator } from './WeekNavigator';
-import { weekRangeLabel } from './weekRangeLabel';
 
 interface WeekBoardProps {
   weekStart: string;
   items: CalendarItem[];
-  selectedDate: string;
-  onPrevious(): void;
-  onNext(): void;
-  onThisWeek(): void;
+  selectedDate: string | null;
+  scrollRequest?: AgendaScrollRequest;
+  onPrevious?(): void;
+  onNext?(): void;
+  onThisWeek?(): void;
   onShowMonth?(): void;
   onSelectDate(date: string): void;
   onSelectItem(item: CalendarItem, renderedDate: string): void;
@@ -23,6 +22,12 @@ interface WeekBoardProps {
   onContextMenu?(item: CalendarItem, x: number, y: number): void;
 }
 
+export interface AgendaScrollRequest {
+  date: string;
+  requestId: number;
+  focus: boolean;
+}
+
 const weekdays = ['일', '월', '화', '수', '목', '금', '토'];
 
 export function WeekBoard(props: WeekBoardProps) {
@@ -30,7 +35,10 @@ export function WeekBoard(props: WeekBoardProps) {
   const [todoDragging, setTodoDragging] = useState(false);
   const [hoveredDate, setHoveredDate] = useState<string | null>(null);
   const days = Array.from({ length: 7 }, (_, index) => addDaysToDateKey(props.weekStart, index));
-  const weekEnd = days[6];
+  const today = seoulDateKey(new Date().toISOString());
+  const dayGroups = days.map((date) => ({ date, items: itemsForDate(props.items, date) }));
+  const weekItems = dayGroups.flatMap((group) => group.items);
+  const completedCount = weekItems.filter((item) => item.completed).length;
 
   useEffect(() => {
     const begin = (event: globalThis.DragEvent) => {
@@ -57,18 +65,40 @@ export function WeekBoard(props: WeekBoardProps) {
     };
   }, []);
 
-  return <section className="week-board" aria-label="주간 달력">
-    <header className="week-board-toolbar week-navigation-header">
-      <WeekNavigator label={weekRangeLabel(props.weekStart, weekEnd)} onPrevious={props.onPrevious}
-        onCurrent={props.onThisWeek} onNext={props.onNext} />
-    </header>
+  useEffect(() => {
+    if (!props.scrollRequest) return;
+    const target = document.getElementById(`agenda-${props.scrollRequest.date}`);
+    if (!target) return;
+    const reducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
+    target.scrollIntoView?.({ behavior: reducedMotion ? 'auto' : 'smooth', block: 'start' });
+    if (props.scrollRequest.focus) {
+      target.querySelector<HTMLElement>('.day-number')?.focus({ preventScroll: true });
+    }
+  }, [props.scrollRequest?.requestId, props.scrollRequest?.date, props.scrollRequest?.focus]);
+
+  return <section className="week-board week-agenda" aria-label="주간 달력">
+    <div className="week-overview">
+      <p>이번 주 <strong>{weekItems.length}개</strong>의 할 일 <span>· {completedCount}개 완료</span></p>
+      {weekItems.length > 0 && <progress aria-label="이번 주 완료율" max={weekItems.length} value={completedCount} />}
+    </div>
+    <nav className="week-date-strip" aria-label="이번 주 날짜">
+      {dayGroups.map(({ date, items }, index) => <button key={date} type="button" aria-pressed={date === props.selectedDate}
+        aria-current={date === props.selectedDate ? 'date' : undefined}
+        className={date === today ? 'is-today' : ''} aria-label={`${date} 할 일로 이동`}
+        onClick={() => {
+          props.onSelectDate(date);
+          document.getElementById(`agenda-${date}`)?.scrollIntoView?.({ behavior: 'smooth', block: 'start' });
+        }}>
+        <span>{weekdays[index]}</span><strong>{Number(date.slice(-2))}</strong>
+        <small>{items.length || '—'}</small>
+      </button>)}
+    </nav>
     <div className="week-grid">
-      {days.map((key, index) => {
+      {dayGroups.map(({ date: key, items: dayItems }, index) => {
         const [year, month, day] = key.split('-').map(Number);
-        const dayItems = itemsForDate(props.items, key);
-        const completed = dayItems.filter((item) => item.completed).length;
-        return <article key={key} role="region" aria-label={`${year}년 ${month}월 ${day}일 할 일`}
-          className={`week-day week-todo-column${key === props.selectedDate ? ' selected-day' : ''}${hoveredDate === key ? ' is-drop-hovered' : ''}`}
+        return <article key={key} id={`agenda-${key}`} role="region" aria-label={`${year}년 ${month}월 ${day}일 할 일`}
+          aria-current={key === props.selectedDate ? 'date' : undefined}
+          className={`week-day week-todo-column${dayItems.length === 0 ? ' is-empty' : ''}${key === props.selectedDate ? ' selected-day' : ''}${hoveredDate === key ? ' is-drop-hovered' : ''}`}
           data-drop-eligible={todoDragging} data-drop-hovered={hoveredDate === key}
           onDragEnter={(event) => {
             if (!todoDragging && !calendarDragKey(event)) return;
@@ -88,16 +118,15 @@ export function WeekBoard(props: WeekBoardProps) {
             setHoveredDate(key);
           }}>
           <header className="week-day-header">
-            <span className="week-day-name">{weekdays[index]}</span>
-            <div>
+            <span className="week-day-name">{weekdays[index]}요일{key === today ? ' · 오늘' : ''}</span>
+            <div className="week-day-date-row">
               <button className="day-number" type="button"
                 aria-label={`${year}년 ${month}월 ${day}일 선택`}
-                onClick={() => props.onSelectDate(key)}>{day}</button></div>
-            <button className="week-add-todo" type="button" aria-label={`${year}년 ${month}월 ${day}일 새 할 일`}
-              onClick={() => props.onCreate(key)}>＋</button>
+                onClick={() => props.onSelectDate(key)}>{month}.{day}</button>
+              <button className="week-add-todo" type="button" aria-label={`${year}년 ${month}월 ${day}일 새 할 일`}
+                onClick={() => props.onCreate(key)}>＋</button>
+            </div>
           </header>
-          <p className="week-progress-label">{completed} / {dayItems.length} 완료</p>
-          <progress max={Math.max(dayItems.length, 1)} value={completed}>{completed} / {dayItems.length}</progress>
           <DayTodoList date={key} items={dayItems} onToggle={props.onToggle}
             draggedItemKey={draggedItemKey} onDraggedItemChange={(itemKey) => {
               setDraggedItemKey(itemKey);

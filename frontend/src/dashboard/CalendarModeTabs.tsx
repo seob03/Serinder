@@ -1,4 +1,4 @@
-export type CalendarMode = 'month' | 'week' | 'placement';
+export type CalendarMode = 'calendar' | 'placement';
 
 interface CalendarModeTabsProps {
   value: CalendarMode;
@@ -6,8 +6,7 @@ interface CalendarModeTabsProps {
 }
 
 const MODES: Array<{ value: CalendarMode; label: string }> = [
-  { value: 'month', label: '월간 달력' },
-  { value: 'week', label: '주간 달력' },
+  { value: 'calendar', label: '캘린더' },
   { value: 'placement', label: '시간 배치' },
 ];
 

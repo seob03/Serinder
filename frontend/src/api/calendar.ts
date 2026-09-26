@@ -36,8 +36,6 @@ export interface CalendarItem {
   courseId: string | null;
   courseName: string | null;
   important: boolean;
-  folderId: string | null;
-  folderName: string | null;
   displayOrder: number;
   displayOrderByDate: Record<string, number>;
   scheduledDate?: string | null;
@@ -55,14 +53,6 @@ export interface TodoInput {
   allDay: boolean;
   color: string;
   important: boolean;
-  folderId: string | null;
-}
-
-export interface TodoFolder {
-  id: string;
-  name: string;
-  collapsed: boolean;
-  displayOrder: number;
 }
 
 export interface TodoColor {
@@ -147,10 +137,6 @@ export function deleteTodoColor(id: string) {
   return apiRequest<void>(`/api/todo-colors/${id}`, { method: 'DELETE' });
 }
 
-export function getTodoFolders() {
-  return apiRequest<TodoFolder[]>('/api/todo-folders');
-}
-
 export function getTodoLibrary() {
   return apiRequest<CalendarItem[]>('/api/calendar-items/library');
 }
@@ -163,7 +149,6 @@ export function createLibraryTodo(input: TodoInput) {
 
 export interface PlacementInput {
   scheduledDate: string | null;
-  folderId: string | null;
   displayOrder: number;
 }
 
@@ -192,11 +177,11 @@ export function reorderCalendarItems(date: string, items: Array<{
   });
 }
 
-export function reorderLibraryItems(folderId: string | null, items: Array<{
+export function reorderLibraryItems(items: Array<{
   type: CalendarItem['type']; id: string; displayOrder: number;
 }>) {
   return apiRequest<CalendarItem[]>('/api/calendar-items/library/reorder', {
-    method: 'POST', body: JSON.stringify({ folderId, items }),
+    method: 'POST', body: JSON.stringify({ items }),
   });
 }
 
@@ -230,24 +215,6 @@ export function refreshCalendarSubscription() {
 
 export function deleteCalendarSubscription() {
   return apiRequest<void>('/api/calendar-subscriptions', { method: 'DELETE' });
-}
-
-export function createTodoFolder(name: string) {
-  return apiRequest<TodoFolder>('/api/todo-folders', { method: 'POST', body: JSON.stringify({ name }) });
-}
-
-export function updateTodoFolder(id: string, patch: { name?: string; collapsed?: boolean }) {
-  return apiRequest<TodoFolder>(`/api/todo-folders/${id}`, { method: 'PATCH', body: JSON.stringify(patch) });
-}
-
-export function deleteTodoFolder(id: string) {
-  return apiRequest<void>(`/api/todo-folders/${id}`, { method: 'DELETE' });
-}
-
-export function reorderTodoFolders(folderIds: string[]) {
-  return apiRequest<TodoFolder[]>('/api/todo-folders/reorder', {
-    method: 'POST', body: JSON.stringify({ folderIds }),
-  });
 }
 
 export function getRecurringSchedules() {

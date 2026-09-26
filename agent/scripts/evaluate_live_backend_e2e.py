@@ -125,7 +125,7 @@ class JavaApi:
         return await self.request(
             "PATCH",
             f"/api/calendar-items/PERSONAL_TODO/{item_id}/placement",
-            {"scheduledDate": scheduled_date, "folderId": None, "displayOrder": 0},
+            {"scheduledDate": scheduled_date, "displayOrder": 0},
         )
 
     async def schedule(self, item_id: str, start_utc: str, end_utc: str) -> dict[str, Any]:

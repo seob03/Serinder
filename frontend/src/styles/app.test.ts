@@ -1,8 +1,88 @@
 import { afterEach, expect, it } from 'vitest';
 import './app.css';
 import appCss from './app.css?raw';
+import calendarCss from '../dashboard/calendar-refresh.css?raw';
+import schedulerCss from '../scheduler/scheduler-refresh.css?raw';
 
 afterEach(() => document.body.replaceChildren());
+
+it('uses a two-column desktop workspace and a collapsible mobile mini calendar', () => {
+  expect(calendarCss).toMatch(/\.dashboard-layout\.calendar-sidebar-free\s*\{[^}]*grid-template-columns:\s*minmax\(0,\s*1fr\)/s);
+  expect(calendarCss).toMatch(/\.unified-calendar-workspace\s*\{[^}]*grid-template-columns:\s*280px\s+minmax\(0,\s*1fr\)[^}]*margin:0;/s);
+  expect(calendarCss).toMatch(/@media\s*\(max-width:\s*720px\)[\s\S]*\.unified-calendar-workspace\s*\{[^}]*grid-template-columns:\s*1fr/s);
+});
+
+it('keeps calendar navigation visible while the weekly agenda scrolls', () => {
+  expect(calendarCss).toMatch(/\.calendar-workspace-header\s*\{[^}]*position:sticky;[^}]*top:0;[^}]*z-index:40;/s);
+  expect(calendarCss).toMatch(/\.unified-calendar-workspace\s*\{[^}]*gap:32px;/s);
+  expect(calendarCss).toMatch(/\.mini-calendar-panel\s*\{[^}]*position:sticky;[^}]*top:80px;/s);
+  expect(schedulerCss).toMatch(/\.scheduler-page>\.calendar-workspace-header\s*\{[^}]*position:sticky;[^}]*top:0;/s);
+  expect(calendarCss).toMatch(/@media\s*\(max-width:\s*720px\)[\s\S]*\.mini-calendar-panel\s*\{[^}]*position:static;/s);
+});
+
+it('uses text-only today emphasis and a soft band for the visible week', () => {
+  expect(calendarCss).toMatch(/\.mini-calendar-grid button\.is-today\s*\{[^}]*background:transparent;[^}]*color:#7b2336;[^}]*font-weight:700;[^}]*box-shadow:none/s);
+  expect(calendarCss).toMatch(/\.mini-calendar-grid \[role='gridcell'\]\.is-visible-week\s*\{[^}]*background:#f3f3f5;[^}]*animation:mini-week-enter 180ms/s);
+  expect(calendarCss).toMatch(/\.is-visible-week\.is-week-start\s*\{[^}]*border-radius:8px 0 0 8px/s);
+  expect(calendarCss).toMatch(/\.is-visible-week\.is-week-end\s*\{[^}]*border-radius:0 8px 8px 0/s);
+});
+
+it('uses restrained line and type cues for selected calendar dates', () => {
+  expect(calendarCss).toMatch(/\.mini-calendar-grid button\[aria-pressed='true'\]\s*\{[^}]*background:#fff;[^}]*box-shadow:inset 0 0 0 1px/s);
+  expect(calendarCss).toMatch(/\.week-date-strip button\[aria-pressed='true'\]\s*\{[^}]*background:#fff;[^}]*box-shadow:inset 0 -2px 0/s);
+  expect(calendarCss).toMatch(/\.week-agenda \.week-day\.selected-day\s*\{[^}]*background:transparent;[^}]*box-shadow:none/s);
+});
+
+it('marks the selected agenda date with a compact high-contrast badge', () => {
+  expect(calendarCss).toMatch(/\.week-agenda \.week-day\.selected-day \.day-number\s*\{[^}]*color:#fff;[^}]*background:#7b2336;[^}]*border-radius:[^;}]+;/s);
+});
+
+it('keeps agenda date typography identical with or without Todos', () => {
+  expect(calendarCss).toMatch(/\.week-agenda \.week-day-header \.day-number\s*\{[^}]*font-size:15px/s);
+  expect(calendarCss).not.toMatch(/\.week-agenda \.week-day\.is-empty \.week-day-header \.day-number/);
+});
+
+it('wraps long course names instead of truncating them', () => {
+  expect(appCss).toMatch(/\.todo-card-leading \.course-name\s*\{[^}]*max-width:\s*none;[^}]*overflow:\s*visible;[^}]*white-space:\s*normal;[^}]*overflow-wrap:\s*anywhere;/s);
+  expect(appCss).toMatch(/\.scheduler-unplanned-card span\s*\{[^}]*max-width:\s*100%;[^}]*overflow:\s*visible;[^}]*white-space:\s*normal;[^}]*overflow-wrap:\s*anywhere;/s);
+  expect(calendarCss).not.toMatch(/\.week-agenda \.today-item-content \.course-name\s*\{[^}]*(?:text-overflow:\s*ellipsis|max-width:\s*130px)/s);
+  expect(calendarCss).not.toMatch(/\.todo-library-flat-list \.course-name\s*\{[^}]*(?:text-overflow:\s*ellipsis|max-width:\s*110px)/s);
+});
+
+it('uses a custom completion control and a subdued completed-card state', () => {
+  expect(appCss).toMatch(/\.todo-complete-control>input\s*\{[^}]*position:\s*absolute;/s);
+  expect(appCss).toMatch(/\.todo-complete-control>input\s*\{[^}]*appearance:\s*none;/s);
+  expect(appCss).toMatch(/\.todo-complete-control>span\s*\{[^}]*border:\s*2px solid #3f4146;[^}]*border-radius:\s*3px;/s);
+  expect(appCss).toMatch(/\.todo-complete-control>input:checked\+span\s*\{[^}]*background:\s*#2f80ed;[^}]*border-color:\s*#2f80ed;/s);
+  expect(appCss).toMatch(/\.todo-complete-control>span\s*\{[^}]*display:\s*inline-grid;[^}]*place-items:\s*center;/s);
+  expect(appCss).toMatch(/\.todo-complete-control svg\s*\{[^}]*display:\s*block;[^}]*width:\s*12px;[^}]*height:\s*12px;/s);
+  expect(appCss).toMatch(/\.today-item\.is-completed\s*\{[^}]*background:\s*transparent;/s);
+  expect(appCss).toMatch(/\.today-item\.is-completed \.todo-card-leading::after\s*\{[^}]*left:\s*0;[^}]*right:\s*0;[^}]*top:\s*50%;[^}]*background:\s*#9da1a8;/s);
+  expect(appCss).toMatch(/\.today-item\.is-completed \.todo-card-leading:has\(\.course-name\)::after\s*\{[^}]*left:\s*0\.34rem;/s);
+  expect(appCss).not.toMatch(/\.today-item\.is-completed \.overflow-title-measure\s*\{[^}]*text-decoration:\s*line-through;/s);
+  expect(appCss).not.toMatch(/\.today-item\.is-completed \.course-name\s*\{[^}]*text-decoration:\s*line-through;/s);
+});
+
+it('keeps course and Todo title in one natural inline flow', () => {
+  expect(appCss).toMatch(/\.todo-card-leading\s*\{[^}]*display:\s*block;/s);
+  expect(appCss).toMatch(/\.todo-card-leading \.course-name\s*\{[^}]*display:\s*inline;[^}]*max-width:\s*none;/s);
+  expect(appCss).toMatch(/\.todo-card-leading \.overflow-title\s*\{[^}]*display:\s*inline;/s);
+});
+
+it('uses course color tags on borderless Todo rows', () => {
+  expect(appCss).toMatch(/\.today-item \.todo-card-leading \.course-name\s*\{[^}]*color:\s*var\(--item-color\);[^}]*background:\s*color-mix\(in srgb, var\(--item-color\) 10%, white\);/s);
+  expect(calendarCss).toMatch(/\.week-agenda \.today-item\s*\{[^}]*border:\s*0;[^}]*background:\s*transparent;/s);
+  expect(calendarCss).toMatch(/\.week-agenda \.today-item\.is-completed\s*\{[^}]*background:\s*transparent;/s);
+});
+
+it('keeps compact Todo rows aligned and highlights completed rows only on hover', () => {
+  expect(calendarCss).toMatch(/\.week-agenda \.today-list\s*\{[^}]*gap:\s*1px;/s);
+  expect(calendarCss).toMatch(/\.week-agenda \.today-item\s*\{[^}]*align-items:\s*center;[^}]*min-height:\s*38px;/s);
+  expect(calendarCss).toMatch(/\.week-agenda \.today-item\.is-completed:hover[^\{]*\{[^}]*background:\s*#f6f7f8;/s);
+  expect(appCss).toMatch(/\.todo-drag-preview-host\.calendar-todo-preview \.todo-drag-preview-card\s*\{[^}]*background:\s*#fff;[^}]*border:\s*0;[^}]*box-shadow:/s);
+  expect(appCss).toMatch(/\.todo-drag-preview-host\.calendar-todo-preview \.today-item-content\s*\{[^}]*display:\s*grid;[^}]*grid-template-columns:\s*minmax\(0,\s*1fr\) auto;/s);
+  expect(appCss).toMatch(/\.todo-drag-preview-host\.calendar-todo-preview \.todo-card-meta\s*\{[^}]*grid-column:\s*2;[^}]*white-space:\s*nowrap;/s);
+});
 
 it('aligns detail checkbox labels inline beside their text', () => {
   const detail = document.createElement('section');
@@ -18,18 +98,10 @@ it('aligns detail checkbox labels inline beside their text', () => {
   expect(getComputedStyle(label.querySelector('input')!).width).toBe('auto');
 });
 
-it('reserves sidebar footer space and separates today cards', () => {
+it('separates Todo rows and keeps insertion slots out of layout flow', () => {
   document.body.innerHTML = `
-    <div class="dashboard-left"><aside class="dashboard-sidebar">
-      <div class="sidebar-scroll-content"></div><footer class="sidebar-footer"></footer>
-    </aside></div>
     <ul class="today-list"><li class="today-item"></li><li class="today-drop-slot"></li><li class="today-item"></li></ul>`;
 
-  expect(getComputedStyle(document.querySelector('.dashboard-left')!).position).toBe('sticky');
-  expect(getComputedStyle(document.querySelector('.dashboard-left')!).height).toBe('100vh');
-  expect(getComputedStyle(document.querySelector('.dashboard-sidebar')!).display).toBe('flex');
-  expect(getComputedStyle(document.querySelector('.sidebar-scroll-content')!).overflowY).toBe('auto');
-  expect(getComputedStyle(document.querySelector('.sidebar-footer')!).flexShrink).toBe('0');
   expect(parseFloat(getComputedStyle(document.querySelector('.today-list')!).gap)).toBeGreaterThan(0);
   expect(getComputedStyle(document.querySelector('.today-drop-slot')!).position).toBe('absolute');
 });
@@ -40,14 +112,14 @@ it('opens Todo insertion gaps to roughly one full card height', () => {
       <li class="today-item"></li>
       <li class="today-drop-slot" data-visible="true" data-gap-open="true"></li>
       <li class="today-item"></li>
-    </ul>
-    <ul class="sidebar-todo-list">
-      <li class="library-drop-slot" data-visible="true" data-gap-open="true"></li>
     </ul>`;
 
   expect(getComputedStyle(document.querySelector('.today-drop-slot')!).height)
     .toContain('--drag-card-height');
-  expect(getComputedStyle(document.querySelector('.library-drop-slot')!).minHeight).toBe('0');
+  expect(getComputedStyle(document.querySelector('.today-drop-slot')!).backgroundColor)
+    .toBe('rgb(250, 246, 247)');
+  expect(parseFloat(getComputedStyle(document.querySelector('.today-drop-slot')!).borderRadius))
+    .toBeGreaterThan(0);
 });
 
 it('removes the duplicate home slot from layout and pointer hit testing', () => {
@@ -83,57 +155,29 @@ it('keeps drag layout boxes fixed and renders the insertion guide as an overlay'
   expect(indicator.pointerEvents).toBe('none');
 });
 
-it('animates archive card transforms only while a drag is active', () => {
-  document.body.innerHTML = `
-    <ul class="sidebar-todo-list" data-dragging="true">
-      <li data-library-card="true"></li>
-    </ul>
-    <ul class="sidebar-todo-list">
-      <li data-library-card="true" data-testid="settled-library-card"></li>
-    </ul>`;
-
-  expect(getComputedStyle(document.querySelector('.sidebar-todo-list[data-dragging="true"] li')!).transition)
-    .toContain('transform');
-  expect(getComputedStyle(document.querySelector('[data-testid="settled-library-card"]')!).transition)
-    .not.toContain('transform');
-});
-
-it('highlights the whole selected-day list for an external Todo drop', () => {
-  document.body.innerHTML = `<div class="today-drop-surface" data-external-drop-active="true">
+it('shows a softly tinted full placement surface for an external Todo drop', () => {
+  document.body.innerHTML = `<article class="week-day" data-drop-eligible="true" data-drop-hovered="true">
+  <div class="today-drop-surface" data-external-drop-active="true">
     <div class="today-external-drop-overlay"><span>여기에 놓기</span></div>
     <ul class="today-list"><li class="today-item"></li></ul>
-  </div>`;
+  </div></article>`;
 
+  const day = getComputedStyle(document.querySelector('.week-day')!);
   const surface = getComputedStyle(document.querySelector('.today-drop-surface')!);
   const overlay = getComputedStyle(document.querySelector('.today-external-drop-overlay')!);
-  expect(surface.backgroundColor).not.toBe('rgba(0, 0, 0, 0)');
+  const pill = getComputedStyle(document.querySelector('.today-external-drop-overlay span')!);
+  expect(day.outlineStyle).toBe('none');
+  expect(day.boxShadow).toBe('none');
+  expect(surface.backgroundColor).toBe('rgba(0, 0, 0, 0)');
   expect(surface.position).toBe('relative');
   expect(overlay.position).toBe('absolute');
   expect(overlay.pointerEvents).toBe('none');
   expect(Number(overlay.zIndex)).toBeGreaterThan(1);
-  expect(overlay.borderStyle).toBe('dashed');
-  expect(overlay.backgroundColor).not.toBe('rgba(0, 0, 0, 0)');
-});
-
-it('does not visually highlight every archive destination while merely eligible', () => {
-  document.body.innerHTML = '<div class="todo-library-root" data-drop-eligible="true" data-drop-active="false"></div>';
-
-  const destination = getComputedStyle(document.querySelector('.todo-library-root')!);
-  expect(destination.borderColor).toBe('transparent');
-  expect(destination.backgroundColor).toBe('rgba(0, 0, 0, 0)');
-});
-
-it('keeps the temporary Todo title and actions on separate compact rows', () => {
-  document.body.innerHTML = `
-    <section class="todo-library">
-      <div class="sidebar-section-title">
-        <h2>임시 Todo 보관함</h2>
-        <div class="todo-library-actions"><button>+ Todo</button><button>+ 폴더</button></div>
-      </div>
-    </section>`;
-
-  expect(getComputedStyle(document.querySelector('.todo-library > .sidebar-section-title')!).display).toBe('grid');
-  expect(getComputedStyle(document.querySelector('.todo-library-actions')!).justifyContent).toBe('flex-end');
+  expect(parseFloat(overlay.borderTopWidth || '0')).toBe(0);
+  expect(overlay.backgroundColor).toBe('rgba(250, 246, 247, 0.9)');
+  expect(parseFloat(overlay.borderRadius)).toBeGreaterThan(0);
+  expect(pill.backgroundColor).not.toBe('rgba(0, 0, 0, 0)');
+  expect(pill.borderStyle).toBe('solid');
 });
 
 it('frames the weekly calendar with visible outer day dividers', () => {
@@ -210,16 +254,12 @@ it('keeps the notice detail visible while only its body scrolls', () => {
   expect(grid.paddingTop).toBe('0.75rem');
 });
 
-it('uses shared typography while keeping the placement introduction close to its mode tabs', () => {
+it('uses shared contextual typography and tooltip colors', () => {
   document.body.innerHTML = `
     <aside class="workspace-context-panel">
       <header class="context-panel-header"><div class="context-eyebrow-row"><p class="eyebrow">NOTICE CENTER</p>
         <button class="context-help"><span class="context-tooltip">안내 문구</span></button></div><h1>공지 모음</h1></header>
-    </aside>
-    <aside class="scheduler-tray"><header class="scheduler-intro context-panel-header">
-      <div class="context-eyebrow-row"><p class="eyebrow">TIME TABLE</p>
-        <button class="context-help"><span class="context-tooltip">안내 문구</span></button></div><h2>Todo 시간표</h2>
-    </header></aside>`;
+    </aside>`;
 
   for (const header of document.querySelectorAll('.context-panel-header')) {
     expect(getComputedStyle(header.querySelector('.eyebrow')!).fontSize).toBe('0.75rem');
@@ -228,25 +268,10 @@ it('uses shared typography while keeping the placement introduction close to its
   }
   expect(getComputedStyle(document.querySelector('.workspace-context-panel .context-panel-header')!).marginBottom)
     .toBe('1.45rem');
-  expect(getComputedStyle(document.querySelector('.scheduler-intro')!).marginBottom).toBe('0.62rem');
-  expect(getComputedStyle(document.querySelector('.scheduler-tray')!).paddingLeft).toBe('1.2rem');
-  expect(getComputedStyle(document.querySelector('.scheduler-tray')!).paddingRight).toBe('1.2rem');
 
   const tooltip = getComputedStyle(document.querySelector('.context-tooltip')!);
   expect(tooltip.backgroundColor).toBe('rgb(255, 253, 251)');
   expect(tooltip.color).toBe('rgb(59, 55, 57)');
-});
-
-it('uses the calendar sidebar background for every contextual sidebar', () => {
-  document.body.innerHTML = `
-    <aside class="dashboard-sidebar"></aside>
-    <aside class="workspace-context-panel"></aside>
-    <aside class="scheduler-tray"></aside>`;
-
-  const calendarBackground = getComputedStyle(document.querySelector('.dashboard-sidebar')!).backgroundColor;
-  expect(calendarBackground).toBe('rgb(235, 229, 222)');
-  expect(getComputedStyle(document.querySelector('.workspace-context-panel')!).backgroundColor).toBe(calendarBackground);
-  expect(getComputedStyle(document.querySelector('.scheduler-tray')!).backgroundColor).toBe(calendarBackground);
 });
 
 it('aligns all seven day header boundaries with the scheduler lanes and closes Saturday', () => {
@@ -323,75 +348,15 @@ it('uses the same visual typography for 30-minute and longer schedule blocks', (
     .toBe(getComputedStyle(document.querySelector('.scheduler-block:not(.is-half-hour)')!).paddingTop);
 });
 
-it('uses the scheduler toggle design and aligned vertical position for both sidebars', () => {
-  document.body.innerHTML = `
-    <button class="panel-toggle panel-toggle-left"></button>
-    <button class="panel-toggle panel-toggle-left panel-bookmark"></button>
-    <button class="scheduler-tray-toggle"></button>
-    <aside class="scheduler-tray is-collapsed"><button class="scheduler-tray-toggle"></button></aside>`;
-
-  const calendarClose = getComputedStyle(document.querySelector('.panel-toggle-left:not(.panel-bookmark)')!);
-  const calendarOpen = getComputedStyle(document.querySelector('.panel-bookmark')!);
-  const schedulerClose = getComputedStyle(document.querySelector('body > .scheduler-tray-toggle')!);
-  const schedulerOpen = getComputedStyle(document.querySelector('.scheduler-tray.is-collapsed .scheduler-tray-toggle')!);
-  for (const style of [calendarClose, calendarOpen, schedulerClose, schedulerOpen]) {
-    expect(style.width).toBe('1.7rem');
-    expect(style.height).toBe('1.7rem');
-    expect(style.top).toBe('1rem');
-    expect(style.borderRadius).toBe('999px');
-  }
-});
-
-it('gives weekly focus one full-width track and keeps the add control compact', () => {
-  document.body.innerHTML = `
-    <div class="dashboard-layout weekly-focus"><main class="dashboard-main">
-      <div class="week-grid"><article class="week-todo-column"><button class="week-add-todo">＋</button></article></div>
-    </main></div>`;
-
-  expect(getComputedStyle(document.querySelector('.weekly-focus')!).gridTemplateColumns).toBe('var(--left-panel-width) minmax(0, 1fr)');
-  expect(getComputedStyle(document.querySelector('.week-grid')!).gridTemplateColumns).toBe('repeat(7, minmax(0, 1fr))');
-  expect(getComputedStyle(document.querySelector('.week-grid')!).overflowX).toBe('hidden');
-  expect(getComputedStyle(document.querySelector('.week-todo-column')!).display).toBe('flex');
-  expect(parseFloat(getComputedStyle(document.querySelector('.week-add-todo')!).width)).toBeLessThanOrEqual(28.8);
-});
-
-it('keeps the closed calendar sidebar as a narrow toggle rail without overlaying the calendar', () => {
-  document.body.innerHTML = `
-    <div class="dashboard-layout left-panel-closed">
-      <aside class="dashboard-left"><button class="panel-toggle panel-bookmark"></button></aside>
-      <main></main>
-    </div>`;
-
-  expect(getComputedStyle(document.querySelector('.dashboard-layout')!).getPropertyValue('--left-panel-width').trim()).toBe('2.6rem');
-  expect(getComputedStyle(document.querySelector('.panel-bookmark')!).position).toBe('absolute');
-  expect(getComputedStyle(document.querySelector('.panel-bookmark')!).right).toBe('50%');
-  expect(getComputedStyle(document.querySelector('.panel-bookmark')!).transform).toContain('translateX(50%)');
-  expect(getComputedStyle(document.querySelector('.dashboard-left')!).overflow).toBe('hidden');
-});
-
 it('keeps date fields together in desktop editors', () => {
   document.body.innerHTML = `
-    <aside class="dashboard-right"><section class="todo-editor">
+    <section class="todo-editor">
       <div class="todo-date-grid"><label><input type="date"></label><label><input type="date"></label></div>
-    </section></aside>`;
+    </section>`;
 
-  expect(getComputedStyle(document.querySelector('.dashboard-right .todo-date-grid')!).gridTemplateColumns)
+  expect(getComputedStyle(document.querySelector('.todo-date-grid')!).gridTemplateColumns)
     .toBe('repeat(2, minmax(0, 1fr))');
   expect(parseFloat(getComputedStyle(document.querySelector('.todo-date-grid input')!).minWidth)).toBe(0);
-});
-
-it('uses a narrower monthly sidebar, wider today panel, and scroll-contained day list', () => {
-  document.body.innerHTML = `
-    <div class="dashboard-layout right-panel-open left-panel-open">
-      <aside class="dashboard-left"></aside><main></main>
-      <aside class="dashboard-right"><section class="today-panel"><div class="today-drop-surface"></div></section></aside>
-    </div>`;
-
-  const layout = getComputedStyle(document.querySelector('.dashboard-layout')!);
-  expect(layout.gridTemplateColumns).toContain('var(--left-panel-width)');
-  expect(layout.getPropertyValue('--right-panel-width').trim()).toBe('24rem');
-  expect(getComputedStyle(document.querySelector('.today-panel')!).maxHeight).toContain('100vh');
-  expect(getComputedStyle(document.querySelector('.today-drop-surface')!).overflowY).toBe('auto');
 });
 
 it('keeps color add and editor cards aligned to the same compact height', () => {
@@ -414,43 +379,25 @@ it('keeps color add and editor cards aligned to the same compact height', () => 
 
 it('keeps the recurring add card visibly distinct from recurring todo cards', () => {
   document.body.innerHTML = `
-    <ul class="recurring-list">
-      <li class="recurring-add-card-wrap">
-        <button class="library-add-card recurring-add-card">반복 일정 추가하기</button>
-      </li>
-    </ul>`;
+    <section class="recurring-schedules">
+      <button class="library-add-card recurring-add-card">반복 일정 추가하기</button>
+    </section>`;
 
   const button = getComputedStyle(document.querySelector('.recurring-add-card')!);
   expect(button.borderStyle).toBe('dashed');
   expect(button.color).toBe('var(--color-burgundy)');
-  expect(appCss).toMatch(
-    /\.recurring-list\s*>\s*li\.recurring-add-card-wrap\s*\{[^}]*background:\s*transparent;/,
-  );
-  expect(appCss).toMatch(
-    /\.recurring-list\s*>\s*li\s*>\s*button\.recurring-add-card:hover,[\s\S]*?\.recurring-list\s*>\s*li\s*>\s*button\.recurring-add-card:focus-visible\s*\{[^}]*background:\s*#ffffffa8;[^}]*border-color:\s*#7b233699;/,
-  );
 });
 
-it('indents temporary todos nested inside a folder', () => {
-  document.body.innerHTML = `
-    <section class="todo-folder"><ul class="sidebar-todo-list"><li>할 일</li></ul></section>`;
-
-  const nested = getComputedStyle(document.querySelector('.todo-folder .sidebar-todo-list')!);
-  expect(parseFloat(nested.marginLeft)).toBeGreaterThan(0);
-  expect(parseFloat(nested.paddingLeft)).toBeGreaterThan(0);
-});
-
-it('keeps calendar and folder drag sources in their native layout boxes', () => {
+it('keeps calendar drag sources in their native layout boxes', () => {
   document.body.innerHTML = `
     <ul class="today-list" data-dragging="true" style="--drag-card-height: 76px">
       <li class="today-item is-drag-source" data-drag-source="true"></li>
       <li class="today-drop-slot"></li>
       <li class="today-item" data-testid="following-card"></li>
     </ul>
-    <ul class="sidebar-todo-list"><li class="is-drag-source" data-drag-source="true"></li></ul>
-    <section class="todo-folder is-drag-source" data-drag-source="true"></section>`;
+    <ul class="sidebar-todo-list"><li class="is-drag-source" data-drag-source="true"></li></ul>`;
 
-  for (const selector of ['.today-item', '.todo-folder']) {
+  for (const selector of ['.today-item']) {
     const style = getComputedStyle(document.querySelector(selector)!);
     expect(style.maxHeight).not.toBe('0px');
     expect(style.pointerEvents).not.toBe('none');
@@ -476,7 +423,6 @@ it('keeps Todo surfaces neutral and reserves item color for the edge accent', ()
   const itemSelectors = [
     '.today-item',
     '.sidebar-todo-list li',
-    '.calendar-chip',
     '.scheduler-unplanned-card',
     '.scheduler-block',
   ];
@@ -499,61 +445,14 @@ it('keeps Todo surfaces neutral and reserves item color for the edge accent', ()
   expect(appCss).toMatch(/\.recurring-list>li\s*\{[^}]*background:\s*var\(--color-paper\);/s);
 });
 
-it('keeps the native archive drag source interactive while visually closing its gap', () => {
-  document.body.innerHTML = `
-    <ul class="sidebar-todo-list" style="--library-drag-source-shift: 48px">
-      <li class="is-drag-source" data-drag-source="true"></li>
-      <li data-testid="following-library-card"></li>
-    </ul>`;
-
-  const source = getComputedStyle(document.querySelector('.is-drag-source')!);
-  const following = getComputedStyle(document.querySelector('[data-testid="following-library-card"]')!);
-  expect(source.position).not.toBe('absolute');
-  expect(source.pointerEvents).not.toBe('none');
-  expect(Number(source.opacity)).toBeGreaterThan(0);
-  expect(following.transform).toContain('library-drag-source-shift');
-});
-
-it('keeps the collapsed recurring section header transparent', () => {
-  document.body.innerHTML = `
-    <section class="recurring-schedules">
-      <div class="sidebar-section-title">
-        <button class="recurring-section-toggle" aria-expanded="false">반복 일정</button>
-      </div>
-    </section>`;
-
-  expect(getComputedStyle(document.querySelector('.recurring-section-toggle')!).backgroundColor)
-    .toBe('rgba(0, 0, 0, 0)');
-});
-
 it('lays out the floating color choices in two columns with contained scrolling', () => {
   expect(appCss).toMatch(/\.named-color-popover\s*\{[^}]*position:\s*absolute[^}]*max-height:[^;}]+;[^}]*overflow-y:\s*auto/s);
   expect(appCss).toMatch(/\.named-color-list\s*\{[^}]*grid-template-columns:\s*repeat\(2,\s*minmax\(0,\s*1fr\)\)/s);
 });
 
-it('uses visible white add buttons with burgundy text in sidebar sections', () => {
-  document.body.innerHTML = `
-    <div class="todo-library-actions"><button>＋</button></div>
-    <div class="sidebar-section-title"><button class="recurring-add-button">＋</button></div>`;
-
-  for (const button of document.querySelectorAll('button')) {
-    const style = getComputedStyle(button);
-    expect(style.backgroundColor).toBe('rgb(255, 255, 255)');
-    expect(style.color).toBe('var(--color-burgundy)');
-  }
-});
-
 it('keeps recurring Todo cards vertically compact', () => {
   expect(appCss).toMatch(/\.recurring-card\s*\{[^}]*padding:\s*0;/s);
   expect(appCss).toMatch(/\.recurring-card\s*>\s*button\s*\{[^}]*padding-block:\s*0\.34rem;/s);
-});
-
-it('opens a dedicated folder insertion slot without changing folder margins', () => {
-  document.body.innerHTML = `
-    <div class="folder-drop-slot" data-visible="true" data-gap-open="true"></div>
-    <section class="todo-folder"></section>`;
-  expect(getComputedStyle(document.querySelector('.todo-folder')!).marginTop).toBe('0px');
-  expect(appCss).toMatch(/\.todo-library-folders\s+\.folder-drop-slot\[data-gap-open='true'\]\s*\{[^}]*height:\s*var\(--drag-card-height,\s*3rem\);[^}]*min-height:\s*0;/s);
 });
 
 it('fills the entire color editor picker with its selected color', () => {
@@ -566,21 +465,6 @@ it('fills the entire color editor picker with its selected color', () => {
   expect(swatch.inset).toBe('0');
   expect(swatch.width).toBe('100%');
   expect(swatch.height).toBe('100%');
-});
-
-it('aligns the archive add menu to the full add-card width', () => {
-  document.body.innerHTML = `
-    <div class="library-add-control">
-      <div class="library-create-menu library-add-card-menu"></div>
-      <button class="library-add-card">일정 또는 폴더 추가하기</button>
-    </div>`;
-
-  const menu = getComputedStyle(document.querySelector('.library-add-card-menu')!);
-  expect(menu.top).toBe('auto');
-  expect(menu.left).toBe('0px');
-  expect(menu.right).toBe('0px');
-  expect(menu.width).toBe('100%');
-  expect(menu.minWidth).toBe('0');
 });
 
 it('renders the inline color picker without a dashed border', () => {
@@ -609,8 +493,8 @@ it('lays out the global rail, contextual panel, and workspace as separate layers
 
   expect(getComputedStyle(document.querySelector('.serinder-shell')!).display).toBe('grid');
   expect(getComputedStyle(document.querySelector('.serinder-shell')!).gridTemplateColumns)
-    .toBe('0 minmax(0, 1fr)');
-  expect(getComputedStyle(document.querySelector('.app-rail')!).position).toBe('fixed');
+    .toBe('5rem minmax(0, 1fr)');
+  expect(getComputedStyle(document.querySelector('.app-rail')!).position).toBe('sticky');
   expect(getComputedStyle(document.querySelector('.app-rail')!).height).toBe('100vh');
   expect(getComputedStyle(document.querySelector('.serinder-workspace')!).gridColumnStart).toBe('2');
   expect(getComputedStyle(document.querySelector('.workspace-layout')!).gridTemplateColumns)
@@ -618,25 +502,25 @@ it('lays out the global rail, contextual panel, and workspace as separate layers
   expect(getComputedStyle(document.querySelector('.notice-content-grid')!).display).toBe('grid');
 });
 
-it('expands the workspace only when the global menu is pinned and exposes a slim left-edge trigger', () => {
+it('uses a fixed modern rail without legacy visibility controls', () => {
   document.body.innerHTML = `
-    <div class="serinder-shell" data-rail-pinned="false" data-rail-visible="false">
-      <div class="app-rail-layer"><button class="app-rail-reveal-zone"></button><aside class="app-rail"></aside></div>
-      <div class="serinder-workspace"><aside class="workspace-context-panel"><button class="rail-visibility-toggle"></button></aside></div>
+    <div class="serinder-shell">
+      <aside class="app-rail"><nav><button class="app-rail-button" aria-current="page"></button></nav></aside>
+      <div class="serinder-workspace"></div>
     </div>`;
 
   const shell = document.querySelector('.serinder-shell')!;
   const rail = getComputedStyle(document.querySelector('.app-rail')!);
-  const trigger = getComputedStyle(document.querySelector('.app-rail-reveal-zone')!);
-  const toggle = getComputedStyle(document.querySelector('.rail-visibility-toggle')!);
-  expect(rail.transform).not.toBe('none');
-  expect(trigger.width).toBe('0.5rem');
-  expect(toggle.position).toBe('absolute');
-  expect(toggle.pointerEvents).toBe('auto');
-
-  shell.setAttribute('data-rail-pinned', 'true');
-  expect(getComputedStyle(shell).gridTemplateColumns).toBe('4.75rem minmax(0, 1fr)');
-  expect(getComputedStyle(document.querySelector('.app-rail')!).transform).toBe('translateX(0)');
+  const active = getComputedStyle(document.querySelector('.app-rail-button')!);
+  expect(getComputedStyle(shell).gridTemplateColumns).toBe('5rem minmax(0, 1fr)');
+  expect(rail.width).toBe('5rem');
+  expect(['', 'none']).toContain(rail.transform);
+  expect(rail.pointerEvents).not.toBe('none');
+  expect(parseFloat(active.borderTopWidth || '0')).toBe(0);
+  expect(active.backgroundColor).not.toBe('rgba(0, 0, 0, 0)');
+  expect(appCss).not.toContain('.app-rail-reveal-zone');
+  expect(appCss).not.toContain('.rail-visibility-toggle');
+  expect(appCss).not.toContain("data-rail-pinned");
 });
 
 it('scales the weekly drag grip down and gives library titles a compact size', () => {
@@ -701,7 +585,7 @@ it('centers the monochrome SVG mark directly on the burgundy rail', () => {
 
   const mark = getComputedStyle(document.querySelector('.app-rail-brand > span')!);
   const image = getComputedStyle(document.querySelector('.app-rail-brand > span img')!);
-  expect(appCss).toMatch(/\.app-rail-brand\s*\{[^}]*gap:\s*0\.08rem;/s);
+  expect(appCss).toMatch(/\.app-rail-brand\s*\{[^}]*gap:\s*0\.1rem;/s);
   expect(mark.backgroundColor).toBe('rgba(0, 0, 0, 0)');
   expect(appCss).toMatch(/\.app-rail-brand>span\s*\{[^}]*background:\s*transparent;[^}]*border:\s*0;/s);
   expect(image.display).toBe('block');

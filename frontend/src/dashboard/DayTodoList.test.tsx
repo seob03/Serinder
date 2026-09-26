@@ -6,7 +6,7 @@ import { DayTodoList } from './DayTodoList';
 const item = (id: string, title: string): CalendarItem => ({
   type: 'PERSONAL_TODO', id, title, startsAt: '2026-07-14T00:00:00Z', endsAt: null,
   allDay: true, completed: false, completedAt: null, color: '#2563EB',
-  courseId: null, courseName: null, important: false, folderId: null, folderName: null, displayOrder: 0,
+  courseId: null, courseName: null, important: false, displayOrder: 0,
   displayOrderByDate: { '2026-07-14': 0 },
 });
 
@@ -545,7 +545,19 @@ it('shows an importance badge even when the todo has no deadline', () => {
   expect(screen.getByLabelText('중요 일정')).toHaveClass('important-badge');
 });
 
-it('keeps the deadline and a single-line hover-reveal course name on compact cards', () => {
+it('marks a checked Todo card as completed', () => {
+  const completed = { ...item('completed', '완료한 일정'), completed: true };
+  render(<DayTodoList date="2026-07-14" items={[completed]}
+    onToggle={vi.fn()} onSelect={vi.fn()} />);
+
+  const checkbox = screen.getByRole('checkbox', { name: '완료한 일정 완료' });
+  expect(checkbox).toBeChecked();
+  expect(checkbox.closest('li')).toHaveClass('is-completed');
+  expect(checkbox.parentElement).toHaveClass('todo-complete-control');
+  expect(checkbox.parentElement?.querySelector('svg')).toHaveAttribute('viewBox', '0 0 16 16');
+});
+
+it('shows the course at the left of the title and keeps the deadline at the right', () => {
   vi.useFakeTimers();
   vi.setSystemTime(new Date('2030-07-14T03:00:00Z'));
   const courseName = '아주 긴 자료구조와 알고리즘 강좌 이름';
@@ -557,21 +569,23 @@ it('keeps the deadline and a single-line hover-reveal course name on compact car
   };
   render(<DayTodoList date="2026-07-14" items={[due]} onToggle={vi.fn()} onSelect={vi.fn()} />);
 
-  const course = screen.getByTitle(courseName);
-  expect(course).toHaveClass('overflow-title', 'course-name');
-  expect(course.querySelector('.overflow-title-measure')).toHaveTextContent(courseName);
+  const card = screen.getByRole('button', { name: '마감 일정 일정 열기' });
+  const course = within(card).getByText(courseName);
+  const title = within(card).getByTitle('마감 일정');
+  expect(course.compareDocumentPosition(title) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  const metadata = screen.getByTestId('todo-card-meta');
+  expect(within(metadata).queryByText(courseName)).not.toBeInTheDocument();
   expect(screen.getByText('D-4')).toBeInTheDocument();
   expect(screen.queryByText(/오늘 기준/)).not.toBeInTheDocument();
-  expect(screen.queryByText('미분류•기타')).not.toBeInTheDocument();
   expect(screen.queryByText('할 일')).not.toBeInTheDocument();
   vi.useRealTimers();
 });
 
-it('shows the default subject line for a custom todo without a chosen course', () => {
+it('does not add a subject line when the todo has no course name', () => {
   render(<DayTodoList date="2026-07-14" items={[item('plain', '개인 일정')]}
     onToggle={vi.fn()} onSelect={vi.fn()} />);
 
-  expect(screen.getByTitle('미분류•기타')).toHaveClass('course-name');
+  expect(screen.queryByText('미분류•기타')).not.toBeInTheDocument();
 });
 
 function rect(top: number, height: number) {

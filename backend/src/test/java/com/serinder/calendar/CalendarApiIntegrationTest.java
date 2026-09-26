@@ -405,7 +405,7 @@ class CalendarApiIntegrationTest {
         PersonalTodo todo = todos.saveAndFlush(new PersonalTodo(
                 UUID.randomUUID(), userA, "Spanning todo", null,
                 Instant.parse("2026-07-20T02:00:00Z"), Instant.parse("2026-07-22T02:00:00Z"), false,
-                false, null, "#2563EB", false, null, 7, Instant.now()));
+                false, null, "#2563EB", false, 7, Instant.now()));
 
         mvc.perform(post("/api/calendar-items/reorder").with(user("a@example.com")).with(csrf())
                         .contentType(APPLICATION_JSON)
@@ -434,7 +434,7 @@ class CalendarApiIntegrationTest {
         mvc.perform(patch("/api/calendar-items/IMPORTED_EVENT/" + eventA.getId() + "/placement")
                         .with(user("a@example.com")).with(csrf())
                         .contentType(APPLICATION_JSON)
-                        .content("{\"scheduledDate\":\"2026-07-21\",\"folderId\":null,\"displayOrder\":0}"))
+                        .content("{\"scheduledDate\":\"2026-07-21\",\"displayOrder\":0}"))
                 .andExpect(status().isOk());
 
         mvc.perform(post("/api/calendar-items/reorder").with(user("a@example.com")).with(csrf())
@@ -526,19 +526,19 @@ class CalendarApiIntegrationTest {
         mvc.perform(patch("/api/calendar-items/PERSONAL_TODO/" + first.getId() + "/placement")
                         .with(user("a@example.com")).with(csrf())
                         .contentType(APPLICATION_JSON)
-                        .content("{\"scheduledDate\":null,\"folderId\":null,\"displayOrder\":0}"))
+                        .content("{\"scheduledDate\":null,\"displayOrder\":0}"))
                 .andExpect(status().isOk());
         mvc.perform(patch("/api/calendar-items/PERSONAL_TODO/" + second.getId() + "/placement")
                         .with(user("a@example.com")).with(csrf())
                         .contentType(APPLICATION_JSON)
-                        .content("{\"scheduledDate\":null,\"folderId\":null,\"displayOrder\":1}"))
+                        .content("{\"scheduledDate\":null,\"displayOrder\":1}"))
                 .andExpect(status().isOk());
 
         mvc.perform(post("/api/calendar-items/library/reorder")
                         .with(user("a@example.com")).with(csrf())
                         .contentType(APPLICATION_JSON)
                         .content("""
-                                {"folderId":null,"items":[
+                                {"items":[
                                   {"type":"PERSONAL_TODO","id":"%s","displayOrder":0},
                                   {"type":"PERSONAL_TODO","id":"%s","displayOrder":1}
                                 ]}
@@ -557,24 +557,15 @@ class CalendarApiIntegrationTest {
 
     @Test
     void placementMovesTheSameImportedEventBetweenCalendarAndLibraryWithoutChangingItsDeadline() throws Exception {
-        String folderResponse = mvc.perform(post("/api/todo-folders")
-                        .with(user("a@example.com")).with(csrf())
-                        .contentType(APPLICATION_JSON).content("{\"name\":\"Physics\"}"))
-                .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString();
-        String folderId = new com.fasterxml.jackson.databind.ObjectMapper()
-                .readTree(folderResponse).get("id").asText();
         String deadline = eventA.getEndsAt().toString();
 
         mvc.perform(patch("/api/calendar-items/IMPORTED_EVENT/" + eventA.getId() + "/placement")
                         .with(user("a@example.com")).with(csrf())
                         .contentType(APPLICATION_JSON)
-                        .content("""
-                                {"scheduledDate":null,"folderId":"%s","displayOrder":0}
-                                """.formatted(folderId)))
+                        .content("{\"scheduledDate\":null,\"displayOrder\":0}"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.inLibrary").value(true))
                 .andExpect(jsonPath("$.scheduledDate").value(nullValue()))
-                .andExpect(jsonPath("$.folderId").value(folderId))
                 .andExpect(jsonPath("$.endsAt").value(deadline));
 
         mvc.perform(get("/api/calendar-items").with(user("a@example.com"))
@@ -591,13 +582,13 @@ class CalendarApiIntegrationTest {
         mvc.perform(patch("/api/calendar-items/IMPORTED_EVENT/" + eventA.getId() + "/placement")
                         .with(user("b@example.com")).with(csrf())
                         .contentType(APPLICATION_JSON)
-                        .content("{\"scheduledDate\":\"2026-07-25\",\"folderId\":null,\"displayOrder\":0}"))
+                        .content("{\"scheduledDate\":\"2026-07-25\",\"displayOrder\":0}"))
                 .andExpect(status().isNotFound());
 
         mvc.perform(patch("/api/calendar-items/IMPORTED_EVENT/" + eventA.getId() + "/placement")
                         .with(user("a@example.com")).with(csrf())
                         .contentType(APPLICATION_JSON)
-                        .content("{\"scheduledDate\":\"2026-07-25\",\"folderId\":null,\"displayOrder\":0}"))
+                        .content("{\"scheduledDate\":\"2026-07-25\",\"displayOrder\":0}"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.inLibrary").value(false))
                 .andExpect(jsonPath("$.scheduledDate").value("2026-07-25"))
@@ -692,55 +683,15 @@ class CalendarApiIntegrationTest {
     }
 
     @Test
-    void folderContainingImportedEventMustBeEmptiedBeforeDeletion() throws Exception {
-        String folderResponse = mvc.perform(post("/api/todo-folders")
-                        .with(user("a@example.com")).with(csrf())
-                        .contentType(APPLICATION_JSON).content("{\"name\":\"Imported lectures\"}"))
-                .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString();
-        String folderId = new com.fasterxml.jackson.databind.ObjectMapper()
-                .readTree(folderResponse).get("id").asText();
-
-        mvc.perform(patch("/api/calendar-items/IMPORTED_EVENT/" + eventA.getId() + "/placement")
-                        .with(user("a@example.com")).with(csrf())
-                        .contentType(APPLICATION_JSON)
-                        .content("""
-                                {"scheduledDate":null,"folderId":"%s","displayOrder":0}
-                                """.formatted(folderId)))
-                .andExpect(status().isOk());
-
-        mvc.perform(delete("/api/todo-folders/" + folderId)
-                        .with(user("a@example.com")).with(csrf()))
-                .andExpect(status().isConflict());
-
-        mvc.perform(get("/api/todo-folders").with(user("a@example.com")))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$[*].id").value(hasItem(folderId)));
-        mvc.perform(get("/api/calendar-items/library").with(user("a@example.com")))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$[?(@.id == '" + eventA.getId() + "')].folderId")
-                        .value(hasItem(folderId)));
-    }
-
-    @Test
     void createsAnIndependentTodoDirectlyInTheLibrary() throws Exception {
-        String folderResponse = mvc.perform(post("/api/todo-folders")
-                        .with(user("a@example.com")).with(csrf())
-                        .contentType(APPLICATION_JSON).content("{\"name\":\"Physics\"}"))
-                .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString();
-        String folderId = new com.fasterxml.jackson.databind.ObjectMapper()
-                .readTree(folderResponse).get("id").asText();
-
         String response = mvc.perform(post("/api/todos/library")
                         .with(user("a@example.com")).with(csrf())
                         .contentType(APPLICATION_JSON)
-                        .content("""
-                                {"title":"파동 복습","folderId":"%s","color":"#7C3AED"}
-                                """.formatted(folderId)))
+                        .content("{\"title\":\"파동 복습\",\"color\":\"#7C3AED\"}"))
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.title").value("파동 복습"))
                 .andExpect(jsonPath("$.inLibrary").value(true))
                 .andExpect(jsonPath("$.scheduledDate").value(nullValue()))
-                .andExpect(jsonPath("$.folderId").value(folderId))
                 .andReturn().getResponse().getContentAsString();
         String todoId = new com.fasterxml.jackson.databind.ObjectMapper().readTree(response).get("id").asText();
 
@@ -756,7 +707,7 @@ class CalendarApiIntegrationTest {
         PersonalTodo ranged = todos.saveAndFlush(new PersonalTodo(
                 UUID.randomUUID(), userA, "기말 과제", null,
                 Instant.parse("2026-07-20T00:00:00Z"), Instant.parse("2026-07-30T14:59:59Z"),
-                false, false, null, "#2563EB", false, null, 0, Instant.now()));
+                false, false, null, "#2563EB", false, 0, Instant.now()));
 
         mvc.perform(get("/api/calendar-items").with(user("a@example.com"))
                         .param("from", "2026-07-20T00:00:00Z")
@@ -841,178 +792,24 @@ class CalendarApiIntegrationTest {
     }
 
     @Test
-    void foldersAreUserOwnedAndDeletingOneDeletesItsTodos() throws Exception {
-        String folderResponse = mvc.perform(post("/api/todo-folders")
-                        .with(user("a@example.com")).with(csrf())
-                        .contentType(APPLICATION_JSON).content("{\"name\":\"School\"}"))
-                .andExpect(status().isCreated())
-                .andExpect(jsonPath("$.name").value("School"))
-                .andExpect(jsonPath("$.collapsed").value(false))
-                .andReturn().getResponse().getContentAsString();
-        String folderId = new com.fasterxml.jackson.databind.ObjectMapper().readTree(folderResponse).get("id").asText();
-
-        String todoResponse = mvc.perform(post("/api/todos").with(user("a@example.com")).with(csrf())
-                        .contentType(APPLICATION_JSON)
-                        .content("""
-                                {"title":"Folder todo","dueAt":"2026-07-20T03:00:00Z","allDay":false,
-                                 "folderId":"%s","displayOrder":2}
-                                """.formatted(folderId)))
-                .andExpect(status().isCreated())
-                .andExpect(jsonPath("$.folderId").value(folderId))
-                .andExpect(jsonPath("$.folderName").value("School"))
-                .andReturn().getResponse().getContentAsString();
-        String todoId = new com.fasterxml.jackson.databind.ObjectMapper().readTree(todoResponse).get("id").asText();
-        String movedTodoResponse = mvc.perform(post("/api/todos").with(user("a@example.com")).with(csrf())
-                        .contentType(APPLICATION_JSON)
-                        .content("""
-                                {"title":"Moved into folder","dueAt":"2026-07-21T03:00:00Z","allDay":false}
-                                """))
-                .andExpect(status().isCreated())
-                .andReturn().getResponse().getContentAsString();
-        String movedTodoId = new com.fasterxml.jackson.databind.ObjectMapper()
-                .readTree(movedTodoResponse).get("id").asText();
-        mvc.perform(patch("/api/calendar-items/PERSONAL_TODO/" + movedTodoId + "/placement")
-                        .with(user("a@example.com")).with(csrf())
-                        .contentType(APPLICATION_JSON)
-                        .content("""
-                                {"scheduledDate":null,"folderId":"%s","displayOrder":1}
-                                """.formatted(folderId)))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.folderId").value(folderId));
-
-        String movedOutResponse = mvc.perform(post("/api/todos").with(user("a@example.com")).with(csrf())
-                        .contentType(APPLICATION_JSON)
-                        .content("""
-                                {"title":"Moved out before deletion","dueAt":"2026-07-22T03:00:00Z",
-                                 "allDay":false,"folderId":"%s"}
-                                """.formatted(folderId)))
-                .andExpect(status().isCreated())
-                .andReturn().getResponse().getContentAsString();
-        String movedOutId = new com.fasterxml.jackson.databind.ObjectMapper()
-                .readTree(movedOutResponse).get("id").asText();
-        mvc.perform(patch("/api/calendar-items/PERSONAL_TODO/" + movedOutId + "/placement")
-                        .with(user("a@example.com")).with(csrf())
-                        .contentType(APPLICATION_JSON)
-                        .content("""
-                                {"scheduledDate":"2026-07-23","folderId":null,"displayOrder":0}
-                                """))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.folderId").value(nullValue()));
-
-        mvc.perform(patch("/api/todo-folders/" + folderId)
-                        .with(user("b@example.com")).with(csrf())
-                        .contentType(APPLICATION_JSON).content("{\"name\":\"Stolen\",\"collapsed\":true}"))
-                .andExpect(status().isNotFound());
-
-        mvc.perform(get("/api/todo-folders").with(user("b@example.com")))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$").isEmpty());
-
-        mvc.perform(patch("/api/todo-folders/" + folderId)
-                        .with(user("a@example.com")).with(csrf())
-                        .contentType(APPLICATION_JSON).content("{\"name\":\"Classes\",\"collapsed\":true}"))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.name").value("Classes"))
-                .andExpect(jsonPath("$.collapsed").value(true));
-
-        mvc.perform(delete("/api/todo-folders/" + folderId)
-                        .with(user("a@example.com")).with(csrf()))
-                .andExpect(status().isNoContent());
-
-        mvc.perform(get("/api/calendar-items").with(user("a@example.com"))
-                        .param("from", "2026-07-01T00:00:00Z")
-                        .param("to", "2026-08-01T00:00:00Z"))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$[?(@.id == '" + todoId + "')]").isEmpty())
-                .andExpect(jsonPath("$[?(@.id == '" + movedTodoId + "')]").isEmpty())
-                .andExpect(jsonPath("$[?(@.id == '" + movedOutId + "')].title")
-                        .value(hasItem("Moved out before deletion")));
-    }
-
-    @Test
-    void folderOrderCanBeRearrangedAndPersistsPerUser() throws Exception {
-        var mapper = new com.fasterxml.jackson.databind.ObjectMapper();
-        String first = mvc.perform(post("/api/todo-folders")
-                        .with(user("a@example.com")).with(csrf())
-                        .contentType(APPLICATION_JSON).content("{\"name\":\"First\"}"))
-                .andExpect(status().isCreated())
-                .andExpect(jsonPath("$.displayOrder").value(0))
-                .andReturn().getResponse().getContentAsString();
-        String second = mvc.perform(post("/api/todo-folders")
-                        .with(user("a@example.com")).with(csrf())
-                        .contentType(APPLICATION_JSON).content("{\"name\":\"Second\"}"))
-                .andExpect(status().isCreated())
-                .andExpect(jsonPath("$.displayOrder").value(1))
-                .andReturn().getResponse().getContentAsString();
-        String firstId = mapper.readTree(first).get("id").asText();
-        String secondId = mapper.readTree(second).get("id").asText();
-
-        mvc.perform(post("/api/todo-folders/reorder")
-                        .with(user("a@example.com")).with(csrf())
-                        .contentType(APPLICATION_JSON)
-                        .content("{\"folderIds\":[\"" + secondId + "\",\"" + firstId + "\"]}"))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$[0].id").value(secondId))
-                .andExpect(jsonPath("$[0].displayOrder").value(0))
-                .andExpect(jsonPath("$[1].id").value(firstId))
-                .andExpect(jsonPath("$[1].displayOrder").value(1));
-
-        mvc.perform(get("/api/todo-folders").with(user("a@example.com")))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$[0].id").value(secondId))
-                .andExpect(jsonPath("$[1].id").value(firstId));
-
-        mvc.perform(delete("/api/todo-folders/" + secondId)
-                        .with(user("a@example.com")).with(csrf()))
-                .andExpect(status().isNoContent());
-        mvc.perform(post("/api/todo-folders")
-                        .with(user("a@example.com")).with(csrf())
-                        .contentType(APPLICATION_JSON).content("{\"name\":\"Third\"}"))
-                .andExpect(status().isCreated())
-                .andExpect(jsonPath("$.displayOrder").value(2));
-
-        mvc.perform(post("/api/todo-folders/reorder")
-                        .with(user("b@example.com")).with(csrf())
-                        .contentType(APPLICATION_JSON)
-                        .content("{\"folderIds\":[\"" + firstId + "\"]}"))
-                .andExpect(status().isBadRequest());
-    }
-
-    @Test
-    void todoUpdateCanMoveFoldersAndChangeImportantOrderRangeAndColor() throws Exception {
-        String ownFolder = mvc.perform(post("/api/todo-folders")
-                        .with(user("a@example.com")).with(csrf())
-                        .contentType(APPLICATION_JSON).content("{\"name\":\"Personal\"}"))
-                .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString();
-        String ownFolderId = new com.fasterxml.jackson.databind.ObjectMapper().readTree(ownFolder).get("id").asText();
-        String foreignFolder = mvc.perform(post("/api/todo-folders")
-                        .with(user("b@example.com")).with(csrf())
-                        .contentType(APPLICATION_JSON).content("{\"name\":\"Private\"}"))
-                .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString();
-        String foreignFolderId = new com.fasterxml.jackson.databind.ObjectMapper().readTree(foreignFolder).get("id").asText();
-
+    void todoUpdateChangesImportantRangeAndColor() throws Exception {
         String response = mvc.perform(post("/api/todos").with(user("a@example.com")).with(csrf())
                         .contentType(APPLICATION_JSON)
-                        .content("{\"title\":\"Move me\",\"dueAt\":\"2026-07-20T03:00:00Z\",\"allDay\":false}"))
+                        .content("{\"title\":\"Update me\",\"dueAt\":\"2026-07-20T03:00:00Z\",\"allDay\":false}"))
                 .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString();
         String todoId = new com.fasterxml.jackson.databind.ObjectMapper().readTree(response).get("id").asText();
 
         mvc.perform(patch("/api/todos/" + todoId).with(user("a@example.com")).with(csrf())
                         .contentType(APPLICATION_JSON)
                         .content("""
-                                {"endsAt":"2026-07-20T05:00:00Z","folderId":"%s","color":"#DC2626",
+                                {"endsAt":"2026-07-20T05:00:00Z","color":"#DC2626",
                                  "important":true,"displayOrder":7}
-                                """.formatted(ownFolderId)))
+                                """))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.endsAt").value("2026-07-20T05:00:00Z"))
-                .andExpect(jsonPath("$.folderId").value(ownFolderId))
                 .andExpect(jsonPath("$.color").value("#DC2626"))
                 .andExpect(jsonPath("$.important").value(true))
                 .andExpect(jsonPath("$.displayOrder").value(0));
-
-        mvc.perform(patch("/api/todos/" + todoId).with(user("a@example.com")).with(csrf())
-                        .contentType(APPLICATION_JSON).content("{\"folderId\":\"" + foreignFolderId + "\"}"))
-                .andExpect(status().isNotFound());
     }
 
     @Test

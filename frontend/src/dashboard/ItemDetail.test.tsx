@@ -7,7 +7,7 @@ const item: CalendarItem = {
   type: 'IMPORTED_EVENT', id: 'event-1', title: '과제', startsAt: '2026-07-20T00:00:00Z',
   originalStartsAt: '2026-07-19T00:00:00Z', endsAt: '2026-07-26T15:00:00Z',
   allDay: true, completed: false, completedAt: null, color: '#2563EB', courseId: 'course-1',
-  courseName: '자료구조', important: false, folderId: null, folderName: null, displayOrder: 0, displayOrderByDate: {},
+  courseName: '자료구조', important: false, displayOrder: 0, displayOrderByDate: {},
 };
 
 it('closes the detail from the single confirmation action', () => {

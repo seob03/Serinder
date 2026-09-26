@@ -364,7 +364,7 @@ class FixtureBackendClient:
         for key, value in payload.items():
             if key == "dueDate":
                 item["dueAt"] = value
-            elif key in {"title", "subject", "completed", "important", "color", "folderId", "endsAt", "allDay"}:
+            elif key in {"title", "subject", "completed", "important", "color", "endsAt", "allDay"}:
                 item[key] = value
         self._record("todo_mutation", operation="update", id=todo_id)
         return copy.deepcopy(item)

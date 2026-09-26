@@ -331,7 +331,7 @@ class BackendClient:
                 "PATCH",
                 f"/api/calendar-items/PERSONAL_TODO/{target}/placement",
                 cookie,
-                {"scheduledDate": None, "folderId": None, "displayOrder": int(payload.get("displayOrder", 0))},
+                {"scheduledDate": None, "displayOrder": int(payload.get("displayOrder", 0))},
             )
         elif operation in {"place", "resize"} and not payload.get("start"):
             # A resize must preserve the existing start. Falling through to the
@@ -358,7 +358,6 @@ class BackendClient:
                 cookie,
                 {
                     "scheduledDate": payload.get("date"),
-                    "folderId": payload.get("folderId"),
                     "displayOrder": int(payload.get("displayOrder", 0)),
                 },
             )
@@ -385,7 +384,7 @@ def _todo_payload(payload: dict[str, Any], *, title: str | None = None, include_
         body["title"] = title
     elif include_title and payload.get("title") is not None:
         body["title"] = str(payload["title"]).strip()
-    for key in ("subject", "dueAt", "endsAt", "allDay", "color", "important", "folderId", "completed"):
+    for key in ("subject", "dueAt", "endsAt", "allDay", "color", "important", "completed"):
         if key in payload:
             body[key] = payload[key]
     if "dueDate" in payload:

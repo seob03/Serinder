@@ -1,4 +1,4 @@
-import { seoulDateKey } from './CalendarBoard';
+import { seoulDateKey } from './calendarDates';
 
 export function deadlineLabel(deadlineAt: string | null, today: string, allDay = false) {
   if (!deadlineAt) return null;

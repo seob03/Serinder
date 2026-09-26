@@ -3,11 +3,11 @@ import type { CalendarItem } from '../api/calendar';
 import {
   CALENDAR_DRAG_TYPE, calendarItemKey, sortItemsForDate,
 } from '../todos/todoScheduling';
-import { seoulDateKey } from './CalendarBoard';
+import { seoulDateKey } from './calendarDates';
 import { deadlineLabel } from './deadline';
 import { useCardAsDragPreview } from './dragPreview';
 import { OverflowTitle } from './OverflowTitle';
-import { DEFAULT_TODO_SUBJECT } from '../todos/TodoEditor';
+import { visibleCourseName } from './courseLabel';
 import {
   createTodoInsertionLayout,
   createTodoTransformPreview,
@@ -39,6 +39,7 @@ export function DayTodoList(props: DayTodoListProps) {
   } | null>(null);
   const dragLayoutRef = useRef<typeof dragLayout>(null);
   const draggedKeyRef = useRef<string | null>(null);
+  const dragPointerOffsetRef = useRef<{ x: number; y: number } | null>(null);
   const orderedKeysRef = useRef<string[]>([]);
   const [activeSlot, setActiveSlot] = useState<number | null>(null);
   const [externalDropActive, setExternalDropActive] = useState(false);
@@ -136,6 +137,7 @@ export function DayTodoList(props: DayTodoListProps) {
         activeSlotRef.current = null;
         dragLayoutRef.current = null;
         draggedKeyRef.current = null;
+        dragPointerOffsetRef.current = null;
       });
     };
     const trackDragPointer = (event: globalThis.DragEvent) => {
@@ -182,6 +184,7 @@ export function DayTodoList(props: DayTodoListProps) {
     setActiveInsertion(null);
     dragLayoutRef.current = null;
     draggedKeyRef.current = null;
+    dragPointerOffsetRef.current = null;
   }
 
   function dropSlot(event: DragEvent, insertionIndex: number) {
@@ -236,14 +239,14 @@ export function DayTodoList(props: DayTodoListProps) {
       {ordered.map((item, index) => {
         const itemKey = calendarItemKey(item);
         const deadline = deadlineLabel(item.endsAt, seoulDateKey(new Date().toISOString()), item.allDay);
-        const subject = item.courseName ?? (item.type === 'PERSONAL_TODO' ? DEFAULT_TODO_SUBJECT : null);
+        const courseName = visibleCourseName(item);
         return <Fragment key={itemKey}>
           <DropSlot insertionIndex={index} label={`${item.title} 일정 앞에 놓기`}
             draggedKey={draggedKey} reorderEnabled={reorderingWithinList} activeSlot={activeSlot}
             suppressed={activeSlot !== index}
             indicatorTop={indicatorTop}
             onActivate={setActiveInsertion} onDrop={dropSlot} />
-          <li className={`today-item${draggedKey === itemKey ? ' is-drag-source' : ''}`}
+          <li className={`today-item${item.completed ? ' is-completed' : ''}${draggedKey === itemKey ? ' is-drag-source' : ''}`}
             data-drag-source={draggedKey === itemKey}
             data-item-index={index}
             data-preview-shift={preview?.shifts[index] ?? 0}
@@ -256,8 +259,19 @@ export function DayTodoList(props: DayTodoListProps) {
               event.preventDefault();
               props.onContextMenu?.(item, event.clientX, event.clientY);
             }}
+            onMouseDown={(event) => {
+              const bounds = event.currentTarget.getBoundingClientRect();
+              dragPointerOffsetRef.current = {
+                x: Math.min(Math.max(event.clientX - bounds.left, 0), bounds.width),
+                y: Math.min(Math.max(event.clientY - bounds.top, 0), bounds.height),
+              };
+            }}
             onDragStart={(event) => {
-              useCardAsDragPreview(event, 'today-list');
+              useCardAsDragPreview(
+                event,
+                'today-list calendar-todo-preview',
+                dragPointerOffsetRef.current,
+              );
               draggedKeyRef.current = itemKey;
               measureDragLayout(index);
               event.dataTransfer.effectAllowed = 'move';
@@ -267,12 +281,19 @@ export function DayTodoList(props: DayTodoListProps) {
               props.onDraggedItemChange?.(itemKey);
             }}
             onDragEnd={finishDrag}>
-            <input type="checkbox" checked={item.completed} aria-label={`${item.title} 완료`}
-              onChange={() => props.onToggle(item)} />
+            <label className="todo-complete-control">
+              <input type="checkbox" checked={item.completed} aria-label={`${item.title} 완료`}
+                onChange={() => props.onToggle(item)} />
+              <span aria-hidden="true"><svg viewBox="0 0 16 16">
+                <path d="M3.25 8.25 6.5 11.5 12.75 4.75" />
+              </svg></span>
+            </label>
             <button className="today-item-content" type="button" aria-label={`${item.title} 일정 열기`}
               onClick={() => props.onSelect(item)}>
-              <OverflowTitle text={item.title} />
-              {subject && <OverflowTitle text={subject} className="course-name" />}
+              <span className="todo-card-leading">
+                {courseName && <small className="course-name">{courseName}</small>}
+                <OverflowTitle text={item.title} />
+              </span>
               {(deadline || item.important) && <span
                 className={`todo-card-meta${item.important && !deadline ? ' is-important-only' : ''}`}
                 data-testid="todo-card-meta">

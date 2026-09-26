@@ -67,7 +67,6 @@ def rank_todo_candidates(
     title_hint: str | None = None,
     subject_hint: str | None = None,
     date_hint: str | None = None,
-    folder_hint: str | None = None,
     item_id: str | None = None,
     top_k: int = 20,
 ) -> dict[str, Any]:
@@ -86,7 +85,6 @@ def rank_todo_candidates(
     query_tokens = tokenize(cleaned_query)
     query_normalized = normalize_text(cleaned_query)
     subject_tokens = tokenize(subject_hint)
-    folder_tokens = tokenize(folder_hint)
     normalized_item_id = str(item_id).strip() if item_id else None
     ranked: list[tuple[float, str, dict[str, Any], list[str], str]] = []
 
@@ -100,11 +98,9 @@ def rank_todo_candidates(
         subject = str(
             item.get("subject") or item.get("courseName") or item.get("course") or ""
         ).strip()
-        folder = str(item.get("folderName") or "").strip()
         title_normalized = normalize_text(title)
         subject_normalized = normalize_text(subject)
-        folder_normalized = normalize_text(folder)
-        haystack_tokens = set(tokenize(f"{title} {subject} {folder}"))
+        haystack_tokens = set(tokenize(f"{title} {subject}"))
         score = 0.0
         reasons: list[str] = []
 
@@ -146,11 +142,6 @@ def rank_todo_candidates(
             score += 18 * matched_subject
             if matched_subject:
                 reasons.append("subject_hint")
-        if folder_tokens:
-            matched_folder = sum(1 for token in folder_tokens if token in folder_normalized)
-            score += 10 * matched_folder
-            if matched_folder:
-                reasons.append("folder_hint")
         if date_hint and _date_matches(item, date_hint):
             score += 16
             reasons.append("date_hint")
@@ -245,7 +236,6 @@ def _candidate(
         "title": str(item.get("title") or item.get("summary") or "제목 없는 Todo"),
         "subject": item.get("subject") or item.get("courseName") or item.get("course"),
         "courseName": item.get("courseName") or item.get("subject") or item.get("course"),
-        "folderName": item.get("folderName"),
         "scheduledDate": scheduled_date,
         # ``startsAt``/``endsAt`` are Todo deadline anchors for all-day items;
         # keep timetable ranges separate so resize never mistakes the deadline

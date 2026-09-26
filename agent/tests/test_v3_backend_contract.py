@@ -28,8 +28,6 @@ def calendar_todo(**changes):
         "courseId": None,
         "courseName": "운영체제",
         "important": False,
-        "folderId": None,
-        "folderName": None,
         "displayOrder": 0,
         "displayOrderByDate": {"2026-09-17": 0},
         "scheduledDate": "2026-09-17",

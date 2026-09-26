@@ -145,7 +145,7 @@ async def execute_read(client, cookie, step):
         args = step.args
         raw = rank_todo_candidates(items, args.get('query') or args.get('targetQuery'),
             title_hint=args.get('titleHint'), subject_hint=args.get('subjectHint'),
-            date_hint=args.get('dateHint'), folder_hint=args.get('folderHint'),
+            date_hint=args.get('dateHint'),
             item_id=args.get('itemId'), top_k=args.get('topK', 20))
         by_id = {str(item['id']): item for item in items}
         def hydrate(candidate):

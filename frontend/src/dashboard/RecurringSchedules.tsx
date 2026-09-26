@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom';
 import type { RecurringSchedule, RecurringScheduleInput, TodoColor } from '../api/calendar';
 import { DEFAULT_TODO_PALETTE, TODO_COLORS } from '../todos/TodoEditor';
 import { TodoColorPalette } from '../todos/TodoColorPalette';
-import { ChevronIcon, CloseIcon, RepeatIcon, TrashIcon } from './Icons';
+import { CloseIcon, TrashIcon } from './Icons';
 
 interface RecurringSchedulesProps {
   schedules: RecurringSchedule[];
@@ -16,7 +16,6 @@ interface RecurringSchedulesProps {
   onDeleteColor?(id: string): Promise<void> | void;
 }
 
-const EXPANDED_KEY = 'serinder.recurring-schedules-expanded';
 const WEEKDAYS: Array<{ value: RecurringScheduleInput['weekday']; label: string; aria: string }> = [
   { value: 'SUNDAY', label: '일', aria: '일요일' },
   { value: 'MONDAY', label: '월', aria: '월요일' },
@@ -46,27 +45,21 @@ export function RecurringSchedules({
   schedules, onCreate, onUpdate, onDelete, palette = DEFAULT_TODO_PALETTE,
   onAddColor, onUpdateColor, onDeleteColor,
 }: RecurringSchedulesProps) {
-  const [expanded, setExpanded] = useState(() => localStorage.getItem(EXPANDED_KEY) === 'true');
   const [editing, setEditing] = useState<RecurringSchedule | 'new' | null>(null);
   const [confirmDelete, setConfirmDelete] = useState<string | null>(null);
 
-  function toggle() {
-    const next = !expanded;
-    setExpanded(next);
-    localStorage.setItem(EXPANDED_KEY, String(next));
-  }
-
   return <section className="recurring-schedules" aria-labelledby="recurring-schedules-title">
-    <div className="sidebar-section-title">
-      <button className="recurring-section-toggle" type="button" onClick={toggle}
-        aria-expanded={expanded} aria-label={`반복 일정 ${expanded ? '접기' : '펼치기'}`}>
-        <RepeatIcon />
-        <h2 id="recurring-schedules-title">반복 일정</h2>
-        <ChevronIcon direction={expanded ? 'down' : 'right'} />
-      </button>
+    <div className="todo-library-drawer-heading recurring-drawer-heading">
+      <div><p>RECURRING</p><h2 id="recurring-schedules-title">반복 일정</h2></div>
+      <span>{schedules.length}</span>
     </div>
-    {expanded && <>
-      <ul className="recurring-list">
+    <button className="library-add-card recurring-add-card" type="button" aria-label="반복 일정 추가하기"
+      onClick={() => setEditing('new')}>
+      <span aria-hidden="true">＋</span><span>새 반복 일정</span>
+    </button>
+    {schedules.length === 0
+      ? <p className="todo-library-empty">등록한 반복 일정이 없습니다.</p>
+      : <ul className="recurring-list">
         {schedules.map((schedule) => <li className="today-item recurring-card" key={schedule.id}
           aria-label={`${schedule.baseTitle} 반복 일정`}
           style={{ '--item-color': schedule.color } as React.CSSProperties}>
@@ -84,15 +77,8 @@ export function RecurringSchedules({
             <button type="button" onClick={() => setConfirmDelete(null)}>취소</button>
           </div>}
         </li>)}
-        <li className="recurring-add-card-wrap">
-          <button className="library-add-card recurring-add-card" type="button" aria-label="반복 일정 추가하기"
-            onClick={() => setEditing('new')}>
-            <span aria-hidden="true">＋</span>
-            <span>반복 일정 추가하기</span>
-          </button>
-        </li>
       </ul>
-    </>}
+    }
     {editing && createPortal(<RecurringScheduleForm schedule={editing === 'new' ? undefined : editing}
       palette={palette} onAddColor={onAddColor} onUpdateColor={onUpdateColor} onDeleteColor={onDeleteColor}
       onCancel={() => setEditing(null)}

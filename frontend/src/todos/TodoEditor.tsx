@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from 'react';
 import type { CalendarItem, Course, TodoColor, TodoInput } from '../api/calendar';
-import { addDaysToDateKey, seoulDateKey } from '../dashboard/CalendarBoard';
+import { addDaysToDateKey, seoulDateKey } from '../dashboard/calendarDates';
 import { ConfirmDialog } from '../dashboard/ConfirmDialog';
 import { ChevronIcon } from '../dashboard/Icons';
 import { TodoColorPalette } from './TodoColorPalette';
@@ -70,7 +70,7 @@ export function TodoEditor({
       }
       const input = {
         title, subject: subject.trim() || null, dueAt: dueValue, endsAt: endsValue, allDay: true,
-        color, important, folderId: null,
+        color, important,
       };
       if (placement) await onSave(input, placementDate);
       else await onSave(input);
@@ -103,7 +103,7 @@ export function TodoEditor({
         <div className="todo-placement-copy">
           <strong>현재 위치</strong>
           <span>{placementLabel(placement)}</span>
-          <small>날짜를 바꾸면 기존 시간 배치는 해제되고, 선택한 날짜의 미배치 Todo로 이동해요.</small>
+          <small>날짜를 바꾸면 기존 시간 배치는 해제되고, 선택한 날짜의 시간 미지정 Todo로 이동해요.</small>
         </div>
         <label>이동할 날짜<input aria-label="이동할 날짜" type="date" required value={placementDate}
           onChange={(event) => setPlacementDate(event.target.value)} /></label>

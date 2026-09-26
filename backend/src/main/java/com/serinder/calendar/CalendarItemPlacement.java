@@ -37,9 +37,6 @@ public class CalendarItemPlacement {
     @Column(name = "planned_end_at")
     private Instant plannedEndAt;
 
-    @Column(name = "folder_id")
-    private UUID folderId;
-
     @Column(name = "display_order", nullable = false)
     private int displayOrder;
 
@@ -70,7 +67,7 @@ public class CalendarItemPlacement {
         this.updatedAt = now;
     }
 
-    void move(LocalDate scheduledDate, UUID folderId, int displayOrder, Instant now) {
+    void move(LocalDate scheduledDate, int displayOrder, Instant now) {
         if (scheduledDate == null) {
             plannedStartAt = null;
             plannedEndAt = null;
@@ -81,7 +78,6 @@ public class CalendarItemPlacement {
             plannedEndAt = plannedEndAt.plus(days, java.time.temporal.ChronoUnit.DAYS);
         }
         this.scheduledDate = scheduledDate;
-        this.folderId = folderId;
         this.displayOrder = displayOrder;
         this.userModified = true;
         this.updatedAt = now;
@@ -92,7 +88,6 @@ public class CalendarItemPlacement {
         this.plannedEndAt = plannedEndAt;
         if (plannedStartAt != null) {
             this.scheduledDate = scheduledDate;
-            this.folderId = null;
         }
         this.userModified = true;
         this.updatedAt = now;
@@ -105,7 +100,6 @@ public class CalendarItemPlacement {
     public LocalDate getScheduledDate() { return scheduledDate; }
     public Instant getPlannedStartAt() { return plannedStartAt; }
     public Instant getPlannedEndAt() { return plannedEndAt; }
-    public UUID getFolderId() { return folderId; }
     public int getDisplayOrder() { return displayOrder; }
     public boolean isUserModified() { return userModified; }
 }

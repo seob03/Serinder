@@ -115,7 +115,7 @@ it('groups planner results into scheduled items and library todos', async () => 
   expect(await screen.findByText('조회 기간 일정 1개와 미배치 항목 1개를 가져왔어요.')).toBeInTheDocument();
   expect(screen.getByText('시간표 일정')).toBeInTheDocument();
   expect(screen.getByText('알고리즘 수업')).toBeInTheDocument();
-  expect(screen.getByText('미배치 Todo')).toBeInTheDocument();
+  expect(screen.getByText('보관함')).toBeInTheDocument();
   expect(screen.getByText('과제 제출')).toBeInTheDocument();
 });
 it('shows the submitted question while the Agent response is pending', async () => {
