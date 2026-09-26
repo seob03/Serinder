@@ -12,6 +12,7 @@ let expireTodoSession = false;
 let resetPositionOnCompletion = false;
 const requests: Request[] = [];
 const originalScrollIntoView = HTMLElement.prototype.scrollIntoView;
+const originalInnerWidth = window.innerWidth;
 
 beforeEach(() => {
   vi.useFakeTimers({ shouldAdvanceTime: true });
@@ -44,11 +45,28 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  Object.defineProperty(window, 'innerWidth', {
+    configurable: true, writable: true, value: originalInnerWidth,
+  });
   Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', {
     configurable: true, writable: true, value: originalScrollIntoView,
   });
   vi.useRealTimers();
   vi.unstubAllGlobals();
+});
+
+it('collapses the mini calendar on mobile after choosing a date', async () => {
+  Object.defineProperty(window, 'innerWidth', {
+    configurable: true, writable: true, value: 600,
+  });
+  render(<DashboardPage />);
+
+  const toggle = screen.getByRole('button', { name: '미니 달력 열기' });
+  fireEvent.click(toggle);
+  fireEvent.click(await screen.findByRole('button', { name: '2026년 7월 21일, 일정 없음' }));
+
+  expect(toggle).toHaveAttribute('aria-expanded', 'false');
+  expect(screen.getByRole('region', { name: '2026년 7월 21일 할 일' })).toHaveClass('selected-day');
 });
 
 it('renders a mini month navigator beside the weekly agenda', async () => {

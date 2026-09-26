@@ -16,7 +16,7 @@
 .rail-visibility-toggle { background: white; border-color: var(--color-border); box-shadow: none; }
 .app-rail { border-right: 0; }
 .serinder-shell[data-rail-pinned='true'] .app-rail { box-shadow: none; }
-.today-panel, .calendar-board { box-shadow: none; }
+.today-panel { box-shadow: none; }
 .agent-context { background: var(--color-canvas); }
 .agent-context .context-panel-header h2 { font-size: 1.4rem; }
 .agent-chat-surface { border-color: var(--color-border); box-shadow: none; }

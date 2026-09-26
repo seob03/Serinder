@@ -50,6 +50,17 @@ export function DashboardPage({ onModeChange, weekStart: controlledWeekStart,
   const [recurringSchedules, setRecurringSchedules] = useState<RecurringSchedule[]>([]);
   const [dataRevision, setDataRevision] = useState(0);
   const [drawer, setDrawer] = useState<'library' | 'recurring' | null>(null);
+  const [compactCalendar, setCompactCalendar] = useState(() => window.innerWidth <= 720);
+  const [miniCalendarOpen, setMiniCalendarOpen] = useState(() => window.innerWidth > 720);
+  useEffect(() => {
+    const update = () => {
+      const compact = window.innerWidth <= 720;
+      setCompactCalendar(compact);
+      if (!compact) setMiniCalendarOpen(true);
+    };
+    window.addEventListener('resize', update);
+    return () => window.removeEventListener('resize', update);
+  }, []);
   const [selectedItem, setSelectedItem] = useState<CalendarItem | null>(null);
   const [creating, setCreating] = useState(false);
   const [libraryCreating, setLibraryCreating] = useState(false);
@@ -545,11 +556,25 @@ export function DashboardPage({ onModeChange, weekStart: controlledWeekStart,
         </>} />
       {error && <p className="dashboard-error" role="alert">{error}</p>}
       <div className="unified-calendar-workspace">
-        <MiniCalendar month={month} items={items} selectedDate={selectedDate}
-        onPrevious={() => setMonth(new Date(month.getFullYear(), month.getMonth() - 1, 1))}
-        onNext={() => setMonth(new Date(month.getFullYear(), month.getMonth() + 1, 1))}
-        onToday={() => selectCalendarDate(todayKey, true)}
-        onSelectDate={(date) => selectCalendarDate(date, true)} />
+        {compactCalendar && <button type="button" className="mini-calendar-toggle"
+          aria-expanded={miniCalendarOpen} aria-controls="mini-calendar-panel"
+          onClick={() => setMiniCalendarOpen((open) => !open)}>
+          {miniCalendarOpen ? '미니 달력 접기' : '미니 달력 열기'}
+        </button>}
+        <div id="mini-calendar-panel" className="mini-calendar-panel"
+          data-open={!compactCalendar || miniCalendarOpen}>
+          <MiniCalendar month={month} items={items} selectedDate={selectedDate}
+            onPrevious={() => setMonth(new Date(month.getFullYear(), month.getMonth() - 1, 1))}
+            onNext={() => setMonth(new Date(month.getFullYear(), month.getMonth() + 1, 1))}
+            onToday={() => {
+              selectCalendarDate(todayKey, true);
+              if (compactCalendar) setMiniCalendarOpen(false);
+            }}
+            onSelectDate={(date) => {
+              selectCalendarDate(date, true);
+              if (compactCalendar) setMiniCalendarOpen(false);
+            }} />
+        </div>
         <WeekBoard weekStart={weekStart} items={items} selectedDate={selectedDate}
         scrollRequest={agendaScrollRequest}
         onToggle={(item) => void toggleCompletion(item)}

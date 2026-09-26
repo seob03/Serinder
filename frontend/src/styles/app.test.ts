@@ -1,8 +1,15 @@
 import { afterEach, expect, it } from 'vitest';
 import './app.css';
 import appCss from './app.css?raw';
+import calendarCss from '../dashboard/calendar-refresh.css?raw';
 
 afterEach(() => document.body.replaceChildren());
+
+it('uses a two-column desktop workspace and a collapsible mobile mini calendar', () => {
+  expect(calendarCss).toMatch(/\.dashboard-layout\.calendar-sidebar-free\s*\{[^}]*grid-template-columns:\s*minmax\(0,\s*1fr\)/s);
+  expect(calendarCss).toMatch(/\.unified-calendar-workspace\s*\{[^}]*grid-template-columns:\s*280px\s+minmax\(0,\s*1fr\)/s);
+  expect(calendarCss).toMatch(/@media\s*\(max-width:\s*720px\)[\s\S]*\.unified-calendar-workspace\s*\{[^}]*grid-template-columns:\s*1fr/s);
+});
 
 it('aligns detail checkbox labels inline beside their text', () => {
   const detail = document.createElement('section');
@@ -473,7 +480,6 @@ it('keeps Todo surfaces neutral and reserves item color for the edge accent', ()
   const itemSelectors = [
     '.today-item',
     '.sidebar-todo-list li',
-    '.calendar-chip',
     '.scheduler-unplanned-card',
     '.scheduler-block',
   ];

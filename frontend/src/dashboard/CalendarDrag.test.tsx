@@ -1,7 +1,6 @@
 import { createEvent, fireEvent, render, screen } from '@testing-library/react';
 import { expect, it, vi } from 'vitest';
 import type { CalendarItem } from '../api/calendar';
-import { CalendarBoard } from './CalendarBoard';
 import { TodayPanel } from './TodayPanel';
 import { WeekBoard } from './WeekBoard';
 
@@ -12,61 +11,15 @@ const item = (id: string, title: string): CalendarItem => ({
   displayOrderByDate: { '2026-07-14': 0 },
 });
 
-it('accepts a sidebar todo on month and week date surfaces', () => {
+it('accepts a sidebar todo on a week date surface', () => {
   const onDropItem = vi.fn();
   const dataTransfer = { getData: vi.fn().mockReturnValue('PERSONAL_TODO:todo-1'), dropEffect: '' };
   const common = { items: [], selectedDate: '2026-07-14', onPrevious: vi.fn(), onNext: vi.fn(), onSelectDate: vi.fn(), onSelectItem: vi.fn(), onDropItem };
-  const { unmount } = render(<CalendarBoard {...common} month={new Date(2026, 6, 1)} onToday={vi.fn()} onExpandWeek={vi.fn()} />);
-  const monthCell = screen.getByLabelText('2026-07-18 Todo 놓기');
-  fireEvent.dragOver(monthCell, { dataTransfer });
-  fireEvent.drop(monthCell, { dataTransfer });
-  expect(onDropItem).toHaveBeenCalledWith('PERSONAL_TODO:todo-1', '2026-07-18');
-  unmount();
-
   render(<WeekBoard {...common} weekStart="2026-07-12" onThisWeek={vi.fn()} onShowMonth={vi.fn()}
     onToggle={vi.fn()} onCreate={vi.fn()} />);
   const weekDay = screen.getByLabelText('2026-07-18 Todo 놓기');
   fireEvent.drop(weekDay, { dataTransfer });
   expect(onDropItem).toHaveBeenCalledWith('PERSONAL_TODO:todo-1', '2026-07-18');
-});
-
-it('marks all month dates eligible during drag and emphasizes the hovered date', () => {
-  const dataTransfer = {
-    setData: vi.fn(), getData: vi.fn().mockReturnValue('PERSONAL_TODO:todo-1'),
-    effectAllowed: '', dropEffect: '',
-  };
-  render(<CalendarBoard month={new Date(2026, 6, 1)} items={[item('todo-1', '일정')]}
-    selectedDate="2026-07-14" onPrevious={vi.fn()} onNext={vi.fn()} onToday={vi.fn()}
-    onExpandWeek={vi.fn()} onSelectDate={vi.fn()} onSelectItem={vi.fn()} />);
-
-  fireEvent.dragStart(screen.getByRole('button', { name: '일정' }), { dataTransfer });
-  const target = screen.getByLabelText('2026-07-18 Todo 놓기');
-  expect(target).toHaveAttribute('data-drop-eligible', 'true');
-  fireEvent.dragEnter(target, { dataTransfer });
-  expect(target).toHaveAttribute('data-drop-hovered', 'true');
-  expect(target).toHaveClass('is-drop-hovered');
-  fireEvent.dragEnd(screen.getByRole('button', { name: '일정' }), { dataTransfer });
-  expect(target).toHaveAttribute('data-drop-eligible', 'false');
-  expect(target).toHaveAttribute('data-drop-hovered', 'false');
-});
-
-it('updates the month drop target on every adjacent drag-over event', () => {
-  const dataTransfer = {
-    setData: vi.fn(), getData: vi.fn().mockReturnValue('PERSONAL_TODO:todo-1'),
-    types: ['application/x-serinder-item'], effectAllowed: '', dropEffect: '',
-  };
-  render(<CalendarBoard month={new Date(2026, 6, 1)} items={[]}
-    selectedDate="2026-07-14" onPrevious={vi.fn()} onNext={vi.fn()} onToday={vi.fn()}
-    onExpandWeek={vi.fn()} onSelectDate={vi.fn()} onSelectItem={vi.fn()} />);
-
-  const first = screen.getByLabelText('2026-07-10 Todo 놓기');
-  const adjacent = screen.getByLabelText('2026-07-09 Todo 놓기');
-  fireEvent.dragEnter(first, { dataTransfer });
-  expect(first).toHaveAttribute('data-drop-hovered', 'true');
-
-  fireEvent.dragOver(adjacent, { dataTransfer });
-  expect(first).toHaveAttribute('data-drop-hovered', 'false');
-  expect(adjacent).toHaveAttribute('data-drop-hovered', 'true');
 });
 
 it('marks week columns eligible during drag and clears every indicator after drop', () => {
@@ -91,7 +44,7 @@ it('marks week columns eligible during drag and clears every indicator after dro
   expect(screen.queryByText('여기에 놓기')).not.toBeInTheDocument();
 });
 
-it('clears month and week destination styling even when the drop target stops propagation', () => {
+it('clears week destination styling even when the drop target stops propagation', () => {
   const dataTransfer = {
     setData: vi.fn(), getData: vi.fn().mockReturnValue('PERSONAL_TODO:external'),
     types: ['application/x-serinder-item'], effectAllowed: '', dropEffect: '',
@@ -102,23 +55,6 @@ it('clears month and week destination styling even when the drop target stops pr
       event.preventDefault();
       event.stopPropagation();
     }} />;
-  const monthProps = {
-    month: new Date(2026, 6, 1), items: [], selectedDate: '2026-07-14',
-    onPrevious: vi.fn(), onNext: vi.fn(), onToday: vi.fn(), onExpandWeek: vi.fn(),
-    onSelectDate: vi.fn(), onSelectItem: vi.fn(),
-  };
-  const { unmount } = render(<><button draggable>외부 Todo</button>
-    <CalendarBoard {...monthProps} />{blocker}</>);
-
-  fireEvent.dragStart(screen.getByRole('button', { name: '외부 Todo' }), { dataTransfer });
-  const monthDay = screen.getByLabelText('2026-07-14 Todo 놓기');
-  fireEvent.dragEnter(monthDay, { dataTransfer });
-  expect(monthDay).toHaveAttribute('data-drop-hovered', 'true');
-  fireEvent.drop(screen.getByLabelText('보관함 드롭 구역'), { dataTransfer });
-  expect(monthDay).toHaveAttribute('data-drop-eligible', 'false');
-  expect(monthDay).toHaveAttribute('data-drop-hovered', 'false');
-  unmount();
-
   render(<><button draggable>외부 Todo</button>
     <WeekBoard weekStart="2026-07-12" items={[]} selectedDate="2026-07-14"
       onPrevious={vi.fn()} onNext={vi.fn()} onThisWeek={vi.fn()} onShowMonth={vi.fn()}
@@ -314,26 +250,12 @@ it('moves a weekly card to another day without exposing an exact target slot', (
   expect(onReorder).not.toHaveBeenCalled();
 });
 
-it('offers right-click actions for every calendar card on month and day surfaces', () => {
+it('offers right-click actions for every agenda card', () => {
   const onContextMenu = vi.fn();
   const personal = item('personal', '개인 할 일');
   const imported: CalendarItem = {
     ...item('imported', '가져온 일정'), type: 'IMPORTED_EVENT', courseId: 'course-1', courseName: '자료구조',
   };
-  const common = {
-    items: [personal, imported], selectedDate: '2026-07-14', onPrevious: vi.fn(), onNext: vi.fn(),
-    onSelectDate: vi.fn(), onSelectItem: vi.fn(), onContextMenu,
-  };
-  const { unmount } = render(<CalendarBoard {...common} month={new Date(2026, 6, 1)}
-    onToday={vi.fn()} onExpandWeek={vi.fn()} />);
-  fireEvent.contextMenu(screen.getByRole('button', { name: '개인 할 일' }), { clientX: 10, clientY: 20 });
-  fireEvent.contextMenu(screen.getByRole('button', { name: '가져온 일정' }), { clientX: 30, clientY: 40 });
-  expect(onContextMenu).toHaveBeenCalledTimes(2);
-  expect(onContextMenu).toHaveBeenCalledWith(personal, 10, 20);
-  expect(onContextMenu).toHaveBeenCalledWith(imported, 30, 40);
-  unmount();
-
-  onContextMenu.mockClear();
   render(<TodayPanel date="2026-07-14" items={[personal, imported]} error="" onToggle={vi.fn()}
     onSelect={vi.fn()} onCreate={vi.fn()} onContextMenu={onContextMenu} />);
   fireEvent.contextMenu(screen.getByRole('listitem', { name: '개인 할 일 일정' }), { clientX: 50, clientY: 60 });
@@ -374,13 +296,4 @@ it('moves an overflowing title once by its exact hidden width', () => {
   expect(marquee).toHaveStyle('--marquee-distance: 220px');
   expect(marquee).toHaveStyle('--marquee-duration: 4s');
   expect(marquee.querySelectorAll('.overflow-title-track')).toHaveLength(1);
-});
-
-it('uses the shared overflow title on month chips', () => {
-  render(<CalendarBoard month={new Date(2026, 6, 1)} items={[item('month-long', '월간의 아주 긴 일정 제목')]}
-    selectedDate="2026-07-14" onPrevious={vi.fn()} onNext={vi.fn()} onToday={vi.fn()}
-    onExpandWeek={vi.fn()} onSelectDate={vi.fn()} onSelectItem={vi.fn()} />);
-
-  expect(screen.getByRole('button', { name: '월간의 아주 긴 일정 제목' })
-    .querySelector('.overflow-title')).not.toBeNull();
 });
