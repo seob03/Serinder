@@ -67,14 +67,16 @@
 .week-agenda .week-day-header .week-add-todo { position:static; width:24px; height:24px; border:1px solid var(--color-border); background:#fff; }
 .week-agenda .today-drop-surface { min-height:60px; }
 .week-agenda .today-list { margin:0; gap:4px; }
-.week-agenda .today-item { grid-template-columns:18px minmax(0,1fr) 16px; min-height:44px; padding:5px 11px; border-radius:5px; border:1px solid var(--color-border); border-left:3px solid var(--item-color); background:#fff; box-shadow:none; }
+.week-agenda .today-item { grid-template-columns:18px minmax(0,1fr) 16px; min-height:40px; padding:5px 8px; border:0; border-radius:4px; background:transparent; box-shadow:none; }
+.week-agenda .today-item:hover,.week-agenda .today-item:focus-within { background:#f6f7f8; }
+.week-agenda .today-item.is-completed { background:#f5f6f7; }
 .week-agenda .today-item-content { display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:center; column-gap:10px; min-width:0; }
 .week-agenda .today-item-content .todo-card-leading { grid-column:1; grid-row:1; }
 .week-agenda .today-item-content .todo-card-leading>.overflow-title { display:inline; width:auto; max-width:none; overflow:visible; font-size:14px; font-weight:600; line-height:1.4; white-space:normal; }
 .week-agenda .todo-card-leading .overflow-title-measure { display:inline; width:auto; min-width:0; max-width:none; white-space:normal; font-weight:inherit; }
 .week-agenda .today-item-content .todo-card-meta { grid-column:2; grid-row:1; display:flex; align-items:center; gap:8px; justify-self:end; min-width:0; white-space:nowrap; }
 .week-agenda .today-item-content .course-name,.week-agenda .today-item-content .deadline-status { font-size:12px; font-weight:400; }
-.week-agenda .today-item-content .course-name { color:#9296a0; }
+.week-agenda .today-item-content .course-name { color:var(--item-color); }
 .week-agenda .drag-grip { opacity:0; width:16px; font-size:16px; }
 .week-agenda .today-item:hover .drag-grip,.week-agenda .today-item:focus-within .drag-grip { opacity:.5; }
 .week-agenda .empty-day { margin:0; padding:14px; font-size:13px; color:var(--color-muted); }
@@ -161,7 +163,9 @@
 
 .today-panel .todo-card-leading .overflow-title { display:inline; width:auto; max-width:none; overflow:visible; white-space:normal; }
 .today-panel .todo-card-leading .overflow-title-measure { display:inline; width:auto; min-width:0; max-width:none; white-space:normal; }
-.today-panel .today-item { padding:9px 10px; border-radius:5px; }
+.today-panel .today-item { padding:7px 8px; border:0; border-radius:4px; background:transparent; box-shadow:none; }
+.today-panel .today-item:hover,.today-panel .today-item:focus-within { background:#f6f7f8; }
+.today-panel .today-item.is-completed { background:#f5f6f7; }
 .today-panel .today-item-content { display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:center; column-gap:8px; }
 .today-panel .today-item-content .todo-card-leading { grid-column:1; grid-row:1; }
 .today-panel .today-item-content .todo-card-leading>.overflow-title { overflow:visible; font-size:14px; font-weight:600; line-height:1.4; white-space:normal; }

@@ -1353,6 +1353,14 @@ button:disabled {
   overflow-wrap: anywhere;
 }
 
+.today-item .todo-card-leading .course-name {
+  padding: 0.12rem 0.34rem;
+  color: var(--item-color);
+  background: color-mix(in srgb, var(--item-color) 10%, white);
+  border-radius: 4px;
+  font-weight: 650;
+}
+
 .todo-card-leading .overflow-title {
   display: inline;
   width: auto;
@@ -2207,8 +2215,8 @@ button:disabled {
   width: 16px;
   height: 16px;
   background: #fff;
-  border: 1.5px solid #aeb3bd;
-  border-radius: 4px;
+  border: 2px solid #3f4146;
+  border-radius: 3px;
   transition: background 130ms ease, border-color 130ms ease, box-shadow 130ms ease;
 }
 
@@ -2227,17 +2235,17 @@ button:disabled {
 }
 
 .todo-complete-control:hover>span {
-  border-color: var(--color-burgundy);
+  border-color: #2f80ed;
 }
 
 .todo-complete-control>input:focus-visible+span {
-  box-shadow: 0 0 0 3px #7b233629;
-  border-color: var(--color-burgundy);
+  box-shadow: 0 0 0 3px #2f80ed2b;
+  border-color: #2f80ed;
 }
 
 .todo-complete-control>input:checked+span {
-  background: var(--color-burgundy);
-  border-color: var(--color-burgundy);
+  background: #2f80ed;
+  border-color: #2f80ed;
 }
 
 .todo-complete-control>input:checked+span::after {
@@ -2258,7 +2266,13 @@ button:disabled {
   text-decoration-thickness: 1px;
 }
 
-.today-item.is-completed .course-name,
+.today-item.is-completed .course-name {
+  color: #a0a4ab;
+  text-decoration: line-through;
+  text-decoration-color: #9da1a8;
+  text-decoration-thickness: 1px;
+}
+
 .today-item.is-completed .deadline-status {
   color: #a0a4ab;
 }
