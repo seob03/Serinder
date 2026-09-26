@@ -21,6 +21,11 @@ it('marks the selected agenda date with a compact high-contrast badge', () => {
   expect(calendarCss).toMatch(/\.week-agenda \.week-day\.selected-day \.day-number\s*\{[^}]*color:#fff;[^}]*background:#7b2336;[^}]*border-radius:[^;}]+;/s);
 });
 
+it('keeps agenda date typography identical with or without Todos', () => {
+  expect(calendarCss).toMatch(/\.week-agenda \.week-day-header \.day-number\s*\{[^}]*font-size:15px/s);
+  expect(calendarCss).not.toMatch(/\.week-agenda \.week-day\.is-empty \.week-day-header \.day-number/);
+});
+
 it('aligns detail checkbox labels inline beside their text', () => {
   const detail = document.createElement('section');
   detail.className = 'item-detail';

@@ -42,7 +42,7 @@ export function DashboardPage({ onModeChange, weekStart: controlledWeekStart,
   const [month, setMonth] = useState(() => dateFromKey(`${todayKey.slice(0, 7)}-01`));
   const [internalWeekStart, setInternalWeekStart] = useState(() => startOfWeekKey(todayKey));
   const weekStart = controlledWeekStart ?? internalWeekStart;
-  const [selectedDate, setSelectedDate] = useState(todayKey);
+  const [selectedDate, setSelectedDate] = useState<string | null>(todayKey);
   const [courses, setCourses] = useState<Course[]>([]);
   const [palette, setPalette] = useState<TodoColor[]>([]);
   const [items, setItems] = useState<CalendarItem[]>([]);
@@ -84,7 +84,7 @@ export function DashboardPage({ onModeChange, weekStart: controlledWeekStart,
 
   useEffect(() => {
     const open = creating || selectedItem !== null;
-    if (weeklyDialogWasOpen.current && !open) {
+    if (weeklyDialogWasOpen.current && !open && selectedDate) {
       const label = weeklyAddLabel(selectedDate);
       Array.from(document.querySelectorAll<HTMLElement>('[aria-label]'))
         .find((element) => element.getAttribute('aria-label') === label)?.focus();
@@ -163,6 +163,15 @@ export function DashboardPage({ onModeChange, weekStart: controlledWeekStart,
     setAgendaScrollRequest((current) => ({
       date, requestId: current.requestId + 1, focus,
     }));
+  }
+
+  function moveWeek(days: number) {
+    const nextWeekStart = addDaysToDateKey(weekStart, days);
+    setSelectedDate(null);
+    setMonth(dateFromKey(`${nextWeekStart.slice(0, 7)}-01`));
+    changeWeekStart(nextWeekStart);
+    setSelectedItem(null);
+    setCreating(false);
   }
 
   function replaceItem(updated: CalendarItem) {
@@ -535,9 +544,9 @@ export function DashboardPage({ onModeChange, weekStart: controlledWeekStart,
     <main className="dashboard-main">
       <CalendarWorkspaceHeader mode="calendar" onModeChange={changeCalendarMode} railControl={railControl}
         context={<WeekNavigator label={weekRangeLabel(weekStart, addDaysToDateKey(weekStart, 6))}
-          onPrevious={() => selectCalendarDate(addDaysToDateKey(selectedDate, -7))}
+          onPrevious={() => moveWeek(-7)}
           onCurrent={() => selectCalendarDate(todayKey, true)}
-          onNext={() => selectCalendarDate(addDaysToDateKey(selectedDate, 7))} />}
+          onNext={() => moveWeek(7)} />}
         actions={<>
           <button className="workspace-utility-button" type="button" aria-expanded={drawer === 'library'}
             onDragOver={(event) => { event.preventDefault(); event.dataTransfer.dropEffect = 'move'; }}
@@ -604,16 +613,16 @@ export function DashboardPage({ onModeChange, weekStart: controlledWeekStart,
     </aside>
   </div>}
   {(creating || selectedItem) && <WeeklyItemDialog
-    label={creating ? '주간 새 할 일' : '주간 일정 편집'} returnFocusLabel={weeklyAddLabel(selectedDate)}
+    label={creating ? '주간 새 할 일' : '주간 일정 편집'} returnFocusLabel={weeklyAddLabel(selectedDate ?? todayKey)}
     onClose={closeWeeklyDialog}>
-    {creating ? <TodoEditor selectedDate={selectedDate} courses={courses} palette={palette}
+    {creating ? <TodoEditor selectedDate={selectedDate ?? todayKey} courses={courses} palette={palette}
       onAddColor={addPaletteColor} onUpdateColor={changePaletteColor} onDeleteColor={removePaletteColor}
       onSave={saveTodo} onClose={closeWeeklyDialog} />
       : selectedItem?.type === 'IMPORTED_EVENT' ? <ItemDetail item={selectedItem}
         onToggleImportant={toggleImportance} onChangeCourseColor={colorCourse}
         palette={palette} onAddColor={addPaletteColor} onUpdateColor={changePaletteColor}
         onDeleteColor={removePaletteColor} onClose={closeWeeklyDialog} />
-      : selectedItem?.type === 'PERSONAL_TODO' ? <TodoEditor item={selectedItem} selectedDate={selectedDate}
+      : selectedItem?.type === 'PERSONAL_TODO' ? <TodoEditor item={selectedItem} selectedDate={selectedDate ?? todayKey}
         courses={courses} palette={palette} onAddColor={addPaletteColor} onUpdateColor={changePaletteColor}
         onDeleteColor={removePaletteColor} onSave={saveTodo} onDelete={removeTodo}
         onClose={closeWeeklyDialog} /> : null}

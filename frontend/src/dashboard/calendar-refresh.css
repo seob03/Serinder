@@ -55,11 +55,11 @@
 .week-agenda .week-day.selected-day .week-day-name { color:var(--color-navy); font-weight:700; }
 .week-agenda .week-day.selected-day .day-number { padding:3px 7px; color:#fff; background:#7b2336; border-radius:7px; font-weight:700; line-height:1.3; }
 .week-agenda .week-day[data-drop-eligible='true'],.week-agenda .week-day[data-drop-hovered='true'] { outline:0!important; }
-.week-agenda .week-day-header { display:flex; flex-direction:column; align-items:flex-start; gap:6px; min-height:0; margin:0; padding:8px 12px 8px 0; }
-.week-agenda .week-day-name { font-size:12px; font-weight:500; }
+.week-agenda .week-day-header { display:flex; flex-direction:column; align-items:flex-start; gap:4px; min-height:0; margin:0; padding:4px 12px 4px 0; }
+.week-agenda .week-day-name { font-size:11px; font-weight:500; }
 .week-agenda .week-day-date-row { display:flex; align-items:center; gap:8px; }
-.week-agenda .week-day-header .day-number { width:auto; height:auto; margin:0; padding:0; font-size:20px; border-radius:0; color:var(--color-navy); background:transparent; font-weight:600; }
-.week-agenda .week-day-header .week-add-todo { position:static; width:30px; height:30px; border:1px solid var(--color-border); background:#fff; }
+.week-agenda .week-day-header .day-number { width:auto; height:auto; margin:0; padding:0; font-size:15px; border-radius:0; color:var(--color-navy); background:transparent; font-weight:600; }
+.week-agenda .week-day-header .week-add-todo { position:static; width:24px; height:24px; border:1px solid var(--color-border); background:#fff; }
 .week-agenda .today-drop-surface { min-height:60px; }
 .week-agenda .today-list { margin:0; gap:6px; }
 .week-agenda .today-item { grid-template-columns:18px minmax(0,1fr) 16px; min-height:50px; padding:8px 12px; border-radius:7px; border:1px solid var(--color-border); border-left:3px solid var(--item-color); background:#fff; box-shadow:none; }
@@ -96,7 +96,8 @@
  .week-date-strip button strong { font-size:18px; }
  .week-agenda .week-day { grid-template-columns:56px minmax(0,1fr); padding:14px 0; }
  .week-agenda .week-day-header { padding-right:5px; }
- .week-agenda .week-day-header .day-number { font-size:16px; }
+ .week-agenda .week-day-header .day-number { font-size:15px; }
+ .week-agenda .week-day-header .week-add-todo { width:22px; height:22px; }
  .week-agenda .today-item { grid-template-columns:18px minmax(0,1fr); padding:10px; }
  .week-agenda .drag-grip { display:none; }
  .week-agenda .today-item-content>.overflow-title:first-child { font-size:14px; }
@@ -119,16 +120,10 @@
 
 /* Empty dates remain drop targets without occupying a card-sized column. */
 .week-agenda .week-day.is-empty { padding:8px 0; min-height:64px; }
-.week-agenda .week-day.is-empty .week-day-header { flex-direction:row; flex-wrap:wrap; align-items:center; gap:4px 8px; padding-block:4px; }
-.week-agenda .week-day.is-empty .week-day-name { width:100%; font-size:11px; }
-.week-agenda .week-day.is-empty .week-day-header .day-number { font-size:15px; }
-.week-agenda .week-day.is-empty .week-add-todo { width:24px; height:24px; }
 .week-agenda .week-day.is-empty .today-drop-surface { min-height:48px; }
 .week-agenda .week-day.is-empty .empty-day { padding-block:16px; }
 @media(max-width:720px) {
  .week-date-strip button { padding-block:7px; gap:3px; }
- .week-agenda .week-day.is-empty .week-day-header { gap:3px; }
- .week-agenda .week-day.is-empty .week-add-todo { width:20px; height:20px; }
 }
 
 @media(max-width:900px) {

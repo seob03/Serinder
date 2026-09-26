@@ -284,6 +284,26 @@ it('opens a seven-day weekly calendar and navigates weeks', async () => {
   expect(screen.getByRole('button', { name: '2026년 7월 12일 선택' })).toBeInTheDocument();
 });
 
+it('clears the selected date without scrolling when moving to another week', async () => {
+  const scrollIntoView = vi.fn();
+  Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', {
+    configurable: true, writable: true, value: scrollIntoView,
+  });
+  render(<DashboardPage />);
+
+  fireEvent.click(await screen.findByRole('button', { name: '2026년 7월 16일 선택' }));
+  expect(screen.getByRole('region', { name: '2026년 7월 16일 할 일' })).toHaveClass('selected-day');
+  scrollIntoView.mockClear();
+
+  fireEvent.click(screen.getByRole('button', { name: '다음 주' }));
+
+  expect(screen.getByRole('button', { name: '2026년 7월 19일 선택' })).toBeInTheDocument();
+  expect(document.querySelector('.week-day.selected-day')).toBeNull();
+  expect(within(screen.getByRole('navigation', { name: '이번 주 날짜' }))
+    .getAllByRole('button').every((button) => button.getAttribute('aria-pressed') === 'false')).toBe(true);
+  expect(scrollIntoView).not.toHaveBeenCalled();
+});
+
 it('requests weekly items from Seoul midnight boundaries', async () => {
   vi.setSystemTime(new Date('2026-07-11T16:00:00Z'));
   render(<DashboardPage />);

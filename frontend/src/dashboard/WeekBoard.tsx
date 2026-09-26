@@ -7,7 +7,7 @@ import { DayTodoList } from './DayTodoList';
 interface WeekBoardProps {
   weekStart: string;
   items: CalendarItem[];
-  selectedDate: string;
+  selectedDate: string | null;
   scrollRequest?: AgendaScrollRequest;
   onPrevious?(): void;
   onNext?(): void;

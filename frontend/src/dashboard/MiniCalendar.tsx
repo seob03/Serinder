@@ -4,7 +4,7 @@ import { itemsForDate, localDateKey, monthCells, seoulDateKey } from './calendar
 interface MiniCalendarProps {
   month: Date;
   items: CalendarItem[];
-  selectedDate: string;
+  selectedDate: string | null;
   onPrevious(): void;
   onNext(): void;
   onToday(): void;
