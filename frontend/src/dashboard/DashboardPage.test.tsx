@@ -1,7 +1,7 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { CalendarItem, Course, TodoColor } from '../api/calendar';
-import { DashboardPage } from './DashboardPage';
+import { DashboardPage, mergeCalendarItems } from './DashboardPage';
 
 let items: CalendarItem[];
 let todoLibrary: CalendarItem[];
@@ -11,6 +11,7 @@ let failCompletion = false;
 let expireTodoSession = false;
 let resetPositionOnCompletion = false;
 const requests: Request[] = [];
+const originalScrollIntoView = HTMLElement.prototype.scrollIntoView;
 
 beforeEach(() => {
   vi.useFakeTimers({ shouldAdvanceTime: true });
@@ -43,8 +44,62 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', {
+    configurable: true, writable: true, value: originalScrollIntoView,
+  });
   vi.useRealTimers();
   vi.unstubAllGlobals();
+});
+
+it('renders a mini month navigator beside the weekly agenda', async () => {
+  render(<DashboardPage />);
+
+  expect(await screen.findByRole('region', { name: '주간 달력' })).toBeInTheDocument();
+  expect(screen.getByLabelText('날짜 탐색')).toBeInTheDocument();
+  expect(screen.queryByRole('region', { name: '월간 달력' })).not.toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: '날짜 상세 접기' })).not.toBeInTheDocument();
+});
+
+it('opens a different month week and scrolls to a date chosen in the mini calendar', async () => {
+  const scrollIntoView = vi.fn();
+  Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', {
+    configurable: true, writable: true, value: scrollIntoView,
+  });
+  render(<DashboardPage />);
+
+  fireEvent.click(await screen.findByRole('button', { name: '다음 달' }));
+  fireEvent.click(await screen.findByRole('button', { name: '2026년 8월 3일, 일정 없음' }));
+
+  await waitFor(() => expect(screen.getByRole('region', { name: '2026년 8월 3일 할 일' }))
+    .toHaveClass('selected-day'));
+  expect(scrollIntoView).toHaveBeenCalledWith({ behavior: 'smooth', block: 'start' });
+});
+
+it('keeps the current agenda week when only the mini calendar month changes', async () => {
+  render(<DashboardPage />);
+  expect(await screen.findByRole('region', { name: '2026년 7월 14일 할 일' })).toBeInTheDocument();
+
+  fireEvent.click(screen.getByRole('button', { name: '다음 달' }));
+
+  expect(screen.getByRole('region', { name: '2026년 7월 14일 할 일' })).toBeInTheDocument();
+  expect(screen.getByRole('heading', { name: '2026년 8월' })).toBeInTheDocument();
+});
+
+it('deduplicates overlapping month and week responses', () => {
+  const shared = imported('event-shared', '중복 일정', '2026-07-14T01:00:00Z', courses[0]);
+  expect(mergeCalendarItems([[shared], [shared]])).toEqual([shared]);
+});
+
+it('still selects a date when optional scrolling browser APIs are unavailable', async () => {
+  vi.stubGlobal('matchMedia', undefined);
+  Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', {
+    configurable: true, writable: true, value: undefined,
+  });
+  render(<DashboardPage />);
+
+  fireEvent.click(await screen.findByRole('button', { name: '2026년 7월 21일, 일정 없음' }));
+
+  expect(screen.getByRole('region', { name: '2026년 7월 21일 할 일' })).toHaveClass('selected-day');
 });
 
 it('keeps courses out of the sidebar and completes an imported item', async () => {
@@ -54,7 +109,7 @@ it('keeps courses out of the sidebar and completes an imported item', async () =
   expect(screen.queryByRole('heading', { name: '강좌' })).not.toBeInTheDocument();
   fireEvent.click(screen.getByLabelText('운영체제 강의 완료'));
 
-  expect(await screen.findByText('1 / 2 완료')).toBeInTheDocument();
+  expect(await screen.findByText('· 1개 완료')).toBeInTheDocument();
 });
 
 it('uses a temporary unplanned Todo drawer', async () => {
@@ -75,10 +130,8 @@ it('keeps the calendar rendered without a loading message while changing ranges'
   await screen.findAllByText('3주차 퀴즈 제출');
 
   fireEvent.click(screen.getByRole('button', { name: '다음 달' }));
-  expect(screen.getByRole('region', { name: '월간 달력' })).toBeInTheDocument();
-  expect(screen.queryByRole('status')).not.toBeInTheDocument();
-  fireEvent.click(screen.getByRole('button', { name: '주간 확대' }));
   expect(screen.getByRole('region', { name: '주간 달력' })).toBeInTheDocument();
+  expect(screen.getByLabelText('날짜 탐색')).toBeInTheDocument();
   expect(screen.queryByRole('status')).not.toBeInTheDocument();
 });
 
@@ -95,13 +148,13 @@ it('does not restore stale prefetched state after completing an item and returni
   expect(screen.getByRole('checkbox', { name: '운영체제 강의 완료' })).toBeChecked();
 });
 
-it('closes an unsaved monthly editor when expanding the weekly agenda', async () => {
+it('closes an unsaved editor when selecting another date', async () => {
   items = [personal('todo-edit', '편집할 할 일', '2026-07-14T01:00:00Z')];
   render(<DashboardPage />);
   fireEvent.click(await screen.findByRole('button', { name: '편집할 할 일 일정 열기' }));
   expect(screen.getByRole('heading', { name: '할 일 편집' })).toBeInTheDocument();
 
-  fireEvent.click(screen.getByRole('button', { name: '주간 확대' }));
+  fireEvent.click(screen.getByRole('button', { name: '2026년 7월 15일, 일정 없음' }));
 
   expect(screen.queryByRole('heading', { name: '할 일 편집' })).not.toBeInTheDocument();
   expect(screen.getByRole('region', { name: '주간 달력' })).toBeInTheDocument();
@@ -109,7 +162,7 @@ it('closes an unsaved monthly editor when expanding the weekly agenda', async ()
 
 it('uses the full weekly board for seven checkable day columns with compact add actions', async () => {
   render(<DashboardPage />);
-  fireEvent.click(await screen.findByRole('button', { name: '주간 확대' }));
+  await screen.findByRole('checkbox', { name: '3주차 퀴즈 제출 완료' });
 
   const week = screen.getByRole('region', { name: '주간 달력' });
   expect(screen.getByRole('button', { name: '캘린더' }).closest('.calendar-workspace-header')).not.toBeNull();
@@ -120,7 +173,6 @@ it('uses the full weekly board for seven checkable day columns with compact add 
 
 it('opens a centered editor for the date-specific weekly add action', async () => {
   render(<DashboardPage />);
-  fireEvent.click(await screen.findByRole('button', { name: '주간 확대' }));
   fireEvent.click(screen.getByRole('button', { name: '2026년 7월 16일 새 할 일' }));
 
   const dialog = screen.getByRole('dialog', { name: '주간 새 할 일' });
@@ -130,8 +182,7 @@ it('opens a centered editor for the date-specific weekly add action', async () =
 
 it('completes an imported event directly in weekly focus', async () => {
   render(<DashboardPage />);
-  fireEvent.click(await screen.findByRole('button', { name: '주간 확대' }));
-  fireEvent.click(screen.getByRole('checkbox', { name: '3주차 퀴즈 제출 완료' }));
+  fireEvent.click(await screen.findByRole('checkbox', { name: '3주차 퀴즈 제출 완료' }));
 
   await waitFor(() => expect(requests.some((request) =>
     new URL(request.url).pathname === '/api/events/event-ds/state' && request.method === 'PATCH')).toBe(true));
@@ -140,8 +191,7 @@ it('completes an imported event directly in weekly focus', async () => {
 it('returns focus to the date add action after deleting a weekly todo card', async () => {
   items = [personal('todo-delete', '삭제할 할 일', '2026-07-14T01:00:00Z')];
   render(<DashboardPage />);
-  fireEvent.click(await screen.findByRole('button', { name: '주간 확대' }));
-  fireEvent.click(screen.getByRole('button', { name: '삭제할 할 일 일정 열기' }));
+  fireEvent.click(await screen.findByRole('button', { name: '삭제할 할 일 일정 열기' }));
   fireEvent.click(screen.getByRole('button', { name: '삭제' }));
   fireEvent.click(within(screen.getByRole('dialog', { name: '할 일 삭제 확인' }))
     .getByRole('button', { name: '삭제' }));
@@ -160,19 +210,19 @@ it('keeps completed and incomplete items visible without a sidebar view filter',
   expect(screen.getAllByText('운영체제 강의').length).toBeGreaterThan(0);
 });
 
-it('navigates months, returns to today, selects a date, and summarizes overflow', async () => {
+it('navigates months, returns to today, and selects a counted date', async () => {
   items = Array.from({ length: 4 }, (_, index) =>
     personal(`todo-${index}`, `할 일 ${index + 1}`, `2026-07-15T0${index + 1}:00:00Z`));
   render(<DashboardPage />);
   expect(await screen.findByRole('heading', { name: '2026년 7월' })).toBeInTheDocument();
-  expect(screen.getByText('외 1개')).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: '2026년 7월 15일, 일정 4개' })).toBeInTheDocument();
 
   fireEvent.click(screen.getByRole('button', { name: '다음 달' }));
   expect(await screen.findByRole('heading', { name: '2026년 8월' })).toBeInTheDocument();
   fireEvent.click(screen.getByRole('button', { name: '오늘' }));
   expect(await screen.findByRole('heading', { name: '2026년 7월' })).toBeInTheDocument();
-  fireEvent.click(screen.getByRole('button', { name: '2026년 7월 15일 선택' }));
-  expect(screen.getByRole('heading', { name: '7월 15일 일정' })).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: '2026년 7월 15일, 일정 4개' }));
+  expect(screen.getByRole('region', { name: '2026년 7월 15일 할 일' })).toHaveClass('selected-day');
 });
 
 it('shows a multi-day all-day item only on its Seoul start date', async () => {
@@ -184,24 +234,23 @@ it('shows a multi-day all-day item only on its Seoul start date', async () => {
   render(<DashboardPage />);
   await screen.findAllByText('여름 집중 세미나');
 
-  const startDateCell = screen.getByRole('button', { name: '2026년 7월 14일 선택' }).parentElement!;
-  expect(within(startDateCell).getByText('여름 집중 세미나')).toBeInTheDocument();
+  const week = screen.getByRole('region', { name: '주간 달력' });
+  expect(within(week).getAllByText('여름 집중 세미나')).toHaveLength(1);
   ['15', '16', '17'].forEach((day) => {
-    const dateCell = screen.getByRole('button', { name: `2026년 7월 ${day}일 선택` }).parentElement!;
-    expect(within(dateCell).queryByText('여름 집중 세미나')).not.toBeInTheDocument();
+    const dateColumn = screen.getByRole('region', { name: `2026년 7월 ${day}일 할 일` });
+    expect(within(dateColumn).queryByText('여름 집중 세미나')).not.toBeInTheDocument();
   });
 });
 
 it('opens a seven-day weekly calendar and navigates weeks', async () => {
   render(<DashboardPage />);
-  fireEvent.click(await screen.findByRole('button', { name: '주간 확대' }));
 
   const week = screen.getByRole('region', { name: '주간 달력' });
   expect(within(week).getAllByRole('button', { name: /2026년 7월 \d+일 선택/ })).toHaveLength(7);
   expect(screen.getByRole('button', { name: '이전 주' })).toBeInTheDocument();
   expect(screen.getByRole('button', { name: '다음 주' })).toBeInTheDocument();
   expect(screen.getByRole('button', { name: '이번 주' })).toBeInTheDocument();
-  expect(within(week).getByRole('button', { name: '보강 공지 일정 열기' })).toBeInTheDocument();
+  expect(await within(week).findByRole('button', { name: '보강 공지 일정 열기' })).toBeInTheDocument();
   expect(within(week).getByRole('button', { name: '과제 안내 일정 열기' })).toBeInTheDocument();
   expect(within(week).queryByRole('button', { name: '자료구조 · 2개' })).not.toBeInTheDocument();
 
@@ -217,7 +266,6 @@ it('opens a seven-day weekly calendar and navigates weeks', async () => {
 it('requests weekly items from Seoul midnight boundaries', async () => {
   vi.setSystemTime(new Date('2026-07-11T16:00:00Z'));
   render(<DashboardPage />);
-  fireEvent.click(await screen.findByRole('button', { name: '주간 확대' }));
 
   await waitFor(() => {
     const request = requests.filter((candidate) => new URL(candidate.url).pathname === '/api/calendar-items').at(-1)!;
@@ -228,31 +276,6 @@ it('requests weekly items from Seoul midnight boundaries', async () => {
   expect(screen.getByRole('button', { name: '2026년 7월 12일 선택' })).toBeInTheDocument();
 });
 
-it('summarizes same-course imports in month and keeps personal todos individual', async () => {
-  items = [
-    imported('event-ds-1', '퀴즈', '2026-07-15T01:00:00Z', courses[0]),
-    { ...imported('event-ds-2', '과제', '2026-07-15T02:00:00Z', courses[0]), completed: true },
-    personal('todo-1', '책 반납', '2026-07-15T03:00:00Z'),
-  ];
-
-  render(<DashboardPage />);
-  const dateCell = (await screen.findByRole('button', { name: '2026년 7월 15일 선택' })).parentElement!;
-  expect(within(dateCell).getAllByRole('button', { name: '자료구조 · 2개, 미완료 포함' })).toHaveLength(1);
-  expect(within(dateCell).getByRole('button', { name: '자료구조 · 2개, 미완료 포함' })).not.toHaveClass('completed');
-  expect(within(dateCell).getByRole('button', { name: '책 반납' })).toBeInTheDocument();
-});
-
-it('marks a monthly course summary complete only when every event is complete', async () => {
-  items = [
-    { ...imported('event-ds-1', '퀴즈', '2026-07-15T01:00:00Z', courses[0]), completed: true },
-    { ...imported('event-ds-2', '과제', '2026-07-15T02:00:00Z', courses[0]), completed: true },
-  ];
-
-  render(<DashboardPage />);
-  const dateCell = (await screen.findByRole('button', { name: '2026년 7월 15일 선택' })).parentElement!;
-  expect(within(dateCell).getByRole('button', { name: '자료구조 · 2개, 전체 완료' })).toHaveClass('completed');
-});
-
 it('shows a range item once in week without course metadata on the compact card', async () => {
   items = [{
     ...imported('event-retreat', '여름 집중 세미나', '2026-07-13T15:00:00Z', courses[0]),
@@ -260,9 +283,8 @@ it('shows a range item once in week without course metadata on the compact card'
   }];
 
   render(<DashboardPage />);
-  fireEvent.click(await screen.findByRole('button', { name: '주간 확대' }));
   const week = screen.getByRole('region', { name: '주간 달력' });
-  expect(within(week).getAllByRole('button', { name: '여름 집중 세미나 일정 열기' })).toHaveLength(1);
+  expect(await within(week).findAllByRole('button', { name: '여름 집중 세미나 일정 열기' })).toHaveLength(1);
 
   const dateColumn = within(week).getByRole('button', { name: '2026년 7월 14일 선택' }).closest('article')!;
   fireEvent.click(within(dateColumn).getByRole('button', { name: '여름 집중 세미나 일정 열기' }));
@@ -289,7 +311,7 @@ it('updates a course color from the shared user palette', async () => {
 it('adds a custom color to the signed-in user palette and reuses it in the todo editor', async () => {
   render(<DashboardPage />);
   await screen.findAllByText('3주차 퀴즈 제출');
-  fireEvent.click(screen.getByRole('button', { name: '새 할 일' }));
+  fireEvent.click(screen.getByRole('button', { name: '2026년 7월 14일 새 할 일' }));
   fireEvent.click(screen.getByRole('button', { name: '기본 색상 1 색상 선택 열기' }));
   fireEvent.click(screen.getByRole('button', { name: '색상 추가하기' }));
   fireEvent.change(screen.getByLabelText('색상 이름'), { target: { value: '운영체제' } });
@@ -315,31 +337,30 @@ it('keeps imported source fields read-only and closes with confirmation', async 
   await waitFor(() => expect(items.find((item) => item.id === 'event-ds')?.important).toBe(true));
   expect(screen.queryByLabelText('메모')).not.toBeInTheDocument();
   fireEvent.click(screen.getByRole('button', { name: '확인' }));
-  expect(screen.getByRole('heading', { name: '7월 14일 일정' })).toBeInTheDocument();
+  expect(screen.queryByRole('dialog', { name: '주간 일정 편집' })).not.toBeInTheDocument();
 });
 
 it('creates, edits, and deletes a personal todo', async () => {
   render(<DashboardPage />);
   await screen.findAllByText('3주차 퀴즈 제출');
-  fireEvent.click(screen.getByRole('button', { name: '새 할 일' }));
+  fireEvent.click(screen.getByRole('button', { name: '2026년 7월 14일 새 할 일' }));
   fireEvent.change(screen.getByLabelText('할 일 제목'), { target: { value: '책 반납' } });
   fireEvent.change(screen.getByLabelText('부가 설명 또는 과목명'), { target: { value: '자료구조' } });
   fireEvent.click(screen.getByRole('button', { name: '할 일 저장' }));
-  expect(await screen.findByRole('button', { name: '책 반납' })).toBeInTheDocument();
-  expect(screen.getByRole('heading', { name: '7월 14일 일정' })).toBeInTheDocument();
+  expect(await screen.findByRole('button', { name: '책 반납 일정 열기' })).toBeInTheDocument();
   expect(screen.queryByRole('heading', { name: '할 일 편집' })).not.toBeInTheDocument();
   expect(screen.queryByRole('button', { name: '책 반납 할 일 열기' })).not.toBeInTheDocument();
 
-  fireEvent.click(screen.getByRole('button', { name: '책 반납' }));
+  fireEvent.click(screen.getByRole('button', { name: '책 반납 일정 열기' }));
   fireEvent.change(screen.getByLabelText('할 일 제목'), { target: { value: '도서관 책 반납' } });
   fireEvent.click(screen.getByRole('button', { name: '저장' }));
-  expect(await screen.findByRole('button', { name: '도서관 책 반납' })).toBeInTheDocument();
+  expect(await screen.findByRole('button', { name: '도서관 책 반납 일정 열기' })).toBeInTheDocument();
   fireEvent.click(screen.getByRole('button', { name: '도서관 책 반납 일정 열기' }));
   expect(await screen.findByRole('heading', { name: '할 일 편집' })).toBeInTheDocument();
   fireEvent.click(screen.getByRole('button', { name: '삭제' }));
   fireEvent.click(within(screen.getByRole('dialog', { name: '할 일 삭제 확인' }))
     .getByRole('button', { name: '삭제' }));
-  await waitFor(() => expect(screen.queryByRole('button', { name: '도서관 책 반납' })).not.toBeInTheDocument());
+  await waitFor(() => expect(screen.queryByRole('button', { name: '도서관 책 반납 일정 열기' })).not.toBeInTheDocument());
 });
 
 it('creates a fully detailed todo from the library action in a centered dialog', async () => {
@@ -374,7 +395,8 @@ it('keeps a user-arranged order when completion responses omit date placement da
   ];
   render(<DashboardPage />);
   await screen.findByRole('checkbox', { name: '먼저 둔 일 완료' });
-  const cardOrder = () => Array.from(document.querySelectorAll('#dashboard-selected-day .today-item'))
+  const day = screen.getByRole('region', { name: '2026년 7월 14일 할 일' });
+  const cardOrder = () => Array.from(day.querySelectorAll('.today-item'))
     .map((card) => card.getAttribute('aria-label'));
   expect(cardOrder()).toEqual(['먼저 둔 일 일정', '나중에 둔 일 일정']);
 
@@ -386,7 +408,7 @@ it('keeps a user-arranged order when completion responses omit date placement da
 
 it('does not offer deletion for an imported event context menu', async () => {
   render(<DashboardPage />);
-  const importedCard = await screen.findByRole('button', { name: '운영체제 강의' });
+  const importedCard = await screen.findByRole('button', { name: '운영체제 강의 일정 열기' });
   fireEvent.contextMenu(importedCard, { clientX: 20, clientY: 30 });
   expect(screen.queryByRole('menuitem', { name: '삭제' })).not.toBeInTheDocument();
   expect(requests.some((request) =>
@@ -442,12 +464,11 @@ it('moves a sidebar todo onto a month date and persists native day ordering for 
 
 it('appends a weekly card to the end of another day without reordering that day', async () => {
   render(<DashboardPage />);
-  fireEvent.click(await screen.findByRole('button', { name: '주간 확대' }));
   const dataTransfer = {
     setData: vi.fn(), getData: vi.fn().mockReturnValue(''),
     effectAllowed: '', dropEffect: '',
   };
-  fireEvent.dragStart(screen.getByRole('listitem', { name: '운영체제 강의 일정' }), { dataTransfer });
+  fireEvent.dragStart(await screen.findByRole('listitem', { name: '운영체제 강의 일정' }), { dataTransfer });
   const targetSurface = screen.getByLabelText('2026-07-15 Todo 놓기');
   fireEvent.dragOver(targetSurface, { dataTransfer });
   fireEvent.drop(targetSurface, { dataTransfer });
@@ -573,15 +594,16 @@ it('rolls an optimistic completion back when the API fails', async () => {
 
   expect(await screen.findByRole('alert')).toHaveTextContent('완료 상태를 저장하지 못했습니다.');
   expect(checkbox).not.toBeChecked();
-  expect(screen.getByText('0 / 2 완료')).toBeInTheDocument();
+  expect(screen.getByText('· 0개 완료')).toBeInTheDocument();
 });
 
 it('shows an empty date without persisting a todo draft after session expiry', async () => {
   render(<DashboardPage />);
   await screen.findAllByText('3주차 퀴즈 제출');
-  fireEvent.click(screen.getByRole('button', { name: '2026년 7월 16일 선택' }));
-  expect(screen.getByText('일정이 없습니다.')).toBeInTheDocument();
-  fireEvent.click(screen.getByRole('button', { name: '새 할 일' }));
+  fireEvent.click(screen.getByRole('button', { name: '2026년 7월 16일, 일정 없음' }));
+  expect(within(screen.getByRole('region', { name: '2026년 7월 16일 할 일' }))
+    .getByText('일정이 없습니다.')).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: '2026년 7월 16일 새 할 일' }));
   fireEvent.change(screen.getByLabelText('할 일 제목'), { target: { value: '로그인 뒤 이어쓰기' } });
   expireTodoSession = true;
   fireEvent.click(screen.getByRole('button', { name: '할 일 저장' }));
@@ -757,35 +779,3 @@ function libraryCardTitles() {
   return Array.from(document.querySelectorAll<HTMLElement>('[data-library-card="true"]'))
     .map((card) => card.getAttribute('aria-label'));
 }
-
-it('reopens a collapsed date panel when selecting another calendar day', async () => {
-  render(<DashboardPage />);
-  await screen.findByRole('heading', { name: '7월 14일 일정' });
-  fireEvent.click(screen.getByRole('button', { name: '날짜 상세 접기' }));
-  expect(screen.queryByRole('heading', { name: '7월 14일 일정' })).not.toBeInTheDocument();
-  fireEvent.click(screen.getByRole('button', { name: '2026년 7월 15일 선택' }));
-  expect(screen.getByRole('heading', { name: '7월 15일 일정' })).toBeInTheDocument();
-  expect(screen.getByRole('button', { name: '날짜 상세 접기' })).toHaveAttribute('aria-expanded', 'true');
-});
-
-it('treats compact date details as a keyboard modal and returns focus to the selected date', async () => {
-  vi.stubGlobal('innerWidth', 390);
-  render(<DashboardPage />);
-  const trigger = await screen.findByRole('button', { name: '2026년 7월 15일 선택' });
-  trigger.focus();
-  fireEvent.click(trigger);
-  const dialog = screen.getByRole('dialog', { name: '날짜 상세' });
-  expect(dialog).toHaveAttribute('aria-modal', 'true');
-  expect(screen.getByRole('button', { name: '날짜 상세 닫기' })).toHaveFocus();
-  expect(document.querySelector('.dashboard-layout')).toHaveAttribute('inert');
-  const controls = within(dialog).getAllByRole('button');
-  controls.at(-1)!.focus();
-  fireEvent.keyDown(document, { key: 'Tab' });
-  expect(controls[0]).toHaveFocus();
-  fireEvent.keyDown(document, { key: 'Tab', shiftKey: true });
-  expect(controls.at(-1)).toHaveFocus();
-  fireEvent.keyDown(document, { key: 'Escape' });
-  expect(screen.queryByRole('dialog', { name: '날짜 상세' })).not.toBeInTheDocument();
-  await waitFor(() => expect(trigger).toHaveFocus());
-  expect(document.querySelector('.dashboard-layout')).not.toHaveAttribute('inert');
-});

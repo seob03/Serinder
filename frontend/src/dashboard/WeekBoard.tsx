@@ -8,6 +8,7 @@ interface WeekBoardProps {
   weekStart: string;
   items: CalendarItem[];
   selectedDate: string;
+  scrollRequest?: AgendaScrollRequest;
   onPrevious?(): void;
   onNext?(): void;
   onThisWeek?(): void;
@@ -19,6 +20,12 @@ interface WeekBoardProps {
   onDropItem?(itemKey: string, date: string): void;
   onReorder?(draggedKey: string, date: string, insertionIndex: number): void;
   onContextMenu?(item: CalendarItem, x: number, y: number): void;
+}
+
+export interface AgendaScrollRequest {
+  date: string;
+  requestId: number;
+  focus: boolean;
 }
 
 const weekdays = ['일', '월', '화', '수', '목', '금', '토'];
@@ -58,6 +65,17 @@ export function WeekBoard(props: WeekBoardProps) {
     };
   }, []);
 
+  useEffect(() => {
+    if (!props.scrollRequest) return;
+    const target = document.getElementById(`agenda-${props.scrollRequest.date}`);
+    if (!target) return;
+    const reducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
+    target.scrollIntoView?.({ behavior: reducedMotion ? 'auto' : 'smooth', block: 'start' });
+    if (props.scrollRequest.focus) {
+      target.querySelector<HTMLElement>('.day-number')?.focus({ preventScroll: true });
+    }
+  }, [props.scrollRequest?.requestId, props.scrollRequest?.date, props.scrollRequest?.focus]);
+
   return <section className="week-board week-agenda" aria-label="주간 달력">
     <div className="week-overview">
       <p>이번 주 <strong>{weekItems.length}개</strong>의 할 일 <span>· {completedCount}개 완료</span></p>
@@ -65,10 +83,11 @@ export function WeekBoard(props: WeekBoardProps) {
     </div>
     <nav className="week-date-strip" aria-label="이번 주 날짜">
       {dayGroups.map(({ date, items }, index) => <button key={date} type="button" aria-pressed={date === props.selectedDate}
+        aria-current={date === props.selectedDate ? 'date' : undefined}
         className={date === today ? 'is-today' : ''} aria-label={`${date} 할 일로 이동`}
         onClick={() => {
           props.onSelectDate(date);
-          document.getElementById(`agenda-${date}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+          document.getElementById(`agenda-${date}`)?.scrollIntoView?.({ behavior: 'smooth', block: 'start' });
         }}>
         <span>{weekdays[index]}</span><strong>{Number(date.slice(-2))}</strong>
         <small>{items.length || '—'}</small>
@@ -78,6 +97,7 @@ export function WeekBoard(props: WeekBoardProps) {
       {dayGroups.map(({ date: key, items: dayItems }, index) => {
         const [year, month, day] = key.split('-').map(Number);
         return <article key={key} id={`agenda-${key}`} role="region" aria-label={`${year}년 ${month}월 ${day}일 할 일`}
+          aria-current={key === props.selectedDate ? 'date' : undefined}
           className={`week-day week-todo-column${dayItems.length === 0 ? ' is-empty' : ''}${key === props.selectedDate ? ' selected-day' : ''}${hoveredDate === key ? ' is-drop-hovered' : ''}`}
           data-drop-eligible={todoDragging} data-drop-hovered={hoveredDate === key}
           onDragEnter={(event) => {

@@ -11,16 +11,14 @@ import {
 } from '../api/calendar';
 import { TodoEditor } from '../todos/TodoEditor';
 import { CALENDAR_DRAG_TYPE, reorderForDateAt, sortItemsForDate } from '../todos/todoScheduling';
-import { CalendarBoard } from './CalendarBoard';
 import {
-  addDaysToDateKey, itemsForDate, localDateKey, seoulDateKey,
+  addDaysToDateKey, itemsForDate, miniCalendarRange, seoulDateKey,
   seoulMidnight, startOfWeekKey,
 } from './calendarDates';
 import { ItemDetail } from './ItemDetail';
 import { TodoLibrary } from './TodoLibrary';
 import { RecurringSchedules } from './RecurringSchedules';
-import { TodayPanel } from './TodayPanel';
-import { WeekBoard } from './WeekBoard';
+import { WeekBoard, type AgendaScrollRequest } from './WeekBoard';
 import { WeeklyItemDialog } from './WeeklyItemDialog';
 import { ItemContextMenu } from './ItemContextMenu';
 import { ConfirmDialog } from './ConfirmDialog';
@@ -28,6 +26,7 @@ import { type CalendarMode } from './CalendarModeTabs';
 import { CalendarWorkspaceHeader } from './CalendarWorkspaceHeader';
 import { WeekNavigator } from './WeekNavigator';
 import { weekRangeLabel } from './weekRangeLabel';
+import { MiniCalendar } from './MiniCalendar';
 
 interface DashboardPageProps {
   onModeChange?(mode: CalendarMode): void;
@@ -41,8 +40,6 @@ export function DashboardPage({ onModeChange, weekStart: controlledWeekStart,
   const today = useMemo(() => new Date(), []);
   const todayKey = useMemo(() => seoulDateKey(today.toISOString()), [today]);
   const [month, setMonth] = useState(() => dateFromKey(`${todayKey.slice(0, 7)}-01`));
-  const [internalCalendarView, setInternalCalendarView] = useState<'month' | 'week'>('month');
-  const calendarView = internalCalendarView;
   const [internalWeekStart, setInternalWeekStart] = useState(() => startOfWeekKey(todayKey));
   const weekStart = controlledWeekStart ?? internalWeekStart;
   const [selectedDate, setSelectedDate] = useState(todayKey);
@@ -53,19 +50,15 @@ export function DashboardPage({ onModeChange, weekStart: controlledWeekStart,
   const [recurringSchedules, setRecurringSchedules] = useState<RecurringSchedule[]>([]);
   const [dataRevision, setDataRevision] = useState(0);
   const [drawer, setDrawer] = useState<'library' | 'recurring' | null>(null);
-  const [compactCalendar, setCompactCalendar] = useState(() => window.innerWidth <= 900);
-  useEffect(() => {
-    const update = () => setCompactCalendar(window.innerWidth <= 900);
-    window.addEventListener('resize', update);
-    return () => window.removeEventListener('resize', update);
-  }, []);
-  const [dayPanelOpen, setDayPanelOpen] = useState(() => window.innerWidth > 900);
   const [selectedItem, setSelectedItem] = useState<CalendarItem | null>(null);
   const [creating, setCreating] = useState(false);
   const [libraryCreating, setLibraryCreating] = useState(false);
   const [contextMenu, setContextMenu] = useState<{ item: CalendarItem; x: number; y: number } | null>(null);
   const [deleteCandidate, setDeleteCandidate] = useState<CalendarItem | null>(null);
   const [error, setError] = useState('');
+  const [agendaScrollRequest, setAgendaScrollRequest] = useState<AgendaScrollRequest>({
+    date: todayKey, requestId: 0, focus: false,
+  });
   const weeklyDialogWasOpen = useRef(false);
   const placementSequence = useRef(new Map<string, number>());
   const calendarCache = useRef(new Map<string, CalendarItem[]>());
@@ -79,14 +72,14 @@ export function DashboardPage({ onModeChange, weekStart: controlledWeekStart,
   }, []);
 
   useEffect(() => {
-    const open = calendarView === 'week' && (creating || selectedItem !== null);
+    const open = creating || selectedItem !== null;
     if (weeklyDialogWasOpen.current && !open) {
       const label = weeklyAddLabel(selectedDate);
       Array.from(document.querySelectorAll<HTMLElement>('[aria-label]'))
         .find((element) => element.getAttribute('aria-label') === label)?.focus();
     }
     weeklyDialogWasOpen.current = open;
-  }, [calendarView, creating, selectedDate, selectedItem]);
+  }, [creating, selectedDate, selectedItem]);
 
   useEffect(() => {
     let active = true;
@@ -113,27 +106,25 @@ export function DashboardPage({ onModeChange, weekStart: controlledWeekStart,
 
   useEffect(() => {
     let active = true;
-    const range = calendarRange(calendarView, month, weekStart);
+    const ranges = [
+      miniCalendarRange(month),
+      { from: weekStart, to: addDaysToDateKey(weekStart, 7) },
+    ];
     const cacheGeneration = calendarCacheGeneration.current;
-    const cacheKey = rangeKey(cacheGeneration, range);
-    const cached = calendarCache.current.get(cacheKey);
-    if (cached) setItems(cached);
+    const cached = ranges.map((range) => calendarCache.current.get(rangeKey(cacheGeneration, range)));
+    if (cached.every((rangeItems) => rangeItems !== undefined)) {
+      setItems(mergeCalendarItems(cached as CalendarItem[][]));
+    }
 
-    getCalendarItems(seoulMidnight(range.from), seoulMidnight(range.to)).then((loaded) => {
-      calendarCache.current.set(cacheKey, loaded);
-      if (active) setItems(loaded);
-      adjacentCalendarRanges(calendarView, month, weekStart).forEach((adjacent) => {
-        const adjacentKey = rangeKey(cacheGeneration, adjacent);
-        if (calendarCache.current.has(adjacentKey)) return;
-        void getCalendarItems(seoulMidnight(adjacent.from), seoulMidnight(adjacent.to))
-          .then((prefetched) => calendarCache.current.set(adjacentKey, prefetched))
-          .catch(() => undefined);
-      });
+    Promise.all(ranges.map(async (range) => {
+      const loaded = await getCalendarItems(seoulMidnight(range.from), seoulMidnight(range.to));
+      calendarCache.current.set(rangeKey(cacheGeneration, range), loaded);
+      return loaded;
+    })).then((loadedRanges) => {
+      if (active) setItems(mergeCalendarItems(loadedRanges));
     }).catch(() => { if (active) setError('일정을 불러오지 못했습니다.'); });
     return () => { active = false; };
-  }, [calendarView, dataRevision, month, weekStart]);
-
-  const dayItems = itemsForDate(items, selectedDate);
+  }, [dataRevision, month, weekStart]);
 
   function invalidateCalendarCache() {
     calendarCacheGeneration.current += 1;
@@ -150,6 +141,17 @@ export function DashboardPage({ onModeChange, weekStart: controlledWeekStart,
     const resolved = typeof next === 'function' ? next(weekStart) : next;
     if (controlledWeekStart === undefined) setInternalWeekStart(resolved);
     onWeekStartChange?.(resolved);
+  }
+
+  function selectCalendarDate(date: string, focus = false) {
+    setSelectedDate(date);
+    setMonth(dateFromKey(`${date.slice(0, 7)}-01`));
+    changeWeekStart(startOfWeekKey(date));
+    setSelectedItem(null);
+    setCreating(false);
+    setAgendaScrollRequest((current) => ({
+      date, requestId: current.requestId + 1, focus,
+    }));
   }
 
   function replaceItem(updated: CalendarItem) {
@@ -200,11 +202,12 @@ export function DashboardPage({ onModeChange, weekStart: controlledWeekStart,
       setItems((current) => [...current, created]);
       const createdDate = seoulDateKey(created.startsAt);
       setSelectedDate(createdDate);
-      if (calendarView === 'month') setMonth(dateFromKey(`${createdDate.slice(0, 7)}-01`));
+      setMonth(dateFromKey(`${createdDate.slice(0, 7)}-01`));
+      changeWeekStart(startOfWeekKey(createdDate));
       setSelectedItem(null);
     }
     setCreating(false);
-    if (calendarView === 'week') setSelectedItem(null);
+    setSelectedItem(null);
   }
 
   async function removeTodo() {
@@ -465,7 +468,6 @@ export function DashboardPage({ onModeChange, weekStart: controlledWeekStart,
 
   function selectItem(item: CalendarItem, renderedDate = seoulDateKey(item.startsAt)) {
     setSelectedItem(item);
-    setDayPanelOpen(true);
     setCreating(false);
     setLibraryCreating(false);
     setSelectedDate(renderedDate);
@@ -518,37 +520,13 @@ export function DashboardPage({ onModeChange, weekStart: controlledWeekStart,
     setSelectedItem(null);
   }
 
-  const layoutClass = `dashboard-layout calendar-sidebar-free ${
-    calendarView === 'week' ? 'weekly-focus' : dayPanelOpen ? 'right-panel-open' : 'right-panel-closed'}`;
-
-  const dayPanel = <div className="dashboard-right">
-      {compactCalendar && <button type="button" className="day-panel-close" onClick={() => setDayPanelOpen(false)} aria-label="날짜 상세 닫기">닫기 ×</button>}
-      <div id="dashboard-selected-day">{creating ? <TodoEditor selectedDate={selectedDate} courses={courses}
-        palette={palette} onAddColor={addPaletteColor} onUpdateColor={changePaletteColor}
-        onDeleteColor={removePaletteColor} onSave={saveTodo} onClose={() => setCreating(false)} />
-        : selectedItem?.type === 'IMPORTED_EVENT' ? <ItemDetail item={selectedItem}
-          onToggleImportant={toggleImportance} onChangeCourseColor={colorCourse}
-          palette={palette} onAddColor={addPaletteColor} onUpdateColor={changePaletteColor}
-          onDeleteColor={removePaletteColor}
-          onClose={() => setSelectedItem(null)} />
-        : selectedItem?.type === 'PERSONAL_TODO' ? <TodoEditor item={selectedItem} selectedDate={selectedDate}
-          courses={courses} palette={palette} onAddColor={addPaletteColor} onUpdateColor={changePaletteColor}
-          onDeleteColor={removePaletteColor} onSave={saveTodo} onDelete={removeTodo}
-          onClose={() => setSelectedItem(null)} />
-        : <TodayPanel date={selectedDate} items={dayItems} error={error} onToggle={(item) => void toggleCompletion(item)}
-          onDropItem={(itemKey) => void moveDroppedTodo(itemKey, selectedDate)}
-          onReorder={(draggedKey, insertionIndex) => void reorderDay(draggedKey, selectedDate, insertionIndex)}
-          onContextMenu={showContextMenu}
-          onSelect={selectItem} onCreate={() => { setCreating(true); setSelectedItem(null); }} />}</div>
-    </div>;
-
-  return <><div className={layoutClass}>
+  return <><div className="dashboard-layout calendar-sidebar-free unified-calendar-layout">
     <main className="dashboard-main">
       <CalendarWorkspaceHeader mode="calendar" onModeChange={changeCalendarMode} railControl={railControl}
-        context={calendarView === 'week' ? <WeekNavigator label={weekRangeLabel(weekStart, addDaysToDateKey(weekStart, 6))}
-          onPrevious={() => changeWeekStart((current) => addDaysToDateKey(current, -7))}
-          onCurrent={() => { changeWeekStart(startOfWeekKey(todayKey)); setSelectedDate(todayKey); }}
-          onNext={() => changeWeekStart((current) => addDaysToDateKey(current, 7))} /> : undefined}
+        context={<WeekNavigator label={weekRangeLabel(weekStart, addDaysToDateKey(weekStart, 6))}
+          onPrevious={() => selectCalendarDate(addDaysToDateKey(selectedDate, -7))}
+          onCurrent={() => selectCalendarDate(todayKey, true)}
+          onNext={() => selectCalendarDate(addDaysToDateKey(selectedDate, 7))} />}
         actions={<>
           <button className="workspace-utility-button" type="button" aria-expanded={drawer === 'library'}
             onDragOver={(event) => { event.preventDefault(); event.dataTransfer.dropEffect = 'move'; }}
@@ -564,35 +542,25 @@ export function DashboardPage({ onModeChange, weekStart: controlledWeekStart,
             onClick={() => setDrawer((current) => current === 'recurring' ? null : 'recurring')}>
             반복 일정
           </button>
-          {calendarView === 'month' && <button className="day-panel-toggle" type="button"
-            aria-expanded={dayPanelOpen} aria-controls="dashboard-selected-day"
-            onClick={() => setDayPanelOpen(!dayPanelOpen)}>
-            {dayPanelOpen ? '날짜 상세 접기' : '날짜 상세 보기'}
-          </button>}
         </>} />
-      {calendarView === 'month' ? <CalendarBoard month={month} items={items} selectedDate={selectedDate}
+      {error && <p className="dashboard-error" role="alert">{error}</p>}
+      <div className="unified-calendar-workspace">
+        <MiniCalendar month={month} items={items} selectedDate={selectedDate}
         onPrevious={() => setMonth(new Date(month.getFullYear(), month.getMonth() - 1, 1))}
         onNext={() => setMonth(new Date(month.getFullYear(), month.getMonth() + 1, 1))}
-        onToday={() => { setMonth(dateFromKey(`${todayKey.slice(0, 7)}-01`)); setSelectedDate(todayKey); }}
-        onExpandWeek={() => {
-          changeWeekStart(startOfWeekKey(selectedDate));
-          setInternalCalendarView('week');
-          clearTransientPanels();
-        }}
-        onContextMenu={showContextMenu}
-        onDropItem={(itemKey, date) => void moveDroppedTodo(itemKey, date)}
-        onSelectDate={(date) => { setDayPanelOpen(true); setSelectedDate(date); setSelectedItem(null); setCreating(false); }}
-        onSelectItem={selectItem} /> : <WeekBoard weekStart={weekStart} items={items} selectedDate={selectedDate}
+        onToday={() => selectCalendarDate(todayKey, true)}
+        onSelectDate={(date) => selectCalendarDate(date, true)} />
+        <WeekBoard weekStart={weekStart} items={items} selectedDate={selectedDate}
+        scrollRequest={agendaScrollRequest}
         onToggle={(item) => void toggleCompletion(item)}
-        onCreate={(date) => { setSelectedDate(date); setSelectedItem(null); setCreating(true); }}
+        onCreate={(date) => { selectCalendarDate(date); setCreating(true); }}
         onDropItem={(itemKey, date) => void moveDroppedTodo(itemKey, date)}
         onContextMenu={showContextMenu}
         onReorder={(draggedKey, date, insertionIndex) => void reorderDay(draggedKey, date, insertionIndex)}
-        onSelectDate={(date) => { setDayPanelOpen(true); setSelectedDate(date); setSelectedItem(null); setCreating(false); }}
-        onSelectItem={selectItem} />}
+        onSelectDate={(date) => selectCalendarDate(date)}
+        onSelectItem={selectItem} />
+      </div>
     </main>
-    {calendarView === 'month' && dayPanelOpen && !compactCalendar && dayPanel}
-
   </div>
   {drawer && <div className="calendar-drawer-backdrop" role="presentation" onMouseDown={(event) => {
     if (event.target === event.currentTarget) setDrawer(null);
@@ -610,11 +578,7 @@ export function DashboardPage({ onModeChange, weekStart: controlledWeekStart,
           onDeleteColor={removePaletteColor} />}
     </aside>
   </div>}
-  {calendarView === 'month' && dayPanelOpen && compactCalendar && <WeeklyItemDialog
-    label="날짜 상세" className="date-detail-dialog" onClose={() => setDayPanelOpen(false)}>
-    {dayPanel}
-  </WeeklyItemDialog>}
-  {calendarView === 'week' && (creating || selectedItem) && <WeeklyItemDialog
+  {(creating || selectedItem) && <WeeklyItemDialog
     label={creating ? '주간 새 할 일' : '주간 일정 편집'} returnFocusLabel={weeklyAddLabel(selectedDate)}
     onClose={closeWeeklyDialog}>
     {creating ? <TodoEditor selectedDate={selectedDate} courses={courses} palette={palette}
@@ -700,27 +664,12 @@ interface CalendarRange {
   to: string;
 }
 
-function calendarRange(view: 'month' | 'week', month: Date, weekStart: string): CalendarRange {
-  if (view === 'week') return { from: weekStart, to: addDaysToDateKey(weekStart, 7) };
-  return {
-    from: localDateKey(new Date(month.getFullYear(), month.getMonth(), 1)),
-    to: localDateKey(new Date(month.getFullYear(), month.getMonth() + 1, 1)),
-  };
-}
-
-function adjacentCalendarRanges(view: 'month' | 'week', month: Date, weekStart: string): CalendarRange[] {
-  if (view === 'week') {
-    return [-7, 7].map((offset) => {
-      const from = addDaysToDateKey(weekStart, offset);
-      return { from, to: addDaysToDateKey(from, 7) };
-    });
-  }
-  return [-1, 1].map((offset) => {
-    const adjacent = new Date(month.getFullYear(), month.getMonth() + offset, 1);
-    return calendarRange('month', adjacent, weekStart);
-  });
-}
-
 function rangeKey(revision: number, range: CalendarRange) {
   return `${revision}:${range.from}:${range.to}`;
+}
+
+export function mergeCalendarItems(ranges: CalendarItem[][]) {
+  const merged = new Map<string, CalendarItem>();
+  ranges.flat().forEach((item) => merged.set(`${item.type}:${item.id}`, item));
+  return [...merged.values()];
 }

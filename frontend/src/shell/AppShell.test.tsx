@@ -14,7 +14,8 @@ it('switches between global workspaces and exposes the current location', () => 
   const agent = navigation.getByRole('button', { name: 'Serinder AI' });
   const integrations = screen.getByRole('button', { name: '연동 관리' });
 
-  expect(screen.getByRole('region', { name: '월간 달력' })).toBeInTheDocument();
+  expect(screen.getByRole('region', { name: '주간 달력' })).toBeInTheDocument();
+  expect(screen.getByLabelText('날짜 탐색')).toBeInTheDocument();
   expect(screen.getByRole('button', { name: '미배치 Todo 0' })).toBeInTheDocument();
   expect(document.querySelector('.context-description')).not.toBeInTheDocument();
   expect(calendar).toHaveAttribute('aria-current', 'page');
@@ -34,7 +35,7 @@ it('switches between global workspaces and exposes the current location', () => 
 
   fireEvent.click(within(document.querySelector('.calendar-workspace-header')!)
     .getByRole('button', { name: '캘린더' }));
-  expect(screen.getByRole('region', { name: '월간 달력' })).toBeInTheDocument();
+  expect(screen.getByRole('region', { name: '주간 달력' })).toBeInTheDocument();
   expect(screen.getByRole('button', { name: '반복 일정' })).toBeInTheDocument();
 
   fireEvent.click(notices);
