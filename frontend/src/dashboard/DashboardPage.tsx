@@ -11,10 +11,11 @@ import {
 } from '../api/calendar';
 import { TodoEditor } from '../todos/TodoEditor';
 import { CALENDAR_DRAG_TYPE, reorderForDateAt, sortItemsForDate } from '../todos/todoScheduling';
+import { CalendarBoard } from './CalendarBoard';
 import {
-  addDaysToDateKey, CalendarBoard, itemsForDate, localDateKey, seoulDateKey,
+  addDaysToDateKey, itemsForDate, localDateKey, seoulDateKey,
   seoulMidnight, startOfWeekKey,
-} from './CalendarBoard';
+} from './calendarDates';
 import { ItemDetail } from './ItemDetail';
 import { TodoLibrary } from './TodoLibrary';
 import { RecurringSchedules } from './RecurringSchedules';

@@ -3,7 +3,7 @@ import type { CalendarItem } from '../api/calendar';
 import {
   CALENDAR_DRAG_TYPE, calendarItemKey, sortItemsForDate,
 } from '../todos/todoScheduling';
-import { seoulDateKey } from './CalendarBoard';
+import { seoulDateKey } from './calendarDates';
 import { deadlineLabel } from './deadline';
 import { useCardAsDragPreview } from './dragPreview';
 import { OverflowTitle } from './OverflowTitle';

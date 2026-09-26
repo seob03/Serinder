@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type DragEvent,
   type KeyboardEvent as ReactKeyboardEvent, type PointerEvent } from 'react';
 import type { CalendarItem, ScheduleInput } from '../api/calendar';
-import { addDaysToDateKey, seoulDateKey } from '../dashboard/CalendarBoard';
+import { addDaysToDateKey, seoulDateKey } from '../dashboard/calendarDates';
 import { ChevronIcon } from '../dashboard/Icons';
 import { ContextHelp } from '../shell/ContextHelp';
 import { useCardAsDragPreview } from '../dashboard/dragPreview';

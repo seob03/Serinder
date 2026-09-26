@@ -1,6 +1,6 @@
 import { useEffect, useState, type DragEvent } from 'react';
 import type { CalendarItem } from '../api/calendar';
-import { addDaysToDateKey, itemsForDate, seoulDateKey } from './CalendarBoard';
+import { addDaysToDateKey, itemsForDate, seoulDateKey } from './calendarDates';
 import { CALENDAR_DRAG_TYPE } from '../todos/todoScheduling';
 import { DayTodoList } from './DayTodoList';
 

@@ -2,7 +2,7 @@ import { useState } from 'react';
 import type { CalendarItem, TodoColor } from '../api/calendar';
 import { DEFAULT_TODO_PALETTE } from '../todos/TodoEditor';
 import { TodoColorPalette } from '../todos/TodoColorPalette';
-import { seoulDateKey } from './CalendarBoard';
+import { seoulDateKey } from './calendarDates';
 import { deadlineLabel } from './deadline';
 
 interface ItemDetailProps {

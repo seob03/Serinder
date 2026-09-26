@@ -5,7 +5,7 @@ import { useCardAsDragPreview } from './dragPreview';
 import { ImportantBadge } from './DayTodoList';
 import { OverflowTitle } from './OverflowTitle';
 import { deadlineLabel } from './deadline';
-import { seoulDateKey } from './CalendarBoard';
+import { seoulDateKey } from './calendarDates';
 
 interface TodoLibraryProps {
   items: CalendarItem[];

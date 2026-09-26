@@ -5,7 +5,7 @@ import { IntegrationsPage } from '../integrations/IntegrationsPage';
 import { NoticesPage } from '../notices/NoticesPage';
 import { SchedulerPage } from '../scheduler/SchedulerPage';
 import { type CalendarMode } from '../dashboard/CalendarModeTabs';
-import { seoulDateKey, startOfWeekKey } from '../dashboard/CalendarBoard';
+import { seoulDateKey, startOfWeekKey } from '../dashboard/calendarDates';
 import { AppRail, type WorkspaceId } from './AppRail';
 
 interface AppShellProps {

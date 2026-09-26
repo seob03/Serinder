@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from 'react';
 import type { CalendarItem, Course, TodoColor, TodoInput } from '../api/calendar';
-import { addDaysToDateKey, seoulDateKey } from '../dashboard/CalendarBoard';
+import { addDaysToDateKey, seoulDateKey } from '../dashboard/calendarDates';
 import { ConfirmDialog } from '../dashboard/ConfirmDialog';
 import { ChevronIcon } from '../dashboard/Icons';
 import { TodoColorPalette } from './TodoColorPalette';

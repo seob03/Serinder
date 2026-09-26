@@ -18,7 +18,7 @@ import {
   type TodoColor,
   type TodoInput,
 } from '../api/calendar';
-import { addDaysToDateKey, seoulDateKey, seoulMidnight, startOfWeekKey } from '../dashboard/CalendarBoard';
+import { addDaysToDateKey, seoulDateKey, seoulMidnight, startOfWeekKey } from '../dashboard/calendarDates';
 import { ItemDetail } from '../dashboard/ItemDetail';
 import { WeeklyItemDialog } from '../dashboard/WeeklyItemDialog';
 import { DEFAULT_TODO_PALETTE, TodoEditor } from '../todos/TodoEditor';

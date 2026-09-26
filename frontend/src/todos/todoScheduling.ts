@@ -1,5 +1,5 @@
 import type { CalendarItem } from '../api/calendar';
-import { addDaysToDateKey, seoulDateKey } from '../dashboard/CalendarBoard';
+import { addDaysToDateKey, seoulDateKey } from '../dashboard/calendarDates';
 
 export const CALENDAR_DRAG_TYPE = 'application/x-serinder-item';
 
