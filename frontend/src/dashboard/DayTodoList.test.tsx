@@ -554,6 +554,7 @@ it('marks a checked Todo card as completed', () => {
   expect(checkbox).toBeChecked();
   expect(checkbox.closest('li')).toHaveClass('is-completed');
   expect(checkbox.parentElement).toHaveClass('todo-complete-control');
+  expect(checkbox.parentElement?.querySelector('svg')).toHaveAttribute('viewBox', '0 0 16 16');
 });
 
 it('shows the course at the left of the title and keeps the deadline at the right', () => {

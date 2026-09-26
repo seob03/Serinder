@@ -257,7 +257,7 @@ export function DayTodoList(props: DayTodoListProps) {
               props.onContextMenu?.(item, event.clientX, event.clientY);
             }}
             onDragStart={(event) => {
-              useCardAsDragPreview(event, 'today-list');
+              useCardAsDragPreview(event, 'today-list calendar-todo-preview');
               draggedKeyRef.current = itemKey;
               measureDragLayout(index);
               event.dataTransfer.effectAllowed = 'move';
@@ -270,7 +270,9 @@ export function DayTodoList(props: DayTodoListProps) {
             <label className="todo-complete-control">
               <input type="checkbox" checked={item.completed} aria-label={`${item.title} 완료`}
                 onChange={() => props.onToggle(item)} />
-              <span aria-hidden="true" />
+              <span aria-hidden="true"><svg viewBox="0 0 16 16">
+                <path d="M3.25 8.25 6.5 11.5 12.75 4.75" />
+              </svg></span>
             </label>
             <button className="today-item-content" type="button" aria-label={`${item.title} 일정 열기`}
               onClick={() => props.onSelect(item)}>

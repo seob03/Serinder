@@ -1310,6 +1310,19 @@ button:disabled {
   pointer-events: none;
 }
 
+.todo-drag-preview-host.calendar-todo-preview .todo-drag-preview-card {
+  align-items: center;
+  padding: 4px 8px;
+  background: #fff;
+  border: 0;
+  border-radius: 4px;
+  box-shadow: 0 8px 22px #17233c1f;
+}
+
+.todo-drag-preview-host.calendar-todo-preview .drag-grip {
+  opacity: 0 !important;
+}
+
 .todo-drag-preview-card .overflow-title-track {
   transform: none !important;
   transition: none !important;
@@ -1354,11 +1367,15 @@ button:disabled {
 }
 
 .today-item .todo-card-leading .course-name {
+  display: inline-flex;
+  align-items: center;
   padding: 0.12rem 0.34rem;
   color: var(--item-color);
   background: color-mix(in srgb, var(--item-color) 10%, white);
   border-radius: 4px;
   font-weight: 650;
+  line-height: 1.2;
+  vertical-align: middle;
 }
 
 .todo-card-leading .overflow-title {
@@ -1368,6 +1385,7 @@ button:disabled {
   min-width: 0;
   overflow: visible;
   white-space: normal;
+  vertical-align: middle;
 }
 
 .todo-card-leading .overflow-title-measure {
@@ -2212,6 +2230,8 @@ button:disabled {
 
 .todo-complete-control>span {
   position: relative;
+  display: inline-grid;
+  place-items: center;
   width: 16px;
   height: 16px;
   background: #fff;
@@ -2220,11 +2240,15 @@ button:disabled {
   transition: background 130ms ease, border-color 130ms ease, box-shadow 130ms ease;
 }
 
-.todo-complete-control>span::after {
-  position: absolute;
-  inset: 0;
-  content: '';
-  background: center / 12px 10px no-repeat url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='10' viewBox='0 0 12 10'%3E%3Cpath d='M1.5 5.2 4.6 8.3 10.5 1.7' fill='none' stroke='%23fff' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+.todo-complete-control svg {
+  display: block;
+  width: 12px;
+  height: 12px;
+  fill: none;
+  stroke: #fff;
+  stroke-width: 2.25;
+  stroke-linecap: round;
+  stroke-linejoin: round;
   opacity: 0;
   transform: scale(0.8);
   transition: opacity 120ms ease, transform 120ms ease;
@@ -2244,7 +2268,7 @@ button:disabled {
   border-color: #2f80ed;
 }
 
-.todo-complete-control>input:checked+span::after {
+.todo-complete-control>input:checked+span svg {
   opacity: 1;
   transform: scale(1);
 }

@@ -132,6 +132,7 @@ it('starts ordering from the whole card while the grip remains a visual hint', (
   expect(preview).toHaveClass('today-item', 'todo-drag-preview-card');
   expect(preview).toHaveStyle({ width: '240px', height: '72px', overflow: 'hidden' });
   expect(previewContext).toContain('todo-drag-preview-host today-list');
+  expect(previewContext).toContain('calendar-todo-preview');
   expect(preview.parentElement).toHaveStyle({
     width: '240px',
     height: '72px',

@@ -66,10 +66,11 @@
 .week-agenda .week-day-header .day-number { width:auto; height:auto; margin:0; padding:0; font-size:15px; border-radius:0; color:var(--color-navy); background:transparent; font-weight:600; }
 .week-agenda .week-day-header .week-add-todo { position:static; width:24px; height:24px; border:1px solid var(--color-border); background:#fff; }
 .week-agenda .today-drop-surface { min-height:60px; }
-.week-agenda .today-list { margin:0; gap:4px; }
-.week-agenda .today-item { grid-template-columns:18px minmax(0,1fr) 16px; min-height:40px; padding:5px 8px; border:0; border-radius:4px; background:transparent; box-shadow:none; }
+.week-agenda .today-list { margin:0; gap:1px; }
+.week-agenda .today-item { grid-template-columns:18px minmax(0,1fr) 16px; align-items:center; min-height:38px; padding:3px 8px; border:0; border-radius:4px; background:transparent; box-shadow:none; }
 .week-agenda .today-item:hover,.week-agenda .today-item:focus-within { background:#f6f7f8; }
 .week-agenda .today-item.is-completed { background:transparent; }
+.week-agenda .today-item.is-completed:hover,.week-agenda .today-item.is-completed:focus-within { background:#f6f7f8; }
 .week-agenda .today-item-content { display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:center; column-gap:10px; min-width:0; }
 .week-agenda .today-item-content .todo-card-leading { grid-column:1; grid-row:1; }
 .week-agenda .today-item-content .todo-card-leading>.overflow-title { display:inline; width:auto; max-width:none; overflow:visible; font-size:14px; font-weight:600; line-height:1.4; white-space:normal; }
@@ -163,9 +164,11 @@
 
 .today-panel .todo-card-leading .overflow-title { display:inline; width:auto; max-width:none; overflow:visible; white-space:normal; }
 .today-panel .todo-card-leading .overflow-title-measure { display:inline; width:auto; min-width:0; max-width:none; white-space:normal; }
+.today-panel .today-list { gap:1px; }
 .today-panel .today-item { padding:7px 8px; border:0; border-radius:4px; background:transparent; box-shadow:none; }
 .today-panel .today-item:hover,.today-panel .today-item:focus-within { background:#f6f7f8; }
 .today-panel .today-item.is-completed { background:transparent; }
+.today-panel .today-item.is-completed:hover,.today-panel .today-item.is-completed:focus-within { background:#f6f7f8; }
 .today-panel .today-item-content { display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:center; column-gap:8px; }
 .today-panel .today-item-content .todo-card-leading { grid-column:1; grid-row:1; }
 .today-panel .today-item-content .todo-card-leading>.overflow-title { overflow:visible; font-size:14px; font-weight:600; line-height:1.4; white-space:normal; }
