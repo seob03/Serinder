@@ -2,6 +2,7 @@ import { afterEach, expect, it } from 'vitest';
 import './app.css';
 import appCss from './app.css?raw';
 import calendarCss from '../dashboard/calendar-refresh.css?raw';
+import schedulerCss from '../scheduler/scheduler-refresh.css?raw';
 
 afterEach(() => document.body.replaceChildren());
 
@@ -9,6 +10,14 @@ it('uses a two-column desktop workspace and a collapsible mobile mini calendar',
   expect(calendarCss).toMatch(/\.dashboard-layout\.calendar-sidebar-free\s*\{[^}]*grid-template-columns:\s*minmax\(0,\s*1fr\)/s);
   expect(calendarCss).toMatch(/\.unified-calendar-workspace\s*\{[^}]*grid-template-columns:\s*280px\s+minmax\(0,\s*1fr\)[^}]*margin:0;/s);
   expect(calendarCss).toMatch(/@media\s*\(max-width:\s*720px\)[\s\S]*\.unified-calendar-workspace\s*\{[^}]*grid-template-columns:\s*1fr/s);
+});
+
+it('keeps calendar navigation visible while the weekly agenda scrolls', () => {
+  expect(calendarCss).toMatch(/\.calendar-workspace-header\s*\{[^}]*position:sticky;[^}]*top:0;[^}]*z-index:40;/s);
+  expect(calendarCss).toMatch(/\.unified-calendar-workspace\s*\{[^}]*gap:32px;/s);
+  expect(calendarCss).toMatch(/\.mini-calendar-panel\s*\{[^}]*position:sticky;[^}]*top:80px;/s);
+  expect(schedulerCss).toMatch(/\.scheduler-page>\.calendar-workspace-header\s*\{[^}]*position:sticky;[^}]*top:0;/s);
+  expect(calendarCss).toMatch(/@media\s*\(max-width:\s*720px\)[\s\S]*\.mini-calendar-panel\s*\{[^}]*position:static;/s);
 });
 
 it('uses text-only today emphasis and a soft band for the visible week', () => {

@@ -1,4 +1,4 @@
-.scheduler-page>.calendar-workspace-header { position:relative; z-index:3; }
+.scheduler-page>.calendar-workspace-header { position:sticky; top:0; z-index:40; }
 .weekly-scheduler .scheduler-week-header { display:flex; justify-content:flex-end; align-items:center; gap:16px; min-height:46px; padding:8px 20px; background:#fff; }
 .scheduler-density { display: flex; gap: 2px; padding: 3px; border: 1px solid var(--color-border); border-radius: 9px; background: var(--color-canvas); }
 .scheduler-density button { padding: 6px 10px; border: 0; border-radius: 6px; background: transparent; color: var(--color-muted); font-size: 12px; cursor: pointer; }
