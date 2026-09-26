@@ -119,12 +119,13 @@ export function WeekBoard(props: WeekBoardProps) {
           }}>
           <header className="week-day-header">
             <span className="week-day-name">{weekdays[index]}요일{key === today ? ' · 오늘' : ''}</span>
-            <div>
+            <div className="week-day-date-row">
               <button className="day-number" type="button"
                 aria-label={`${year}년 ${month}월 ${day}일 선택`}
-                onClick={() => props.onSelectDate(key)}>{month}.{day}</button></div>
-            <button className="week-add-todo" type="button" aria-label={`${year}년 ${month}월 ${day}일 새 할 일`}
-              onClick={() => props.onCreate(key)}>＋</button>
+                onClick={() => props.onSelectDate(key)}>{month}.{day}</button>
+              <button className="week-add-todo" type="button" aria-label={`${year}년 ${month}월 ${day}일 새 할 일`}
+                onClick={() => props.onCreate(key)}>＋</button>
+            </div>
           </header>
           <DayTodoList date={key} items={dayItems} onToggle={props.onToggle}
             draggedItemKey={draggedItemKey} onDraggedItemChange={(itemKey) => {

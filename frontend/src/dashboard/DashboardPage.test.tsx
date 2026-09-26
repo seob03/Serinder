@@ -186,7 +186,10 @@ it('uses the full weekly board for seven checkable day columns with compact add 
   expect(screen.getByRole('button', { name: '캘린더' }).closest('.calendar-workspace-header')).not.toBeNull();
   expect(within(week).getAllByRole('region', { name: /2026년 7월 \d+일 할 일/ })).toHaveLength(7);
   expect(within(week).getByRole('checkbox', { name: '3주차 퀴즈 제출 완료' })).toBeInTheDocument();
-  expect(within(week).getByRole('button', { name: '2026년 7월 14일 새 할 일' })).toHaveClass('week-add-todo');
+  const addButton = within(week).getByRole('button', { name: '2026년 7월 14일 새 할 일' });
+  const dateButton = within(week).getByRole('button', { name: '2026년 7월 14일 선택' });
+  expect(addButton).toHaveClass('week-add-todo');
+  expect(addButton.parentElement).toBe(dateButton.parentElement);
 });
 
 it('opens a centered editor for the date-specific weekly add action', async () => {
