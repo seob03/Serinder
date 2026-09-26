@@ -18,7 +18,7 @@
 .dashboard-layout .dashboard-main>.calendar-workspace-header { margin-inline:-20px; margin-bottom:16px; }
 .dashboard-layout .dashboard-right { padding:80px 16px 20px 0; background:#fff; }
 .dashboard-right .today-panel,.dashboard-right .todo-editor,.dashboard-right .item-detail { background:#fff; border:1px solid var(--color-border); border-radius:12px; box-shadow:none; }
-.unified-calendar-workspace { display:grid; grid-template-columns:280px minmax(0,1fr); align-items:start; gap:24px; width:min(100%,1280px); margin:0 auto; }
+.unified-calendar-workspace { display:grid; grid-template-columns:280px minmax(0,1fr); align-items:start; gap:24px; width:min(100%,1280px); margin:0; }
 .mini-calendar-panel { min-width:0; }
 .mini-calendar { position:sticky; top:16px; padding:14px; border:1px solid var(--color-border); border-radius:10px; background:#fff; }
 .mini-calendar-header { display:flex; align-items:center; justify-content:space-between; gap:10px; margin-bottom:12px; }
@@ -29,12 +29,17 @@
 .mini-calendar-weekdays,.mini-calendar-grid { display:grid; grid-template-columns:repeat(7,minmax(0,1fr)); }
 .mini-calendar-weekdays span { padding:4px 0 7px; color:var(--color-muted); text-align:center; font-size:11px; font-weight:600; }
 .mini-calendar-grid [role='gridcell'] { display:grid; place-items:center; }
+.mini-calendar-grid [role='gridcell'].is-visible-week { background:#f3f3f5; animation:mini-week-enter 180ms ease-out; }
+.mini-calendar-grid [role='gridcell'].is-visible-week.is-week-start { border-radius:8px 0 0 8px; }
+.mini-calendar-grid [role='gridcell'].is-visible-week.is-week-end { border-radius:0 8px 8px 0; }
 .mini-calendar-grid button { position:relative; display:grid; place-items:center; width:32px; height:32px; padding:0; border:0; border-radius:8px; background:transparent; color:var(--color-navy); font-size:12px; }
 .mini-calendar-grid button:hover { background:#f7f3f4; }
 .mini-calendar-grid button.outside-month { color:#b8bac2; }
 .mini-calendar-grid button[aria-pressed='true'] { background:#fff; color:#713447; font-weight:700; box-shadow:inset 0 0 0 1px #c7a5af; }
-.mini-calendar-grid button.is-today { box-shadow:inset 0 0 0 1px #a86d7d; }
+.mini-calendar-grid button.is-today { background:transparent; color:#7b2336; font-weight:700; box-shadow:none; }
 .mini-calendar-grid button small { position:absolute; right:2px; bottom:1px; display:grid; place-items:center; min-width:12px; height:12px; padding:0 2px; border-radius:999px; background:#f0f1f3; color:#6f7480; font-size:8px; font-weight:700; line-height:1; }
+@keyframes mini-week-enter { from { background-color:transparent; } to { background-color:#f3f3f5; } }
+@media(prefers-reduced-motion:reduce) { .mini-calendar-grid [role='gridcell'].is-visible-week { animation:none; } }
 .mini-calendar-toggle { display:none; width:100%; min-height:40px; padding:9px 12px; border:1px solid var(--color-border); border-radius:9px; background:#fff; color:var(--color-navy); font-size:13px; font-weight:600; text-align:left; }
 .weekly-focus .dashboard-main { padding:0 20px 20px; overflow:auto; background:#fff; }
 .week-agenda { width:100%; min-width:0; min-height:0; margin:0; background:#fff; }

@@ -572,7 +572,7 @@ export function DashboardPage({ onModeChange, weekStart: controlledWeekStart,
         </button>}
         <div id="mini-calendar-panel" className="mini-calendar-panel"
           data-open={!compactCalendar || miniCalendarOpen}>
-          <MiniCalendar month={month} items={items} selectedDate={selectedDate}
+          <MiniCalendar month={month} items={items} selectedDate={selectedDate} visibleWeekStart={weekStart}
             onPrevious={() => setMonth(new Date(month.getFullYear(), month.getMonth() - 1, 1))}
             onNext={() => setMonth(new Date(month.getFullYear(), month.getMonth() + 1, 1))}
             onToday={() => {

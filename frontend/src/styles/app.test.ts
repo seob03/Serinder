@@ -7,8 +7,15 @@ afterEach(() => document.body.replaceChildren());
 
 it('uses a two-column desktop workspace and a collapsible mobile mini calendar', () => {
   expect(calendarCss).toMatch(/\.dashboard-layout\.calendar-sidebar-free\s*\{[^}]*grid-template-columns:\s*minmax\(0,\s*1fr\)/s);
-  expect(calendarCss).toMatch(/\.unified-calendar-workspace\s*\{[^}]*grid-template-columns:\s*280px\s+minmax\(0,\s*1fr\)/s);
+  expect(calendarCss).toMatch(/\.unified-calendar-workspace\s*\{[^}]*grid-template-columns:\s*280px\s+minmax\(0,\s*1fr\)[^}]*margin:0;/s);
   expect(calendarCss).toMatch(/@media\s*\(max-width:\s*720px\)[\s\S]*\.unified-calendar-workspace\s*\{[^}]*grid-template-columns:\s*1fr/s);
+});
+
+it('uses text-only today emphasis and a soft band for the visible week', () => {
+  expect(calendarCss).toMatch(/\.mini-calendar-grid button\.is-today\s*\{[^}]*background:transparent;[^}]*color:#7b2336;[^}]*font-weight:700;[^}]*box-shadow:none/s);
+  expect(calendarCss).toMatch(/\.mini-calendar-grid \[role='gridcell'\]\.is-visible-week\s*\{[^}]*background:#f3f3f5;[^}]*animation:mini-week-enter 180ms/s);
+  expect(calendarCss).toMatch(/\.is-visible-week\.is-week-start\s*\{[^}]*border-radius:8px 0 0 8px/s);
+  expect(calendarCss).toMatch(/\.is-visible-week\.is-week-end\s*\{[^}]*border-radius:0 8px 8px 0/s);
 });
 
 it('uses restrained line and type cues for selected calendar dates', () => {

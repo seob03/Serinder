@@ -1,10 +1,11 @@
 import type { CalendarItem } from '../api/calendar';
-import { itemsForDate, localDateKey, monthCells, seoulDateKey } from './calendarDates';
+import { addDaysToDateKey, itemsForDate, localDateKey, monthCells, seoulDateKey } from './calendarDates';
 
 interface MiniCalendarProps {
   month: Date;
   items: CalendarItem[];
   selectedDate: string | null;
+  visibleWeekStart: string;
   onPrevious(): void;
   onNext(): void;
   onToday(): void;
@@ -17,6 +18,7 @@ export function MiniCalendar(props: MiniCalendarProps) {
   const { month, items, selectedDate } = props;
   const cells = monthCells(month);
   const today = seoulDateKey(new Date().toISOString());
+  const visibleWeekEnd = addDaysToDateKey(props.visibleWeekStart, 6);
   const label = `${month.getFullYear()}년 ${month.getMonth() + 1}월`;
 
   return <section className="mini-calendar" aria-label="날짜 탐색">
@@ -36,7 +38,13 @@ export function MiniCalendar(props: MiniCalendarProps) {
         const key = localDateKey(date);
         const count = itemsForDate(items, key).length;
         const outside = date.getMonth() !== month.getMonth();
-        return <div role="gridcell" key={key}>
+        const inVisibleWeek = key >= props.visibleWeekStart && key <= visibleWeekEnd;
+        const cellClassName = [
+          inVisibleWeek && 'is-visible-week',
+          key === props.visibleWeekStart && 'is-week-start',
+          key === visibleWeekEnd && 'is-week-end',
+        ].filter(Boolean).join(' ');
+        return <div role="gridcell" key={key} className={cellClassName}>
           <button type="button"
             className={`${outside ? 'outside-month ' : ''}${key === today ? 'is-today' : ''}`.trim()}
             aria-label={`${date.getFullYear()}년 ${date.getMonth() + 1}월 ${date.getDate()}일, ${count ? `일정 ${count}개` : '일정 없음'}`}

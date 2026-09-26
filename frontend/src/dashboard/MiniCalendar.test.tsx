@@ -16,7 +16,7 @@ function todo(overrides: Partial<CalendarItem>): CalendarItem {
 
 it('shows counts without Todo titles and selects an adjacent-month date', () => {
   const onSelectDate = vi.fn();
-  render(<MiniCalendar month={new Date(2026, 8, 1)} selectedDate="2026-09-22"
+  render(<MiniCalendar month={new Date(2026, 8, 1)} selectedDate="2026-09-22" visibleWeekStart="2026-09-20"
     items={[todo({ id: 'one', title: '긴 과제 제목' })]}
     onPrevious={vi.fn()} onNext={vi.fn()} onToday={vi.fn()} onSelectDate={onSelectDate} />);
 
@@ -24,6 +24,12 @@ it('shows counts without Todo titles and selects an adjacent-month date', () => 
   expect(screen.queryByText('긴 과제 제목')).not.toBeInTheDocument();
   expect(screen.getByRole('button', { name: '2026년 9월 22일, 일정 1개' }))
     .toHaveAttribute('aria-pressed', 'true');
+  expect(screen.getByRole('button', { name: '2026년 9월 20일, 일정 없음' }).parentElement)
+    .toHaveClass('is-visible-week', 'is-week-start');
+  expect(screen.getByRole('button', { name: '2026년 9월 26일, 일정 없음' }).parentElement)
+    .toHaveClass('is-visible-week', 'is-week-end');
+  expect(screen.getByRole('button', { name: '2026년 9월 27일, 일정 없음' }).parentElement)
+    .not.toHaveClass('is-visible-week');
 
   fireEvent.click(screen.getByRole('button', { name: '2026년 10월 1일, 일정 없음' }));
   expect(onSelectDate).toHaveBeenCalledWith('2026-10-01');
