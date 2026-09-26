@@ -6,7 +6,7 @@ import {
 import { CalendarIcon, NoticeIcon } from '../dashboard/Icons';
 import { EcampusSyncDialog, type EcampusSyncMode } from '../import/EcampusSyncDialog';
 
-export function IntegrationsPage({ railControl }: { railControl?: ReactNode } = {}) {
+export function IntegrationsPage() {
   const [subscription, setSubscription] = useState<CalendarSubscription>({ configured: false });
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -36,7 +36,6 @@ export function IntegrationsPage({ railControl }: { railControl?: ReactNode } = 
   return <div className="workspace-layout integrations-workspace">
     <main className="workspace-main integrations-main">
       <header className="workspace-page-header">
-        {railControl}
         <div>
           <h1>연동 관리</h1>
           <p>일정은 자동으로, AI가 참고할 학습 자료는 필요할 때 가져오세요.</p>

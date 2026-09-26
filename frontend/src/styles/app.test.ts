@@ -631,8 +631,8 @@ it('lays out the global rail, contextual panel, and workspace as separate layers
 
   expect(getComputedStyle(document.querySelector('.serinder-shell')!).display).toBe('grid');
   expect(getComputedStyle(document.querySelector('.serinder-shell')!).gridTemplateColumns)
-    .toBe('0 minmax(0, 1fr)');
-  expect(getComputedStyle(document.querySelector('.app-rail')!).position).toBe('fixed');
+    .toBe('5rem minmax(0, 1fr)');
+  expect(getComputedStyle(document.querySelector('.app-rail')!).position).toBe('sticky');
   expect(getComputedStyle(document.querySelector('.app-rail')!).height).toBe('100vh');
   expect(getComputedStyle(document.querySelector('.serinder-workspace')!).gridColumnStart).toBe('2');
   expect(getComputedStyle(document.querySelector('.workspace-layout')!).gridTemplateColumns)
@@ -640,25 +640,25 @@ it('lays out the global rail, contextual panel, and workspace as separate layers
   expect(getComputedStyle(document.querySelector('.notice-content-grid')!).display).toBe('grid');
 });
 
-it('expands the workspace only when the global menu is pinned and exposes a slim left-edge trigger', () => {
+it('uses a fixed modern rail without legacy visibility controls', () => {
   document.body.innerHTML = `
-    <div class="serinder-shell" data-rail-pinned="false" data-rail-visible="false">
-      <div class="app-rail-layer"><button class="app-rail-reveal-zone"></button><aside class="app-rail"></aside></div>
-      <div class="serinder-workspace"><aside class="workspace-context-panel"><button class="rail-visibility-toggle"></button></aside></div>
+    <div class="serinder-shell">
+      <aside class="app-rail"><nav><button class="app-rail-button" aria-current="page"></button></nav></aside>
+      <div class="serinder-workspace"></div>
     </div>`;
 
   const shell = document.querySelector('.serinder-shell')!;
   const rail = getComputedStyle(document.querySelector('.app-rail')!);
-  const trigger = getComputedStyle(document.querySelector('.app-rail-reveal-zone')!);
-  const toggle = getComputedStyle(document.querySelector('.rail-visibility-toggle')!);
-  expect(rail.transform).not.toBe('none');
-  expect(trigger.width).toBe('0.5rem');
-  expect(toggle.position).toBe('absolute');
-  expect(toggle.pointerEvents).toBe('auto');
-
-  shell.setAttribute('data-rail-pinned', 'true');
-  expect(getComputedStyle(shell).gridTemplateColumns).toBe('4.75rem minmax(0, 1fr)');
-  expect(getComputedStyle(document.querySelector('.app-rail')!).transform).toBe('translateX(0)');
+  const active = getComputedStyle(document.querySelector('.app-rail-button')!);
+  expect(getComputedStyle(shell).gridTemplateColumns).toBe('5rem minmax(0, 1fr)');
+  expect(rail.width).toBe('5rem');
+  expect(['', 'none']).toContain(rail.transform);
+  expect(rail.pointerEvents).not.toBe('none');
+  expect(parseFloat(active.borderTopWidth || '0')).toBe(0);
+  expect(active.backgroundColor).not.toBe('rgba(0, 0, 0, 0)');
+  expect(appCss).not.toContain('.app-rail-reveal-zone');
+  expect(appCss).not.toContain('.rail-visibility-toggle');
+  expect(appCss).not.toContain("data-rail-pinned");
 });
 
 it('scales the weekly drag grip down and gives library titles a compact size', () => {
@@ -723,7 +723,7 @@ it('centers the monochrome SVG mark directly on the burgundy rail', () => {
 
   const mark = getComputedStyle(document.querySelector('.app-rail-brand > span')!);
   const image = getComputedStyle(document.querySelector('.app-rail-brand > span img')!);
-  expect(appCss).toMatch(/\.app-rail-brand\s*\{[^}]*gap:\s*0\.08rem;/s);
+  expect(appCss).toMatch(/\.app-rail-brand\s*\{[^}]*gap:\s*0\.1rem;/s);
   expect(mark.backgroundColor).toBe('rgba(0, 0, 0, 0)');
   expect(appCss).toMatch(/\.app-rail-brand>span\s*\{[^}]*background:\s*transparent;[^}]*border:\s*0;/s);
   expect(image.display).toBe('block');

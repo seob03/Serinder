@@ -1,13 +1,12 @@
-import { useState, type ReactNode } from 'react';
+import { useState } from 'react';
 import { LangGraphAgentChat } from './LangGraphAgentChat';
 import { ContextHelp } from '../shell/ContextHelp';
 
-export function AgentPage({ railControl }: { railControl?: ReactNode } = {}) {
+export function AgentPage() {
   const [threadSidebarMount, setThreadSidebarMount] = useState<HTMLDivElement | null>(null);
 
   return <div className="workspace-layout agent-workspace">
     <aside className="workspace-context-panel agent-context" aria-label="AI 작업 안내">
-      {railControl}
       <header className="context-panel-header">
         <div className="context-eyebrow-row">
           <p className="eyebrow">AI WORKSPACE</p>

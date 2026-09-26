@@ -14,7 +14,6 @@ interface AppRailProps {
   onNavigate(workspace: WorkspaceId): void;
   userEmail: string;
   onLogout(): Promise<void> | void;
-  hidden?: boolean;
 }
 
 const PRIMARY_ITEMS: { id: WorkspaceId; label: string; icon: ReactNode }[] = [
@@ -23,8 +22,8 @@ const PRIMARY_ITEMS: { id: WorkspaceId; label: string; icon: ReactNode }[] = [
   { id: 'agent', label: 'Serinder AI', icon: <AiIcon /> },
 ];
 
-export function AppRail({ activeWorkspace, onNavigate, userEmail, onLogout, hidden = false }: AppRailProps) {
-  return <aside className="app-rail" aria-hidden={hidden} inert={hidden ? true : undefined}>
+export function AppRail({ activeWorkspace, onNavigate, userEmail, onLogout }: AppRailProps) {
+  return <aside className="app-rail">
     <div className="app-rail-brand" aria-label="Serinder">
       <span aria-hidden="true">
         <img src="/serinder-logo.svg" alt="" />

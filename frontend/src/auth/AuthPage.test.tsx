@@ -42,7 +42,6 @@ it('restores an authenticated session through /api/auth/me', async () => {
   render(<App />);
 
   expect(await screen.findByRole('region', { name: '주간 달력' })).toBeInTheDocument();
-  fireEvent.pointerEnter(screen.getByLabelText('공통 메뉴바 열기'));
   fireEvent.click(screen.getByRole('button', { name: '내정보 열기' }));
   expect(screen.getByText('student@example.com')).toBeInTheDocument();
 });
@@ -147,7 +146,6 @@ it('logs out with CSRF and returns to the login form', async () => {
 
   render(<App />);
   await screen.findByRole('region', { name: '주간 달력' });
-  fireEvent.pointerEnter(screen.getByLabelText('공통 메뉴바 열기'));
   fireEvent.click(await screen.findByRole('button', { name: '내정보 열기' }));
   fireEvent.click(screen.getByRole('menuitem', { name: '로그아웃' }));
 

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   createLibraryTodo, createRecurringSchedule, createTodo, createTodoColor,
   deleteRecurringSchedule, deleteTodo, deleteTodoColor,
@@ -32,11 +32,10 @@ interface DashboardPageProps {
   onModeChange?(mode: CalendarMode): void;
   weekStart?: string;
   onWeekStartChange?(weekStart: string): void;
-  railControl?: ReactNode;
 }
 
 export function DashboardPage({ onModeChange, weekStart: controlledWeekStart,
-  onWeekStartChange, railControl }: DashboardPageProps = {}) {
+  onWeekStartChange }: DashboardPageProps = {}) {
   const today = useMemo(() => new Date(), []);
   const todayKey = useMemo(() => seoulDateKey(today.toISOString()), [today]);
   const [month, setMonth] = useState(() => dateFromKey(`${todayKey.slice(0, 7)}-01`));
@@ -542,7 +541,7 @@ export function DashboardPage({ onModeChange, weekStart: controlledWeekStart,
 
   return <><div className="dashboard-layout calendar-sidebar-free unified-calendar-layout">
     <main className="dashboard-main">
-      <CalendarWorkspaceHeader mode="calendar" onModeChange={changeCalendarMode} railControl={railControl}
+      <CalendarWorkspaceHeader mode="calendar" onModeChange={changeCalendarMode}
         context={<WeekNavigator label={weekRangeLabel(weekStart, addDaysToDateKey(weekStart, 6))}
           onPrevious={() => moveWeek(-7)}
           onCurrent={() => selectCalendarDate(todayKey, true)}

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   createTodoColor,
   deleteTodo,
@@ -33,11 +33,10 @@ interface SchedulerPageProps {
   onModeChange(mode: CalendarMode): void;
   weekStart?: string;
   onWeekStartChange?(weekStart: string): void;
-  railControl?: ReactNode;
 }
 
 export function SchedulerPage({ mode, onModeChange, weekStart: controlledWeekStart,
-  onWeekStartChange, railControl }: SchedulerPageProps) {
+  onWeekStartChange }: SchedulerPageProps) {
   const [internalWeekStart, setInternalWeekStart] = useState(() =>
     startOfWeekKey(seoulDateKey(new Date().toISOString())));
   const weekStart = controlledWeekStart ?? internalWeekStart;
@@ -167,7 +166,7 @@ export function SchedulerPage({ mode, onModeChange, weekStart: controlledWeekSta
   }
 
   return <><main className="scheduler-page">
-    <CalendarWorkspaceHeader mode={mode} onModeChange={onModeChange} railControl={railControl}
+    <CalendarWorkspaceHeader mode={mode} onModeChange={onModeChange}
       context={<WeekNavigator label={weekRangeLabel(weekDates[0], weekDates[6])}
         onPrevious={() => changeWeekStart(addDaysToDateKey(weekStart, -7))}
         onCurrent={() => changeWeekStart(startOfWeekKey(seoulDateKey(new Date().toISOString())))}
