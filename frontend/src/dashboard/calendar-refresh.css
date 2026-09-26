@@ -75,7 +75,7 @@
 .week-agenda .overflow-title-measure { display:block; width:max-content; min-width:100%; max-width:none; white-space:nowrap; font-weight:inherit; }
 .week-agenda .today-item-content .todo-card-meta { grid-column:2; grid-row:1; display:flex; align-items:center; gap:8px; justify-self:end; min-width:0; white-space:nowrap; }
 .week-agenda .today-item-content .course-name,.week-agenda .today-item-content .deadline-status { font-size:12px; font-weight:400; }
-.week-agenda .today-item-content .course-name { max-width:130px; overflow:hidden; color:#9296a0; text-overflow:ellipsis; white-space:nowrap; }
+.week-agenda .today-item-content .course-name { color:#9296a0; }
 .week-agenda .drag-grip { opacity:0; width:16px; font-size:16px; }
 .week-agenda .today-item:hover .drag-grip,.week-agenda .today-item:focus-within .drag-grip { opacity:.5; }
 .week-agenda .empty-day { margin:0; padding:14px; font-size:13px; color:var(--color-muted); }
@@ -134,7 +134,7 @@
 .todo-library-flat-list>li { position:relative; border-radius:5px; }
 .todo-library-flat-list .library-todo-content { grid-template-columns:minmax(0,1fr) auto; align-items:center; column-gap:8px; }
 .todo-library-flat-list .todo-card-meta { display:flex; align-items:center; justify-self:end; gap:7px; }
-.todo-library-flat-list .course-name { max-width:110px; overflow:hidden; color:#9296a0; text-overflow:ellipsis; white-space:nowrap; }
+.todo-library-flat-list .course-name { color:#9296a0; }
 .recurring-schedules { margin:0; padding:0; border:0; background:transparent; box-shadow:none; }
 .recurring-drawer-heading { margin-bottom:14px; }
 .recurring-schedules>.recurring-add-card { width:100%; margin-bottom:12px; }

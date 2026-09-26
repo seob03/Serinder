@@ -42,6 +42,13 @@ it('keeps agenda date typography identical with or without Todos', () => {
   expect(calendarCss).not.toMatch(/\.week-agenda \.week-day\.is-empty \.week-day-header \.day-number/);
 });
 
+it('wraps long course names instead of truncating them', () => {
+  expect(appCss).toMatch(/\.todo-card-leading \.course-name\s*\{[^}]*max-width:\s*40%;[^}]*overflow:\s*visible;[^}]*white-space:\s*normal;[^}]*overflow-wrap:\s*anywhere;/s);
+  expect(appCss).toMatch(/\.scheduler-unplanned-card span\s*\{[^}]*max-width:\s*40%;[^}]*overflow:\s*visible;[^}]*white-space:\s*normal;[^}]*overflow-wrap:\s*anywhere;/s);
+  expect(calendarCss).not.toMatch(/\.week-agenda \.today-item-content \.course-name\s*\{[^}]*(?:text-overflow:\s*ellipsis|max-width:\s*130px)/s);
+  expect(calendarCss).not.toMatch(/\.todo-library-flat-list \.course-name\s*\{[^}]*(?:text-overflow:\s*ellipsis|max-width:\s*110px)/s);
+});
+
 it('aligns detail checkbox labels inline beside their text', () => {
   const detail = document.createElement('section');
   detail.className = 'item-detail';
