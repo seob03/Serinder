@@ -61,8 +61,8 @@
 .week-agenda .week-day-header .day-number { width:auto; height:auto; margin:0; padding:0; font-size:15px; border-radius:0; color:var(--color-navy); background:transparent; font-weight:600; }
 .week-agenda .week-day-header .week-add-todo { position:static; width:24px; height:24px; border:1px solid var(--color-border); background:#fff; }
 .week-agenda .today-drop-surface { min-height:60px; }
-.week-agenda .today-list { margin:0; gap:6px; }
-.week-agenda .today-item { grid-template-columns:18px minmax(0,1fr) 16px; min-height:50px; padding:8px 12px; border-radius:7px; border:1px solid var(--color-border); border-left:3px solid var(--item-color); background:#fff; box-shadow:none; }
+.week-agenda .today-list { margin:0; gap:4px; }
+.week-agenda .today-item { grid-template-columns:18px minmax(0,1fr) 16px; min-height:46px; padding:6px 12px; border-radius:7px; border:1px solid var(--color-border); border-left:3px solid var(--item-color); background:#fff; box-shadow:none; }
 .week-agenda .today-item-content { display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:center; column-gap:10px; min-width:0; }
 .week-agenda .today-item-content>.overflow-title:first-child { grid-column:1; grid-row:1; overflow:hidden; font-size:14px; font-weight:600; line-height:1.4; white-space:nowrap; }
 .week-agenda .overflow-title { display:block; width:100%; max-width:100%; overflow:hidden; white-space:nowrap; }
