@@ -2329,6 +2329,10 @@ button:disabled {
   pointer-events: none;
 }
 
+.today-item.is-completed .todo-card-leading:has(.course-name)::after {
+  left: 0.34rem;
+}
+
 .today-item.is-completed .deadline-status {
   color: #a0a4ab;
 }

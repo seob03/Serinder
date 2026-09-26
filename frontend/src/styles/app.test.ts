@@ -58,6 +58,7 @@ it('uses a custom completion control and a subdued completed-card state', () => 
   expect(appCss).toMatch(/\.todo-complete-control svg\s*\{[^}]*display:\s*block;[^}]*width:\s*12px;[^}]*height:\s*12px;/s);
   expect(appCss).toMatch(/\.today-item\.is-completed\s*\{[^}]*background:\s*transparent;/s);
   expect(appCss).toMatch(/\.today-item\.is-completed \.todo-card-leading::after\s*\{[^}]*left:\s*0;[^}]*right:\s*0;[^}]*top:\s*50%;[^}]*background:\s*#9da1a8;/s);
+  expect(appCss).toMatch(/\.today-item\.is-completed \.todo-card-leading:has\(\.course-name\)::after\s*\{[^}]*left:\s*0\.34rem;/s);
   expect(appCss).not.toMatch(/\.today-item\.is-completed \.overflow-title-measure\s*\{[^}]*text-decoration:\s*line-through;/s);
   expect(appCss).not.toMatch(/\.today-item\.is-completed \.course-name\s*\{[^}]*text-decoration:\s*line-through;/s);
 });
