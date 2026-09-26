@@ -60,6 +60,10 @@ it('opens Todo insertion gaps to roughly one full card height', () => {
 
   expect(getComputedStyle(document.querySelector('.today-drop-slot')!).height)
     .toContain('--drag-card-height');
+  expect(getComputedStyle(document.querySelector('.today-drop-slot')!).backgroundColor)
+    .toBe('rgb(250, 246, 247)');
+  expect(parseFloat(getComputedStyle(document.querySelector('.today-drop-slot')!).borderRadius))
+    .toBeGreaterThan(0);
   expect(getComputedStyle(document.querySelector('.library-drop-slot')!).minHeight).toBe('0');
 });
 

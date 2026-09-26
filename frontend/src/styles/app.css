@@ -2300,9 +2300,9 @@ button:disabled {
 .today-drop-slot[data-active='true'],
 .today-drop-slot[data-gap-open='true'] {
   height: var(--drag-card-height, 4.25rem);
-  background: transparent;
+  background: #faf6f7;
   border: 0;
-  border-radius: 0;
+  border-radius: 0.5rem;
   opacity: 1;
 }
 
@@ -2319,10 +2319,10 @@ button:disabled {
 .today-drop-slot span {
   padding: 0.42rem 0.72rem;
   color: #6f3342;
-  background: #f6f2f3f2;
-  border: 1px solid #ddcbd0;
+  background: #fffffff2;
+  border: 1px solid #e4d6da;
   border-radius: 999px;
-  box-shadow: 0 4px 12px #17233c14;
+  box-shadow: 0 4px 12px #7b233610;
   font-size: 0.66rem;
   font-weight: 800;
   pointer-events: none;
