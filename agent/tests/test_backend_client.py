@@ -189,6 +189,5 @@ async def test_date_only_move_uses_placement_endpoint_without_start():
     assert request.url.path == "/api/calendar-items/PERSONAL_TODO/todo-1/placement"
     assert json.loads(request.content) == {
         "scheduledDate": "2026-09-25",
-        "folderId": None,
         "displayOrder": 0,
     }
