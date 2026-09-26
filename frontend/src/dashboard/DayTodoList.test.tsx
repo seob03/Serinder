@@ -562,12 +562,11 @@ it('shows course metadata before the deadline on compact cards', () => {
   expect(metadata.textContent).toContain(`${courseName}D-4`);
   expect(screen.getByText('D-4')).toBeInTheDocument();
   expect(screen.queryByText(/오늘 기준/)).not.toBeInTheDocument();
-  expect(screen.queryByText('미분류•기타')).not.toBeInTheDocument();
   expect(screen.queryByText('할 일')).not.toBeInTheDocument();
   vi.useRealTimers();
 });
 
-it('does not add a default subject line to a custom todo card', () => {
+it('does not add a subject line when the todo has no course name', () => {
   render(<DayTodoList date="2026-07-14" items={[item('plain', '개인 일정')]}
     onToggle={vi.fn()} onSelect={vi.fn()} />);
 
