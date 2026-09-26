@@ -49,11 +49,13 @@ interface DropPreview {
 export function WeeklyScheduler(props: WeeklySchedulerProps) {
   const [density, setDensity] = useState<'compact' | 'comfortable'>('compact');
   const slotHeight = density === 'compact' ? 36 : 54;
+  const [isMobile, setIsMobile] = useState(() => window.innerWidth <= 720);
   const [shelfOpen, setShelfOpen] = useState(() => window.innerWidth > 720);
   useEffect(() => {
     const update = () => {
       const mobile = window.innerWidth <= 720;
-      if (mobile) setShelfOpen(false);
+      setIsMobile(mobile);
+      setShelfOpen(!mobile);
     };
     window.addEventListener('resize', update);
     return () => window.removeEventListener('resize', update);
@@ -141,16 +143,20 @@ export function WeeklyScheduler(props: WeeklySchedulerProps) {
         if (item?.plannedStartAt) props.onUpdatePlan(item, { plannedStartAt: null, plannedEndAt: null });
         finishDrag();
       }}>
-      <button type="button" className="scheduler-shelf-toggle"
-        aria-label={`시간 미지정 선반 ${shelfOpen ? '닫기' : '열기'}`}
-        aria-controls="scheduler-unplanned-shelf" aria-expanded={shelfOpen}
-        onClick={() => setShelfOpen((open) => !open)}>
-        <span><strong>시간 미지정</strong><em>{unplanned.length}</em></span>
-        <small>{shelfOpen ? '접기' : '펼치기'}</small>
-      </button>
+      {isMobile
+        ? <button type="button" className="scheduler-shelf-toggle"
+          aria-label={`시간 미지정 선반 ${shelfOpen ? '닫기' : '열기'}`}
+          aria-controls="scheduler-unplanned-shelf" aria-expanded={shelfOpen}
+          onClick={() => setShelfOpen((open) => !open)}>
+          <span><strong>시간 미지정</strong><em>{unplanned.length}</em></span>
+          <small>{shelfOpen ? '접기' : '펼치기'}</small>
+        </button>
+        : <header className="scheduler-shelf-heading">
+          <div><p>TO PLAN</p><h2>시간 미지정</h2></div><span>{unplanned.length}</span>
+        </header>}
 
       {shelfOpen ? <>
-        <h2 className="visually-hidden">시간 미지정</h2>
+        {isMobile && <h2 className="visually-hidden">시간 미지정</h2>}
         <div className="scheduler-unplanned-list">
           {props.loading && <p className="scheduler-state">불러오는 중…</p>}
           {!props.loading && groupedUnplanned.length === 0

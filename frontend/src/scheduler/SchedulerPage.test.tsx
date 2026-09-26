@@ -193,7 +193,7 @@ it('does not open the Todo editor after resizing a timetable block', async () =>
   expect(screen.getByRole('dialog', { name: '시간표 할 일 상세보기' })).toBeInTheDocument();
 });
 
-it('collapses the time-unspecified shelf and uses week-neutral empty copy', async () => {
+it('keeps the desktop time-unspecified column visible with week-neutral empty copy', async () => {
   vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
     const request = new Request(input);
     if (new URL(request.url).pathname === '/api/auth/csrf') return new Response(null, { status: 204 });
@@ -203,9 +203,8 @@ it('collapses the time-unspecified shelf and uses week-neutral empty copy', asyn
 
   render(<SchedulerPage mode="placement" onModeChange={vi.fn()} />);
   expect(await screen.findByText('이 주의 Todo를 모두 배치했어요.')).toBeInTheDocument();
-  fireEvent.click(screen.getByRole('button', { name: '시간 미지정 선반 닫기' }));
-  expect(screen.queryByRole('heading', { name: '시간 미지정' })).not.toBeInTheDocument();
-  expect(screen.getByRole('button', { name: '시간 미지정 선반 열기' })).toBeInTheDocument();
+  expect(screen.getByRole('heading', { name: '시간 미지정' })).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: '시간 미지정 선반 닫기' })).not.toBeInTheDocument();
 });
 
 it('keeps week navigation click-only while a Todo is being dragged', async () => {
