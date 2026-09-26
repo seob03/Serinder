@@ -4,7 +4,7 @@ import type { CalendarItem, ScheduleInput } from '../api/calendar';
 import { addDaysToDateKey, seoulDateKey } from '../dashboard/calendarDates';
 import { useCardAsDragPreview } from '../dashboard/dragPreview';
 import { visibleCourseName } from '../dashboard/courseLabel';
-import { CALENDAR_DRAG_TYPE } from '../todos/todoScheduling';
+import { CALENDAR_DRAG_TYPE, calendarItemKey } from '../todos/todoScheduling';
 import {
   buildPlan,
   ddayLabel,
@@ -65,18 +65,32 @@ export function WeeklyScheduler(props: WeeklySchedulerProps) {
   const [shelfActive, setShelfActive] = useState(false);
   const [dropPreview, setDropPreview] = useState<DropPreview | null>(null);
   const today = seoulDateKey(new Date().toISOString());
-  const planned = props.items.filter((item) => !item.inLibrary && item.plannedStartAt && item.plannedEndAt);
-  const unplanned = props.items.filter((item) => !item.inLibrary && (!item.plannedStartAt || !item.plannedEndAt));
-
-  const groupedUnplanned = useMemo(() => props.weekDates.map((date) => ({
-    date,
-    items: unplanned.filter((item) => (item.scheduledDate ?? seoulDateKey(item.startsAt)) === date),
-  })).filter((group) => group.items.length), [props.weekDates, unplanned]);
+  const { unplanned, groupedUnplanned, plannedByDate } = useMemo(() => {
+    const unplannedItems: CalendarItem[] = [];
+    const plannedGroups = new Map(props.weekDates.map((date) => [date, [] as CalendarItem[]]));
+    const unplannedGroups = new Map(props.weekDates.map((date) => [date, [] as CalendarItem[]]));
+    for (const item of props.items) {
+      if (item.inLibrary) continue;
+      if (item.plannedStartAt && item.plannedEndAt) {
+        plannedGroups.get(seoulDateKey(item.plannedStartAt))?.push(item);
+      } else {
+        unplannedItems.push(item);
+        unplannedGroups.get(item.scheduledDate ?? seoulDateKey(item.startsAt))?.push(item);
+      }
+    }
+    return {
+      unplanned: unplannedItems,
+      plannedByDate: plannedGroups,
+      groupedUnplanned: props.weekDates.map((date) => ({
+        date, items: unplannedGroups.get(date) ?? [],
+      })).filter((group) => group.items.length),
+    };
+  }, [props.items, props.weekDates]);
 
   const findDragged = (event: DragEvent) => {
     const key = event.dataTransfer.getData(DRAG_TYPE) || event.dataTransfer.getData(CALENDAR_DRAG_TYPE)
       || dragStateRef.current?.key;
-    return props.items.find((item) => itemKey(item) === key) ?? dragStateRef.current?.item;
+    return props.items.find((item) => calendarItemKey(item) === key) ?? dragStateRef.current?.item;
   };
 
   function beginDrag(item: CalendarItem, event: DragEvent<HTMLElement>, fromGrid: boolean) {
@@ -88,7 +102,7 @@ export function WeeklyScheduler(props: WeeklySchedulerProps) {
       ? Math.max(0, Math.min(rect.height, event.clientY - rect.top))
       : 0;
     const next = {
-      key: itemKey(item), duration,
+      key: calendarItemKey(item), duration,
       grabOffsetMinutes: pointerOffset / slotHeight * SCHEDULER_SLOT_MINUTES,
       fromGrid,
       item,
@@ -121,7 +135,7 @@ export function WeeklyScheduler(props: WeeklySchedulerProps) {
     onDragStart={(event) => {
       if (dragStateRef.current) return;
       const key = event.dataTransfer.getData(CALENDAR_DRAG_TYPE);
-      const item = props.items.find((candidate) => itemKey(candidate) === key);
+      const item = props.items.find((candidate) => calendarItemKey(candidate) === key);
       if (!item) return;
       const next = { key, duration: SCHEDULER_DEFAULT_DURATION, grabOffsetMinutes: 0, fromGrid: false, item };
       dragStateRef.current = next;
@@ -163,7 +177,7 @@ export function WeeklyScheduler(props: WeeklySchedulerProps) {
             && <p className="scheduler-state">이 주의 Todo를 모두 배치했어요.</p>}
           {groupedUnplanned.map((group) => <section key={group.date} className="scheduler-date-group">
             <h3>{dateHeading(group.date, today)}</h3><div>
-            {group.items.map((item) => <UnplannedCard key={itemKey(item)} item={item} today={today}
+            {group.items.map((item) => <UnplannedCard key={calendarItemKey(item)} item={item} today={today}
               onSelect={() => props.onSelectItem(item)}
               onDragStart={(event) => beginDrag(item, event, false)} onDragEnd={finishDrag} />)}
             </div></section>)}
@@ -201,7 +215,7 @@ export function WeeklyScheduler(props: WeeklySchedulerProps) {
             </div>
             <div className="scheduler-days">
               {props.weekDates.map((date) => <DayLane key={date} date={date} today={today} slotHeight={slotHeight}
-                items={planned.filter((item) => item.plannedStartAt && seoulDateKey(item.plannedStartAt) === date)}
+                items={plannedByDate.get(date) ?? []}
                 preview={dropPreview?.date === date ? dropPreview : null}
                 dragState={dragState}
                 onDragStart={(item, event) => beginDrag(item, event, true)}
@@ -257,7 +271,7 @@ function DayLane({ date, today, slotHeight, items, preview, dragState, onDrop, o
   onSelect(item: CalendarItem): void;
   onResize(item: CalendarItem, endMinutes: number): void;
 }) {
-  const layout = layoutOverlaps(items.map((item) => ({ id: itemKey(item),
+  const layout = layoutOverlaps(items.map((item) => ({ id: calendarItemKey(item),
     ...plannedMinutesRange(item.plannedStartAt!, item.plannedEndAt!),
   })));
   const resizeClickSuppressed = useRef(false);
@@ -312,9 +326,9 @@ function DayLane({ date, today, slotHeight, items, preview, dragState, onDrop, o
     {items.map((item) => {
       const { start, end, duration } = plannedMinutesRange(item.plannedStartAt!, item.plannedEndAt!);
       const overdue = isOverdue(item, date);
-      const position = layout.get(itemKey(item)) ?? { lane: 0, laneCount: 1 };
+      const position = layout.get(calendarItemKey(item)) ?? { lane: 0, laneCount: 1 };
       const width = 100 / position.laneCount;
-      return <div key={itemKey(item)}
+      return <div key={calendarItemKey(item)}
         className={`scheduler-block${overdue ? ' is-overdue' : ''}${duration <= 30 ? ' is-short' : ''}`}
         title={`${item.title} · 실행 ${timeText(start)}–${timeText(end)} · 마감 ${deadlineKey(item)}`}
         role="button" tabIndex={0} aria-label={`${item.title} 상세보기`}
@@ -387,7 +401,6 @@ function ResizeHandle({ slotHeight, item, start, end, onResize, onResizeStart, o
     onClick={(event) => event.stopPropagation()} onPointerDown={begin}><span /></button>;
 }
 
-function itemKey(item: CalendarItem) { return `${item.type}:${item.id}`; }
 function minuteOffset(minutes: number, slotHeight: number) { return (minutes - SCHEDULER_START_MINUTES) / 30 * slotHeight; }
 function timeText(minutes: number) {
   if (minutes === 24 * 60) return '24:00';

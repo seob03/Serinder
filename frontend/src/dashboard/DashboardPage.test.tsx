@@ -19,7 +19,6 @@ beforeEach(() => {
   vi.setSystemTime(new Date('2026-07-14T03:00:00Z'));
   document.cookie = 'XSRF-TOKEN=csrf-token; Path=/';
   sessionStorage.clear();
-  localStorage.removeItem('serinder.dashboard-sidebar-width');
   failCompletion = false;
   expireTodoSession = false;
   resetPositionOnCompletion = false;

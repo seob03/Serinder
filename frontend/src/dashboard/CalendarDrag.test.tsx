@@ -1,7 +1,7 @@
 import { createEvent, fireEvent, render, screen } from '@testing-library/react';
 import { expect, it, vi } from 'vitest';
 import type { CalendarItem } from '../api/calendar';
-import { TodayPanel } from './TodayPanel';
+import { DayTodoList } from './DayTodoList';
 import { WeekBoard } from './WeekBoard';
 
 const item = (id: string, title: string): CalendarItem => ({
@@ -115,8 +115,8 @@ it('starts ordering from the whole card while the grip remains a visual hint', (
   const dataTransfer = {
     setData: vi.fn(), setDragImage, getData: vi.fn(), effectAllowed: '', dropEffect: '',
   };
-  render(<TodayPanel date="2026-07-14" items={[item('first', '첫 번째'), item('second', '두 번째')]}
-    error="" onToggle={vi.fn()} onSelect={vi.fn()} onCreate={vi.fn()} onReorder={onReorder} />);
+  render(<DayTodoList date="2026-07-14" items={[item('first', '첫 번째'), item('second', '두 번째')]}
+    onToggle={vi.fn()} onSelect={vi.fn()} onReorder={onReorder} />);
 
   expect(screen.queryByRole('button', { name: /위로 이동|아래로 이동/ })).not.toBeInTheDocument();
   const card = screen.getByRole('listitem', { name: '첫 번째 일정' });
@@ -159,8 +159,8 @@ it('shows and drops into the exact insertion slot', () => {
     setData: vi.fn(), getData: vi.fn().mockReturnValue('PERSONAL_TODO:first'),
     effectAllowed: '', dropEffect: '',
   };
-  render(<TodayPanel date="2026-07-14" items={[item('first', '첫 번째'), item('second', '두 번째')]}
-    error="" onToggle={vi.fn()} onSelect={vi.fn()} onCreate={vi.fn()} onReorder={onReorder} />);
+  render(<DayTodoList date="2026-07-14" items={[item('first', '첫 번째'), item('second', '두 번째')]}
+    onToggle={vi.fn()} onSelect={vi.fn()} onReorder={onReorder} />);
 
   fireEvent.dragStart(screen.getByRole('listitem', { name: '첫 번째 일정' }), { dataTransfer });
   const slot = screen.getByLabelText('두 번째 일정 앞에 놓기');
@@ -178,8 +178,8 @@ it('uses the release row to drop before or on a target card in one attempt', () 
     setData: vi.fn(), getData: vi.fn().mockReturnValue('PERSONAL_TODO:first'),
     effectAllowed: '', dropEffect: '',
   };
-  render(<TodayPanel date="2026-07-14" items={[item('first', '첫 번째'), item('second', '두 번째')]}
-    error="" onToggle={vi.fn()} onSelect={vi.fn()} onCreate={vi.fn()}
+  render(<DayTodoList date="2026-07-14" items={[item('first', '첫 번째'), item('second', '두 번째')]}
+    onToggle={vi.fn()} onSelect={vi.fn()}
     onDropItem={onDropItem} onReorder={onReorder} />);
 
   const card = screen.getByRole('listitem', { name: '첫 번째 일정' });
@@ -208,8 +208,8 @@ it('still schedules a sidebar todo when it is dropped over a day card', () => {
   const dataTransfer = {
     getData: vi.fn().mockReturnValue('PERSONAL_TODO:sidebar'), dropEffect: '',
   };
-  render(<TodayPanel date="2026-07-14" items={[item('scheduled', '예정된 일정')]}
-    error="" onToggle={vi.fn()} onSelect={vi.fn()} onCreate={vi.fn()} onDropItem={onDropItem} />);
+  render(<DayTodoList date="2026-07-14" items={[item('scheduled', '예정된 일정')]}
+    onToggle={vi.fn()} onSelect={vi.fn()} onDropItem={onDropItem} />);
 
   const target = screen.getByLabelText('예정된 일정 완료').closest('li');
   expect(target).not.toBeNull();
@@ -220,8 +220,8 @@ it('still schedules a sidebar todo when it is dropped over a day card', () => {
 it('accepts a todo drop on an empty selected date', () => {
   const onDropItem = vi.fn();
   const dataTransfer = { getData: vi.fn().mockReturnValue('PERSONAL_TODO:todo-1'), dropEffect: '' };
-  render(<TodayPanel date="2026-07-18" items={[]} error="" onToggle={vi.fn()} onSelect={vi.fn()}
-    onCreate={vi.fn()} onDropItem={onDropItem} />);
+  render(<DayTodoList date="2026-07-18" items={[]} onToggle={vi.fn()} onSelect={vi.fn()}
+    onDropItem={onDropItem} />);
   fireEvent.drop(screen.getByLabelText('2026-07-18 Todo 놓기'), { dataTransfer });
   expect(onDropItem).toHaveBeenCalledWith('PERSONAL_TODO:todo-1');
 });
@@ -260,8 +260,8 @@ it('offers right-click actions for every agenda card', () => {
   const imported: CalendarItem = {
     ...item('imported', '가져온 일정'), type: 'IMPORTED_EVENT', courseId: 'course-1', courseName: '자료구조',
   };
-  render(<TodayPanel date="2026-07-14" items={[personal, imported]} error="" onToggle={vi.fn()}
-    onSelect={vi.fn()} onCreate={vi.fn()} onContextMenu={onContextMenu} />);
+  render(<DayTodoList date="2026-07-14" items={[personal, imported]} onToggle={vi.fn()}
+    onSelect={vi.fn()} onContextMenu={onContextMenu} />);
   fireEvent.contextMenu(screen.getByRole('listitem', { name: '개인 할 일 일정' }), { clientX: 50, clientY: 60 });
   fireEvent.contextMenu(screen.getByRole('listitem', { name: '가져온 일정 일정' }), { clientX: 70, clientY: 80 });
   expect(onContextMenu).toHaveBeenCalledTimes(2);
@@ -274,8 +274,8 @@ it('keeps compact cards to the title and deadline without time or arrow controls
   vi.setSystemTime(new Date('2026-07-13T15:00:00Z'));
   const timed = { ...item('first', '시간 일정'), allDay: false,
     startsAt: '2026-07-14T00:00:00Z', endsAt: '2026-07-14T02:00:00Z' };
-  render(<TodayPanel date="2026-07-14" items={[timed, item('second', '두 번째')]}
-    error="" onToggle={vi.fn()} onSelect={vi.fn()} onCreate={vi.fn()} onReorder={vi.fn()} />);
+  render(<DayTodoList date="2026-07-14" items={[timed, item('second', '두 번째')]}
+    onToggle={vi.fn()} onSelect={vi.fn()} onReorder={vi.fn()} />);
   expect(screen.queryByText('09:00–11:00')).not.toBeInTheDocument();
   expect(screen.getByRole('button', { name: '시간 일정 일정 열기' }))
     .toHaveTextContent('시간 일정D-DAY');
@@ -284,8 +284,8 @@ it('keeps compact cards to the title and deadline without time or arrow controls
 });
 
 it('moves an overflowing title once by its exact hidden width', () => {
-  render(<TodayPanel date="2026-07-14" items={[item('long', '아주 길어서 끝까지 보이지 않는 일정 제목')]}
-    error="" onToggle={vi.fn()} onSelect={vi.fn()} onCreate={vi.fn()} />);
+  render(<DayTodoList date="2026-07-14" items={[item('long', '아주 길어서 끝까지 보이지 않는 일정 제목')]}
+    onToggle={vi.fn()} onSelect={vi.fn()} />);
   const measure = document.querySelector<HTMLElement>('.overflow-title-measure');
   expect(measure).not.toBeNull();
   if (!measure) return;
