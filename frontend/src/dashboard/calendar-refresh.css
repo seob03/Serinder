@@ -65,7 +65,7 @@
 .week-agenda .today-item.is-completed { background:transparent; }
 .week-agenda .today-item.is-completed:hover,.week-agenda .today-item.is-completed:focus-within { background:#f6f7f8; }
 .week-agenda .today-item-content { display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:center; column-gap:10px; min-width:0; }
-.week-agenda .today-item-content .todo-card-leading { grid-column:1; grid-row:1; }
+.week-agenda .today-item-content .todo-card-leading { grid-column:1; grid-row:1; transform:translateY(-1px); }
 .week-agenda .today-item-content .todo-card-leading>.overflow-title { display:inline; width:auto; max-width:none; overflow:visible; font-size:14px; font-weight:600; line-height:1.4; white-space:normal; }
 .week-agenda .todo-card-leading .overflow-title-measure { display:inline; width:auto; min-width:0; max-width:none; white-space:normal; font-weight:inherit; }
 .week-agenda .today-item-content .todo-card-meta { grid-column:2; grid-row:1; display:flex; align-items:center; gap:8px; justify-self:end; min-width:0; white-space:nowrap; }

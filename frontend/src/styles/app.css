@@ -964,6 +964,7 @@ button:disabled {
 .todo-drag-preview-host.calendar-todo-preview .todo-card-leading {
   grid-column: 1;
   grid-row: 1;
+  transform: translateY(-1px);
 }
 
 .todo-drag-preview-host.calendar-todo-preview .todo-card-meta {
