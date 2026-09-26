@@ -54,7 +54,8 @@ it('uses a custom completion control and a subdued completed-card state', () => 
   expect(appCss).toMatch(/\.todo-complete-control>input\s*\{[^}]*appearance:\s*none;/s);
   expect(appCss).toMatch(/\.todo-complete-control>span\s*\{[^}]*border:\s*2px solid #3f4146;[^}]*border-radius:\s*3px;/s);
   expect(appCss).toMatch(/\.todo-complete-control>input:checked\+span\s*\{[^}]*background:\s*#2f80ed;[^}]*border-color:\s*#2f80ed;/s);
-  expect(appCss).toMatch(/\.today-item\.is-completed\s*\{[^}]*background:\s*#f5f6f7;/s);
+  expect(appCss).toMatch(/\.todo-complete-control>span::after\s*\{[^}]*inset:\s*0;[^}]*background:\s*center/s);
+  expect(appCss).toMatch(/\.today-item\.is-completed\s*\{[^}]*background:\s*transparent;/s);
   expect(appCss).toMatch(/\.today-item\.is-completed \.overflow-title-measure\s*\{[^}]*text-decoration:\s*line-through;/s);
   expect(appCss).toMatch(/\.today-item\.is-completed \.course-name\s*\{[^}]*text-decoration:\s*line-through;/s);
 });
@@ -68,6 +69,7 @@ it('keeps course and Todo title in one natural inline flow', () => {
 it('uses course color tags on borderless Todo rows', () => {
   expect(appCss).toMatch(/\.today-item \.todo-card-leading \.course-name\s*\{[^}]*color:\s*var\(--item-color\);[^}]*background:\s*color-mix\(in srgb, var\(--item-color\) 10%, white\);/s);
   expect(calendarCss).toMatch(/\.week-agenda \.today-item\s*\{[^}]*border:\s*0;[^}]*background:\s*transparent;/s);
+  expect(calendarCss).toMatch(/\.week-agenda \.today-item\.is-completed\s*\{[^}]*background:\s*transparent;/s);
 });
 
 it('aligns detail checkbox labels inline beside their text', () => {
