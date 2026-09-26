@@ -57,8 +57,9 @@ it('uses a custom completion control and a subdued completed-card state', () => 
   expect(appCss).toMatch(/\.todo-complete-control>span\s*\{[^}]*display:\s*inline-grid;[^}]*place-items:\s*center;/s);
   expect(appCss).toMatch(/\.todo-complete-control svg\s*\{[^}]*display:\s*block;[^}]*width:\s*12px;[^}]*height:\s*12px;/s);
   expect(appCss).toMatch(/\.today-item\.is-completed\s*\{[^}]*background:\s*transparent;/s);
-  expect(appCss).toMatch(/\.today-item\.is-completed \.overflow-title-measure\s*\{[^}]*text-decoration:\s*line-through;/s);
-  expect(appCss).toMatch(/\.today-item\.is-completed \.course-name\s*\{[^}]*text-decoration:\s*line-through;/s);
+  expect(appCss).toMatch(/\.today-item\.is-completed \.todo-card-leading::after\s*\{[^}]*left:\s*0;[^}]*right:\s*0;[^}]*top:\s*50%;[^}]*background:\s*#9da1a8;/s);
+  expect(appCss).not.toMatch(/\.today-item\.is-completed \.overflow-title-measure\s*\{[^}]*text-decoration:\s*line-through;/s);
+  expect(appCss).not.toMatch(/\.today-item\.is-completed \.course-name\s*\{[^}]*text-decoration:\s*line-through;/s);
 });
 
 it('keeps course and Todo title in one natural inline flow', () => {
@@ -78,6 +79,8 @@ it('keeps compact Todo rows aligned and highlights completed rows only on hover'
   expect(calendarCss).toMatch(/\.week-agenda \.today-item\s*\{[^}]*align-items:\s*center;[^}]*min-height:\s*38px;/s);
   expect(calendarCss).toMatch(/\.week-agenda \.today-item\.is-completed:hover[^\{]*\{[^}]*background:\s*#f6f7f8;/s);
   expect(appCss).toMatch(/\.todo-drag-preview-host\.calendar-todo-preview \.todo-drag-preview-card\s*\{[^}]*background:\s*#fff;[^}]*border:\s*0;[^}]*box-shadow:/s);
+  expect(appCss).toMatch(/\.todo-drag-preview-host\.calendar-todo-preview \.today-item-content\s*\{[^}]*display:\s*grid;[^}]*grid-template-columns:\s*minmax\(0,\s*1fr\) auto;/s);
+  expect(appCss).toMatch(/\.todo-drag-preview-host\.calendar-todo-preview \.todo-card-meta\s*\{[^}]*grid-column:\s*2;[^}]*white-space:\s*nowrap;/s);
 });
 
 it('aligns detail checkbox labels inline beside their text', () => {

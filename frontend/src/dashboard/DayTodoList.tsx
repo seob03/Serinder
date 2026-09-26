@@ -39,6 +39,7 @@ export function DayTodoList(props: DayTodoListProps) {
   } | null>(null);
   const dragLayoutRef = useRef<typeof dragLayout>(null);
   const draggedKeyRef = useRef<string | null>(null);
+  const dragPointerOffsetRef = useRef<{ x: number; y: number } | null>(null);
   const orderedKeysRef = useRef<string[]>([]);
   const [activeSlot, setActiveSlot] = useState<number | null>(null);
   const [externalDropActive, setExternalDropActive] = useState(false);
@@ -136,6 +137,7 @@ export function DayTodoList(props: DayTodoListProps) {
         activeSlotRef.current = null;
         dragLayoutRef.current = null;
         draggedKeyRef.current = null;
+        dragPointerOffsetRef.current = null;
       });
     };
     const trackDragPointer = (event: globalThis.DragEvent) => {
@@ -182,6 +184,7 @@ export function DayTodoList(props: DayTodoListProps) {
     setActiveInsertion(null);
     dragLayoutRef.current = null;
     draggedKeyRef.current = null;
+    dragPointerOffsetRef.current = null;
   }
 
   function dropSlot(event: DragEvent, insertionIndex: number) {
@@ -256,8 +259,19 @@ export function DayTodoList(props: DayTodoListProps) {
               event.preventDefault();
               props.onContextMenu?.(item, event.clientX, event.clientY);
             }}
+            onMouseDown={(event) => {
+              const bounds = event.currentTarget.getBoundingClientRect();
+              dragPointerOffsetRef.current = {
+                x: Math.min(Math.max(event.clientX - bounds.left, 0), bounds.width),
+                y: Math.min(Math.max(event.clientY - bounds.top, 0), bounds.height),
+              };
+            }}
             onDragStart={(event) => {
-              useCardAsDragPreview(event, 'today-list calendar-todo-preview');
+              useCardAsDragPreview(
+                event,
+                'today-list calendar-todo-preview',
+                dragPointerOffsetRef.current,
+              );
               draggedKeyRef.current = itemKey;
               measureDragLayout(index);
               event.dataTransfer.effectAllowed = 'move';

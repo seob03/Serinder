@@ -123,6 +123,9 @@ it('starts ordering from the whole card while the grip remains a visual hint', (
   vi.spyOn(card, 'getBoundingClientRect').mockReturnValue({
     top: 100, bottom: 172, left: 40, right: 280, width: 240, height: 72, x: 40, y: 100, toJSON: () => ({}),
   });
+  fireEvent.mouseDown(screen.getByRole('button', { name: '첫 번째 일정 열기' }), {
+    clientX: 92, clientY: 126,
+  });
   fireEvent.dragStart(screen.getByRole('button', { name: '첫 번째 일정 열기' }), {
     dataTransfer, clientX: 92, clientY: 126,
   });
@@ -142,7 +145,7 @@ it('starts ordering from the whole card while the grip remains a visual hint', (
     background: 'transparent',
   });
   expect(preview.style.clipPath).toContain('inset(0 round');
-  expect(setDragImage).toHaveBeenCalledWith(preview, 20, 20);
+  expect(setDragImage).toHaveBeenCalledWith(preview, 52, 26);
   expect(preview).toBeInTheDocument();
   removePreview?.(0);
   expect(preview).not.toBeInTheDocument();

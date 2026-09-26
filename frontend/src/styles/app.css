@@ -1311,12 +1311,36 @@ button:disabled {
 }
 
 .todo-drag-preview-host.calendar-todo-preview .todo-drag-preview-card {
+  display: grid;
+  grid-template-columns: 18px minmax(0, 1fr) 16px;
   align-items: center;
+  column-gap: 0.5rem;
   padding: 4px 8px;
   background: #fff;
   border: 0;
   border-radius: 4px;
   box-shadow: 0 8px 22px #17233c1f;
+}
+
+.todo-drag-preview-host.calendar-todo-preview .today-item-content {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  column-gap: 10px;
+  width: 100%;
+  min-width: 0;
+}
+
+.todo-drag-preview-host.calendar-todo-preview .todo-card-leading {
+  grid-column: 1;
+  grid-row: 1;
+}
+
+.todo-drag-preview-host.calendar-todo-preview .todo-card-meta {
+  grid-column: 2;
+  grid-row: 1;
+  justify-self: end;
+  white-space: nowrap;
 }
 
 .todo-drag-preview-host.calendar-todo-preview .drag-grip {
@@ -1355,6 +1379,13 @@ button:disabled {
   overflow: visible;
   line-height: 1.4;
   white-space: normal;
+}
+
+.today-item .todo-card-leading {
+  position: relative;
+  justify-self: start;
+  width: fit-content;
+  max-width: 100%;
 }
 
 .todo-card-leading .course-name {
@@ -2281,16 +2312,21 @@ button:disabled {
 
 .today-item.is-completed .overflow-title-measure {
   color: #7f848d;
-  text-decoration: line-through;
-  text-decoration-color: #9da1a8;
-  text-decoration-thickness: 1px;
 }
 
 .today-item.is-completed .course-name {
   color: #a0a4ab;
-  text-decoration: line-through;
-  text-decoration-color: #9da1a8;
-  text-decoration-thickness: 1px;
+}
+
+.today-item.is-completed .todo-card-leading::after {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 50%;
+  height: 1px;
+  background: #9da1a8;
+  content: '';
+  pointer-events: none;
 }
 
 .today-item.is-completed .deadline-status {

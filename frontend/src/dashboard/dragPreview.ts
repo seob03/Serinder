@@ -1,6 +1,15 @@
 import type { DragEvent } from 'react';
 
-export function useCardAsDragPreview(event: DragEvent<HTMLElement>, contextClassName: string) {
+interface DragPointerOffset {
+  x: number;
+  y: number;
+}
+
+export function useCardAsDragPreview(
+  event: DragEvent<HTMLElement>,
+  contextClassName: string,
+  pointerOffset?: DragPointerOffset | null,
+) {
   document.querySelectorAll('.todo-drag-preview-host').forEach((existing) => existing.remove());
   const card = event.currentTarget;
   const bounds = card.getBoundingClientRect();
@@ -61,14 +70,18 @@ export function useCardAsDragPreview(event: DragEvent<HTMLElement>, contextClass
 
   const fallbackX = Math.min(20, Math.max(bounds.width / 2, 0));
   const fallbackY = Math.min(20, Math.max(bounds.height / 2, 0));
-  const pointerX = Number.isFinite(event.clientX) ? event.clientX : bounds.left + fallbackX;
-  const pointerY = Number.isFinite(event.clientY) ? event.clientY : bounds.top + fallbackY;
-  const offsetX = bounds.width > 0
-    ? clamp(pointerX - bounds.left, 0, bounds.width)
-    : fallbackX;
-  const offsetY = bounds.height > 0
-    ? clamp(pointerY - bounds.top, 0, bounds.height)
-    : fallbackY;
+  const hasDragCoordinates = Number.isFinite(event.clientX) && Number.isFinite(event.clientY)
+    && (event.clientX !== 0 || event.clientY !== 0);
+  const offsetX = pointerOffset
+    ? clamp(pointerOffset.x, 0, width)
+    : hasDragCoordinates && bounds.width > 0
+      ? clamp(event.clientX - bounds.left, 0, bounds.width)
+      : fallbackX;
+  const offsetY = pointerOffset
+    ? clamp(pointerOffset.y, 0, height)
+    : hasDragCoordinates && bounds.height > 0
+      ? clamp(event.clientY - bounds.top, 0, bounds.height)
+      : fallbackY;
   event.dataTransfer.setDragImage?.(preview, offsetX, offsetY);
   const removePreview = () => host.remove();
   if (typeof window.requestAnimationFrame === 'function') {
