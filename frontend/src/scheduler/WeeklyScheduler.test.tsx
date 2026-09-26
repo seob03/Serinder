@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import { expect, it, vi } from 'vitest';
 import { WeeklyScheduler } from './WeeklyScheduler';
 import type { CalendarItem } from '../api/calendar';
@@ -17,6 +17,10 @@ it('keeps a 10am drop aligned with the time grid in both densities', () => {
   };
   expect(screen.getByRole('button', { name: '촘촘하게' })).toHaveAttribute('aria-pressed', 'true');
   expect(screen.getByText('자료구조')).toBeInTheDocument();
+  const unplannedCard = screen.getByRole('button', { name: '과제 상세보기' });
+  const course = within(unplannedCard).getByText('자료구조');
+  const title = within(unplannedCard).getByText('과제');
+  expect(course.compareDocumentPosition(title) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   dropAt(144);
   fireEvent.click(screen.getByRole('button', { name: '여유롭게' }));
   dropAt(216);

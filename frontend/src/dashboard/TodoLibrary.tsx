@@ -81,9 +81,11 @@ export function TodoLibrary({ items, onCreateTodo, onSelectItem, onMove, onReord
             <button type="button" aria-label={`${item.title} 할 일 열기`} onClick={() => onSelectItem(item)}>
               <span className="library-drag-hint" aria-hidden="true">⠿</span>
               <span className="library-todo-content">
-                <OverflowTitle text={item.title} />
-                {(courseName || deadline || item.important) && <span className="todo-card-meta">
+                <span className="todo-card-leading">
                   {courseName && <small className="course-name">{courseName}</small>}
+                  <OverflowTitle text={item.title} />
+                </span>
+                {(deadline || item.important) && <span className="todo-card-meta">
                   {deadline && <small className="deadline-status">{deadline}</small>}
                   {item.important && <ImportantBadge />}
                 </span>}

@@ -236,6 +236,7 @@ export function DayTodoList(props: DayTodoListProps) {
       {ordered.map((item, index) => {
         const itemKey = calendarItemKey(item);
         const deadline = deadlineLabel(item.endsAt, seoulDateKey(new Date().toISOString()), item.allDay);
+        const courseName = visibleCourseName(item);
         return <Fragment key={itemKey}>
           <DropSlot insertionIndex={index} label={`${item.title} 일정 앞에 놓기`}
             draggedKey={draggedKey} reorderEnabled={reorderingWithinList} activeSlot={activeSlot}
@@ -270,11 +271,13 @@ export function DayTodoList(props: DayTodoListProps) {
               onChange={() => props.onToggle(item)} />
             <button className="today-item-content" type="button" aria-label={`${item.title} 일정 열기`}
               onClick={() => props.onSelect(item)}>
-              <OverflowTitle text={item.title} />
-              {(visibleCourseName(item) || deadline || item.important) && <span
+              <span className="todo-card-leading">
+                {courseName && <small className="course-name">{courseName}</small>}
+                <OverflowTitle text={item.title} />
+              </span>
+              {(deadline || item.important) && <span
                 className={`todo-card-meta${item.important && !deadline ? ' is-important-only' : ''}`}
                 data-testid="todo-card-meta">
-                {visibleCourseName(item) && <small className="course-name">{visibleCourseName(item)}</small>}
                 {deadline && <small className="deadline-status">{deadline}</small>}
                 {item.important && <ImportantBadge />}
               </span>}

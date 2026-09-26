@@ -241,7 +241,7 @@ function UnplannedCard({ item, today, onSelect, onDragStart, onDragEnd }: {
     onDragStart(event);
   }} onDragEnd={onDragEnd}
     style={{ '--item-color': item.color } as CSSProperties}>
-    <div><strong>{item.title}</strong><span>{courseName}</span></div>
+    <div>{courseName && <span>{courseName}</span>}<strong>{item.title}</strong></div>
     <em>{ddayForItem(item, today)}</em>
   </button>;
 }

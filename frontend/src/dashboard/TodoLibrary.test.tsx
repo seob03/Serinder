@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import { expect, it, vi } from 'vitest';
 import type { CalendarItem } from '../api/calendar';
 import { TodoLibrary } from './TodoLibrary';
@@ -30,6 +30,17 @@ it('shows every course label including unclassified labels', () => {
 
   expect(screen.getByText('자료구조')).toBeInTheDocument();
   expect(screen.getByText('미분류•기타')).toBeInTheDocument();
+});
+
+it('places the course before the title in archive cards', () => {
+  const item = { ...todo('1', '과제', 0), courseName: '자료구조' };
+  render(<TodoLibrary items={[item]} onCreateTodo={vi.fn()}
+    onSelectItem={vi.fn()} onMove={vi.fn()} />);
+
+  const card = screen.getByRole('button', { name: '과제 할 일 열기' });
+  const course = within(card).getByText('자료구조');
+  const title = within(card).getByTitle('과제');
+  expect(course.compareDocumentPosition(title) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 });
 
 it('reorders Todo cards in the flat list', () => {

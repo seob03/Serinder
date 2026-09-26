@@ -1336,6 +1336,27 @@ button:disabled {
   overflow: hidden;
 }
 
+.todo-card-leading {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.todo-card-leading .course-name {
+  flex: 0 1 auto;
+  max-width: 8.5rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.todo-card-leading .overflow-title {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
 .library-todo-content .course-name {
   color: #ffffffb8;
   font-size: 0.65rem;
@@ -5608,9 +5629,10 @@ button:disabled {
   outline: 3px solid #7b233647;
   outline-offset: 2px;
 }
-.scheduler-unplanned-card>div { display: grid; min-width: 0; gap: 0.16rem; }
+.scheduler-unplanned-card>div { display:flex; align-items:center; min-width:0; gap:0.38rem; overflow:hidden; }
 .scheduler-unplanned-card strong { overflow: hidden; font-size: 0.72rem; text-overflow: ellipsis; white-space: nowrap; }
-.scheduler-unplanned-card span { overflow: hidden; color: #7f7882; font-size: 0.6rem; text-overflow: ellipsis; white-space: nowrap; }
+.scheduler-unplanned-card span { flex:0 1 auto; max-width:5.5rem; overflow:hidden; color:#7f7882; font-size:0.6rem; text-overflow:ellipsis; white-space:nowrap; }
+.scheduler-unplanned-card strong { flex:1 1 auto; min-width:0; }
 .scheduler-unplanned-card em { flex: none; color: #7b2336; font-size: 0.58rem; font-style: normal; font-weight: 900; }
 .scheduler-state { padding: 2rem 0.5rem; color: #8b8081; text-align: center; font-size: 0.72rem; line-height: 1.6; }
 .scheduler-error { margin: 0.6rem 0 0; color: #9e2e43; font-size: 0.65rem; }

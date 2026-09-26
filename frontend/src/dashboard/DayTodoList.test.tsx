@@ -545,7 +545,7 @@ it('shows an importance badge even when the todo has no deadline', () => {
   expect(screen.getByLabelText('중요 일정')).toHaveClass('important-badge');
 });
 
-it('shows course metadata before the deadline on compact cards', () => {
+it('shows the course at the left of the title and keeps the deadline at the right', () => {
   vi.useFakeTimers();
   vi.setSystemTime(new Date('2030-07-14T03:00:00Z'));
   const courseName = '아주 긴 자료구조와 알고리즘 강좌 이름';
@@ -557,9 +557,12 @@ it('shows course metadata before the deadline on compact cards', () => {
   };
   render(<DayTodoList date="2026-07-14" items={[due]} onToggle={vi.fn()} onSelect={vi.fn()} />);
 
+  const card = screen.getByRole('button', { name: '마감 일정 일정 열기' });
+  const course = within(card).getByText(courseName);
+  const title = within(card).getByTitle('마감 일정');
+  expect(course.compareDocumentPosition(title) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   const metadata = screen.getByTestId('todo-card-meta');
-  expect(within(metadata).getByText(courseName)).toBeInTheDocument();
-  expect(metadata.textContent).toContain(`${courseName}D-4`);
+  expect(within(metadata).queryByText(courseName)).not.toBeInTheDocument();
   expect(screen.getByText('D-4')).toBeInTheDocument();
   expect(screen.queryByText(/오늘 기준/)).not.toBeInTheDocument();
   expect(screen.queryByText('할 일')).not.toBeInTheDocument();
