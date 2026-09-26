@@ -43,10 +43,24 @@ it('keeps agenda date typography identical with or without Todos', () => {
 });
 
 it('wraps long course names instead of truncating them', () => {
-  expect(appCss).toMatch(/\.todo-card-leading \.course-name\s*\{[^}]*max-width:\s*40%;[^}]*overflow:\s*visible;[^}]*white-space:\s*normal;[^}]*overflow-wrap:\s*anywhere;/s);
-  expect(appCss).toMatch(/\.scheduler-unplanned-card span\s*\{[^}]*max-width:\s*40%;[^}]*overflow:\s*visible;[^}]*white-space:\s*normal;[^}]*overflow-wrap:\s*anywhere;/s);
+  expect(appCss).toMatch(/\.todo-card-leading \.course-name\s*\{[^}]*max-width:\s*none;[^}]*overflow:\s*visible;[^}]*white-space:\s*normal;[^}]*overflow-wrap:\s*anywhere;/s);
+  expect(appCss).toMatch(/\.scheduler-unplanned-card span\s*\{[^}]*max-width:\s*100%;[^}]*overflow:\s*visible;[^}]*white-space:\s*normal;[^}]*overflow-wrap:\s*anywhere;/s);
   expect(calendarCss).not.toMatch(/\.week-agenda \.today-item-content \.course-name\s*\{[^}]*(?:text-overflow:\s*ellipsis|max-width:\s*130px)/s);
   expect(calendarCss).not.toMatch(/\.todo-library-flat-list \.course-name\s*\{[^}]*(?:text-overflow:\s*ellipsis|max-width:\s*110px)/s);
+});
+
+it('uses a custom completion control and a subdued completed-card state', () => {
+  expect(appCss).toMatch(/\.todo-complete-control>input\s*\{[^}]*position:\s*absolute;/s);
+  expect(appCss).toMatch(/\.todo-complete-control>input\s*\{[^}]*appearance:\s*none;/s);
+  expect(appCss).toMatch(/\.todo-complete-control>input:checked\+span\s*\{[^}]*background:\s*var\(--color-burgundy\)/s);
+  expect(appCss).toMatch(/\.today-item\.is-completed\s*\{[^}]*background:\s*#f5f6f7;/s);
+  expect(appCss).toMatch(/\.today-item\.is-completed \.overflow-title-measure\s*\{[^}]*text-decoration:\s*line-through;/s);
+});
+
+it('keeps course and Todo title in one natural inline flow', () => {
+  expect(appCss).toMatch(/\.todo-card-leading\s*\{[^}]*display:\s*block;/s);
+  expect(appCss).toMatch(/\.todo-card-leading \.course-name\s*\{[^}]*display:\s*inline;[^}]*max-width:\s*none;/s);
+  expect(appCss).toMatch(/\.todo-card-leading \.overflow-title\s*\{[^}]*display:\s*inline;/s);
 });
 
 it('aligns detail checkbox labels inline beside their text', () => {

@@ -545,6 +545,17 @@ it('shows an importance badge even when the todo has no deadline', () => {
   expect(screen.getByLabelText('중요 일정')).toHaveClass('important-badge');
 });
 
+it('marks a checked Todo card as completed', () => {
+  const completed = { ...item('completed', '완료한 일정'), completed: true };
+  render(<DayTodoList date="2026-07-14" items={[completed]}
+    onToggle={vi.fn()} onSelect={vi.fn()} />);
+
+  const checkbox = screen.getByRole('checkbox', { name: '완료한 일정 완료' });
+  expect(checkbox).toBeChecked();
+  expect(checkbox.closest('li')).toHaveClass('is-completed');
+  expect(checkbox.parentElement).toHaveClass('todo-complete-control');
+});
+
 it('shows the course at the left of the title and keeps the deadline at the right', () => {
   vi.useFakeTimers();
   vi.setSystemTime(new Date('2030-07-14T03:00:00Z'));

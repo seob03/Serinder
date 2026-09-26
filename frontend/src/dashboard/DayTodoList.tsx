@@ -243,7 +243,7 @@ export function DayTodoList(props: DayTodoListProps) {
             suppressed={activeSlot !== index}
             indicatorTop={indicatorTop}
             onActivate={setActiveInsertion} onDrop={dropSlot} />
-          <li className={`today-item${draggedKey === itemKey ? ' is-drag-source' : ''}`}
+          <li className={`today-item${item.completed ? ' is-completed' : ''}${draggedKey === itemKey ? ' is-drag-source' : ''}`}
             data-drag-source={draggedKey === itemKey}
             data-item-index={index}
             data-preview-shift={preview?.shifts[index] ?? 0}
@@ -267,8 +267,11 @@ export function DayTodoList(props: DayTodoListProps) {
               props.onDraggedItemChange?.(itemKey);
             }}
             onDragEnd={finishDrag}>
-            <input type="checkbox" checked={item.completed} aria-label={`${item.title} 완료`}
-              onChange={() => props.onToggle(item)} />
+            <label className="todo-complete-control">
+              <input type="checkbox" checked={item.completed} aria-label={`${item.title} 완료`}
+                onChange={() => props.onToggle(item)} />
+              <span aria-hidden="true" />
+            </label>
             <button className="today-item-content" type="button" aria-label={`${item.title} 일정 열기`}
               onClick={() => props.onSelect(item)}>
               <span className="todo-card-leading">

@@ -1337,24 +1337,37 @@ button:disabled {
 }
 
 .todo-card-leading {
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
+  display: block;
   min-width: 0;
-  overflow: hidden;
+  overflow: visible;
+  line-height: 1.4;
+  white-space: normal;
 }
 
 .todo-card-leading .course-name {
-  flex: 0 1 40%;
-  max-width: 40%;
+  display: inline;
+  max-width: none;
+  margin-right: 0.32rem;
   overflow: visible;
   white-space: normal;
   overflow-wrap: anywhere;
 }
 
 .todo-card-leading .overflow-title {
-  flex: 1 1 auto;
+  display: inline;
+  width: auto;
+  max-width: none;
   min-width: 0;
+  overflow: visible;
+  white-space: normal;
+}
+
+.todo-card-leading .overflow-title-measure {
+  display: inline;
+  width: auto;
+  min-width: 0;
+  white-space: normal;
+  transform: none !important;
 }
 
 .library-todo-content .course-name {
@@ -2167,6 +2180,87 @@ button:disabled {
   border-radius: 0.5rem;
   cursor: grab;
   user-select: none;
+}
+
+.todo-complete-control {
+  position: relative;
+  display: inline-grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  cursor: pointer;
+}
+
+.todo-complete-control>input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  appearance: none;
+  cursor: pointer;
+  opacity: 0;
+}
+
+.todo-complete-control>span {
+  position: relative;
+  width: 16px;
+  height: 16px;
+  background: #fff;
+  border: 1.5px solid #aeb3bd;
+  border-radius: 4px;
+  transition: background 130ms ease, border-color 130ms ease, box-shadow 130ms ease;
+}
+
+.todo-complete-control>span::after {
+  position: absolute;
+  top: 2px;
+  left: 5px;
+  width: 4px;
+  height: 8px;
+  content: '';
+  border: solid #fff;
+  border-width: 0 2px 2px 0;
+  opacity: 0;
+  transform: rotate(45deg) scale(0.8);
+  transition: opacity 120ms ease, transform 120ms ease;
+}
+
+.todo-complete-control:hover>span {
+  border-color: var(--color-burgundy);
+}
+
+.todo-complete-control>input:focus-visible+span {
+  box-shadow: 0 0 0 3px #7b233629;
+  border-color: var(--color-burgundy);
+}
+
+.todo-complete-control>input:checked+span {
+  background: var(--color-burgundy);
+  border-color: var(--color-burgundy);
+}
+
+.todo-complete-control>input:checked+span::after {
+  opacity: 1;
+  transform: rotate(45deg) scale(1);
+}
+
+.today-item.is-completed {
+  background: #f5f6f7;
+  border-color: #e0e3e7;
+  border-left-color: #c8ccd2;
+}
+
+.today-item.is-completed .overflow-title-measure {
+  color: #7f848d;
+  text-decoration: line-through;
+  text-decoration-color: #9da1a8;
+  text-decoration-thickness: 1px;
+}
+
+.today-item.is-completed .course-name,
+.today-item.is-completed .deadline-status {
+  color: #a0a4ab;
 }
 
 .today-item {
@@ -5629,9 +5723,9 @@ button:disabled {
   outline: 3px solid #7b233647;
   outline-offset: 2px;
 }
-.scheduler-unplanned-card>div { display:flex; align-items:center; min-width:0; gap:0.38rem; overflow:hidden; }
+.scheduler-unplanned-card>div { display:flex; flex-wrap:wrap; align-items:center; min-width:0; gap:0.2rem 0.38rem; overflow:visible; }
 .scheduler-unplanned-card strong { overflow: hidden; font-size: 0.72rem; text-overflow: ellipsis; white-space: nowrap; }
-.scheduler-unplanned-card span { flex:0 1 40%; max-width:40%; overflow:visible; color:#7f7882; font-size:0.6rem; white-space:normal; overflow-wrap:anywhere; }
+.scheduler-unplanned-card span { flex:0 1 auto; max-width:100%; overflow:visible; color:#7f7882; font-size:0.6rem; white-space:normal; overflow-wrap:anywhere; }
 .scheduler-unplanned-card strong { flex:1 1 auto; min-width:0; }
 .scheduler-unplanned-card em { flex: none; color: #7b2336; font-size: 0.58rem; font-style: normal; font-weight: 900; }
 .scheduler-state { padding: 2rem 0.5rem; color: #8b8081; text-align: center; font-size: 0.72rem; line-height: 1.6; }
