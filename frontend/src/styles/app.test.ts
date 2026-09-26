@@ -17,6 +17,10 @@ it('uses restrained line and type cues for selected calendar dates', () => {
   expect(calendarCss).toMatch(/\.week-agenda \.week-day\.selected-day\s*\{[^}]*background:transparent;[^}]*box-shadow:none/s);
 });
 
+it('marks the selected agenda date with a compact high-contrast badge', () => {
+  expect(calendarCss).toMatch(/\.week-agenda \.week-day\.selected-day \.day-number\s*\{[^}]*color:#fff;[^}]*background:#7b2336;[^}]*border-radius:[^;}]+;/s);
+});
+
 it('aligns detail checkbox labels inline beside their text', () => {
   const detail = document.createElement('section');
   detail.className = 'item-detail';
