@@ -16,7 +16,7 @@ it('keeps a 10am drop aligned with the time grid in both densities', () => {
     expect(onUpdatePlan).toHaveBeenLastCalledWith(item, { plannedStartAt: '2026-09-21T01:00:00.000Z', plannedEndAt: '2026-09-21T02:00:00.000Z' });
   };
   expect(screen.getByRole('button', { name: '촘촘하게' })).toHaveAttribute('aria-pressed', 'true');
-  expect(screen.queryByText('자료구조')).not.toBeInTheDocument();
+  expect(screen.getByText('자료구조')).toBeInTheDocument();
   dropAt(144);
   fireEvent.click(screen.getByRole('button', { name: '여유롭게' }));
   dropAt(216);
@@ -50,15 +50,15 @@ it('resizes a planned block by thirty minutes at either density without opening 
   }
 });
 
-it('starts with a compact mobile tray', () => {
+it('starts with a compact mobile time-unspecified shelf', () => {
   const width = window.innerWidth;
   Object.defineProperty(window, 'innerWidth', { configurable: true, value: 390 });
   try {
     render(<WeeklyScheduler weekDates={['2026-09-20','2026-09-21','2026-09-22','2026-09-23','2026-09-24','2026-09-25','2026-09-26']}
       items={[]} loading={false} error="" onSelectItem={vi.fn()} onUpdatePlan={vi.fn()} />);
-    expect(screen.getByRole('button', { name: '미배치 Todo 패널 열기' })).toHaveAttribute('aria-expanded', 'false');
-    fireEvent.click(screen.getByRole('button', { name: '미배치 Todo 패널 열기' }));
-    expect(screen.getByRole('heading', { name: '미배치 Todo' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '시간 미지정 선반 열기' })).toHaveAttribute('aria-expanded', 'false');
+    fireEvent.click(screen.getByRole('button', { name: '시간 미지정 선반 열기' }));
+    expect(screen.getByRole('heading', { name: '시간 미지정' })).toBeInTheDocument();
   } finally { Object.defineProperty(window, 'innerWidth', { configurable: true, value: width }); }
 });
 

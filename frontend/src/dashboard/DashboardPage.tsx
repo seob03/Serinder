@@ -27,6 +27,7 @@ import { CalendarWorkspaceHeader } from './CalendarWorkspaceHeader';
 import { WeekNavigator } from './WeekNavigator';
 import { weekRangeLabel } from './weekRangeLabel';
 import { MiniCalendar } from './MiniCalendar';
+import { ArchiveRestoreDialog } from './ArchiveRestoreDialog';
 
 interface DashboardPageProps {
   onModeChange?(mode: CalendarMode): void;
@@ -65,6 +66,7 @@ export function DashboardPage({ onModeChange, weekStart: controlledWeekStart,
   const [libraryCreating, setLibraryCreating] = useState(false);
   const [contextMenu, setContextMenu] = useState<{ item: CalendarItem; x: number; y: number } | null>(null);
   const [deleteCandidate, setDeleteCandidate] = useState<CalendarItem | null>(null);
+  const [restoreCandidate, setRestoreCandidate] = useState<CalendarItem | null>(null);
   const [error, setError] = useState('');
   const [agendaScrollRequest, setAgendaScrollRequest] = useState<AgendaScrollRequest>({
     date: todayKey, requestId: 0, focus: false,
@@ -348,12 +350,14 @@ export function DashboardPage({ onModeChange, weekStart: controlledWeekStart,
     try {
       const updated = await moveCalendarItem(item.type, item.id, placement);
       if (placementSequence.current.get(key) === sequence) placeInCollections(updated);
+      return true;
     } catch {
       if (placementSequence.current.get(key) === sequence) {
         setItems(beforeItems);
         setTodoLibrary(beforeLibrary);
         setError('일정 위치를 저장하지 못했습니다. 이전 위치로 되돌렸습니다.');
       }
+      return false;
     }
   }
 
@@ -501,6 +505,17 @@ export function DashboardPage({ onModeChange, weekStart: controlledWeekStart,
     await moveItem(item, { scheduledDate: null, displayOrder: todoLibrary.length });
   }
 
+  async function restoreItem(date: string) {
+    if (!restoreCandidate) return;
+    const restored = await moveItem(restoreCandidate, {
+      scheduledDate: date, displayOrder: itemsForDate(items, date).length,
+    });
+    if (!restored) throw new Error('restore failed');
+    setRestoreCandidate(null);
+    setDrawer(null);
+    selectCalendarDate(date, true);
+  }
+
   async function confirmContextDelete() {
     if (!deleteCandidate) return;
     const deleting = deleteCandidate;
@@ -532,6 +547,7 @@ export function DashboardPage({ onModeChange, weekStart: controlledWeekStart,
     setLibraryCreating(false);
     setContextMenu(null);
     setDeleteCandidate(null);
+    setRestoreCandidate(null);
   }
 
   function closeWeeklyDialog() {
@@ -555,7 +571,7 @@ export function DashboardPage({ onModeChange, weekStart: controlledWeekStart,
               if (itemKey) void moveToLibrary(itemKey, todoLibrary.length);
             }}
             onClick={() => setDrawer((current) => current === 'library' ? null : 'library')}>
-            미배치 Todo {todoLibrary.length}
+            보관함 {todoLibrary.length}
           </button>
           <button className="workspace-utility-button" type="button" aria-expanded={drawer === 'recurring'}
             onClick={() => setDrawer((current) => current === 'recurring' ? null : 'recurring')}>
@@ -599,7 +615,7 @@ export function DashboardPage({ onModeChange, weekStart: controlledWeekStart,
     if (event.target === event.currentTarget) setDrawer(null);
   }}>
     <aside className="calendar-utility-drawer" role="dialog"
-      aria-label={drawer === 'library' ? '미배치 Todo' : '반복 일정'}>
+      aria-label={drawer === 'library' ? '보관함' : '반복 일정'}>
       <button className="calendar-drawer-close" type="button" aria-label="패널 닫기"
         onClick={() => setDrawer(null)}>닫기 ×</button>
       {drawer === 'library' ? <TodoLibrary items={todoLibrary} onCreateTodo={beginLibraryTodo}
@@ -634,7 +650,11 @@ export function DashboardPage({ onModeChange, weekStart: controlledWeekStart,
   </WeeklyItemDialog>}
   {contextMenu && <ItemContextMenu {...contextMenu} onClose={() => setContextMenu(null)}
     onArchive={(item) => void archiveItem(item)}
+    onRestore={(item) => { setContextMenu(null); setRestoreCandidate(item); }}
     onRequestDelete={(item) => { setContextMenu(null); setDeleteCandidate(item); }} />}
+  {restoreCandidate && <ArchiveRestoreDialog item={restoreCandidate}
+    initialDate={selectedDate ?? todayKey} onCancel={() => setRestoreCandidate(null)}
+    onConfirm={restoreItem} />}
   <ConfirmDialog open={deleteCandidate !== null} title="할 일 삭제 확인"
     message={deleteCandidate ? `${deleteCandidate.title} 항목은 삭제하면 복구할 수 없습니다.` : ''}
     onCancel={() => setDeleteCandidate(null)} onConfirm={() => void confirmContextDelete()} />

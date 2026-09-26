@@ -787,7 +787,7 @@ function PlannerResult({ data }: { data: AgentPlannerData }) {
     </header>
     <div className="agent-planner-results">
       <PlannerResultGroup label="시간표 일정" items={data.scheduled} />
-      <PlannerResultGroup label="미배치 Todo" items={data.library} />
+      <PlannerResultGroup label="보관함" items={data.library} />
     </div>
   </section>;
 }

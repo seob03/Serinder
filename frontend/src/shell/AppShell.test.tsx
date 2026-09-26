@@ -13,21 +13,18 @@ it('switches between global workspaces and exposes the current location', () => 
 
   expect(screen.getByRole('region', { name: '주간 달력' })).toBeInTheDocument();
   expect(screen.getByLabelText('날짜 탐색')).toBeInTheDocument();
-  expect(screen.getByRole('button', { name: '미배치 Todo 0' })).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: '보관함 0' })).toBeInTheDocument();
   expect(document.querySelector('.context-description')).not.toBeInTheDocument();
   expect(calendar).toHaveAttribute('aria-current', 'page');
   expect(notices).not.toHaveAttribute('aria-current');
 
   expect(navigation.queryByRole('button', { name: '시간표' })).not.toBeInTheDocument();
   fireEvent.click(screen.getByRole('button', { name: '시간 배치' }));
-  expect(screen.getByRole('heading', { name: 'Todo 시간표', level: 2 })).toBeInTheDocument();
-  expect(screen.getByRole('tooltip', { name: 'Todo 시간표 안내 내용' }))
-    .toHaveTextContent('작성한 Todo를 바탕으로 한 주의 시간표를 만들 수 있어요. '
-      + 'Todo를 잡고 직접 시간표에 옮겨보세요!');
+  expect(screen.getByRole('heading', { name: '시간 미지정', level: 2 })).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: '보관함 0' })).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: '반복 일정' })).toBeInTheDocument();
   expect(document.querySelector('.context-description')).not.toBeInTheDocument();
-  expect(screen.getByRole('heading', { name: '미배치 Todo', level: 2 })).toBeInTheDocument();
   expect(calendar).toHaveAttribute('aria-current', 'page');
-  expect(screen.queryByRole('heading', { name: '보관함', level: 2 })).not.toBeInTheDocument();
   expect(screen.queryByRole('heading', { name: '반복 일정' })).not.toBeInTheDocument();
 
   fireEvent.click(within(document.querySelector('.calendar-workspace-header')!)

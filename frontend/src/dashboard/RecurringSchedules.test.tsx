@@ -2,13 +2,12 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import { expect, it, vi } from 'vitest';
 import { RecurringSchedules } from './RecurringSchedules';
 
-it('starts collapsed, remembers expansion, and submits a weekly weekday schedule', async () => {
+it('shows the drawer content immediately and submits a weekly weekday schedule', async () => {
   const onCreate = vi.fn().mockResolvedValue(undefined);
   render(<RecurringSchedules schedules={[]} onCreate={onCreate} onUpdate={vi.fn()} onDelete={vi.fn()} />);
 
-  expect(screen.queryByRole('button', { name: '새 반복 일정' })).not.toBeInTheDocument();
-  fireEvent.click(screen.getByRole('button', { name: '반복 일정 펼치기' }));
-  expect(localStorage.getItem('serinder.recurring-schedules-expanded')).toBe('true');
+  expect(screen.getByRole('heading', { name: '반복 일정' })).toBeInTheDocument();
+  expect(screen.getByText('등록한 반복 일정이 없습니다.')).toBeInTheDocument();
   fireEvent.click(screen.getByRole('button', { name: '반복 일정 추가하기' }));
   const editor = screen.getByRole('form', { name: '반복 일정 편집' });
   expect(editor.closest('.recurring-schedules')).toBeNull();

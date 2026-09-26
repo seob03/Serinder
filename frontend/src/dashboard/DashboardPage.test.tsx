@@ -134,12 +134,12 @@ it('uses a temporary unplanned Todo drawer', async () => {
   todoLibrary = [personal('todo-library', '나중에 할 일', '2030-07-14T00:00:00Z')];
   render(<DashboardPage />);
 
-  expect(await screen.findByRole('button', { name: '미배치 Todo 1' })).toBeInTheDocument();
+  expect(await screen.findByRole('button', { name: '보관함 1' })).toBeInTheDocument();
   expect(screen.queryByRole('complementary', { name: '캘린더 보조 패널' })).not.toBeInTheDocument();
   expect(screen.queryByText('학업')).not.toBeInTheDocument();
 
-  fireEvent.click(screen.getByRole('button', { name: '미배치 Todo 1' }));
-  expect(screen.getByRole('dialog', { name: '미배치 Todo' })).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: '보관함 1' }));
+  expect(screen.getByRole('dialog', { name: '보관함' })).toBeInTheDocument();
   expect(screen.getByRole('button', { name: '나중에 할 일 할 일 열기' })).toBeInTheDocument();
 });
 
@@ -317,7 +317,7 @@ it('requests weekly items from Seoul midnight boundaries', async () => {
   expect(screen.getByRole('button', { name: '2026년 7월 12일 선택' })).toBeInTheDocument();
 });
 
-it('shows a range item once in week without course metadata on the compact card', async () => {
+it('shows a range item once in week with course metadata on the compact card', async () => {
   items = [{
     ...imported('event-retreat', '여름 집중 세미나', '2026-07-13T15:00:00Z', courses[0]),
     endsAt: '2026-07-16T15:00:00Z', allDay: true,
@@ -334,7 +334,7 @@ it('shows a range item once in week without course metadata on the compact card'
   fireEvent.click(screen.getByRole('button', { name: '확인' }));
   expect(screen.queryByRole('dialog', { name: '주간 일정 편집' })).not.toBeInTheDocument();
   expect(within(dateColumn).getByText('여름 집중 세미나')).toBeInTheDocument();
-  expect(within(dateColumn).queryByText('자료구조')).not.toBeInTheDocument();
+  expect(within(dateColumn).getByText('자료구조')).toBeInTheDocument();
 });
 
 it('updates a course color from the shared user palette', async () => {
@@ -406,8 +406,8 @@ it('creates, edits, and deletes a personal todo', async () => {
 
 it('creates a fully detailed todo from the library action in a centered dialog', async () => {
   render(<DashboardPage />);
-  fireEvent.click(await screen.findByRole('button', { name: '미배치 Todo 0' }));
-  fireEvent.click(screen.getByRole('button', { name: '미배치 Todo 추가하기' }));
+  fireEvent.click(await screen.findByRole('button', { name: '보관함 0' }));
+  fireEvent.click(screen.getByRole('button', { name: '보관함 Todo 추가하기' }));
 
   const dialog = screen.getByRole('dialog', { name: '보관함 새 할 일' });
   fireEvent.change(within(dialog).getByLabelText('할 일 제목'), { target: { value: '읽을 논문' } });
@@ -464,7 +464,7 @@ it('moves a sidebar todo onto a month date and persists native day ordering for 
   ];
   todoLibrary = items.filter((item) => item.type === 'PERSONAL_TODO');
   render(<DashboardPage />);
-  fireEvent.click(await screen.findByRole('button', { name: '미배치 Todo 1' }));
+  fireEvent.click(await screen.findByRole('button', { name: '보관함 1' }));
   const orderDrag = {
     setData: vi.fn(), getData: vi.fn().mockReturnValue('IMPORTED_EVENT:event-second'), effectAllowed: '', dropEffect: '',
   };
@@ -541,16 +541,39 @@ it('archives any scheduled calendar card into the root temporary library', async
   await expect(archiveRequest.clone().json()).resolves.toEqual({
     scheduledDate: null, displayOrder: 0,
   });
-  fireEvent.click(screen.getByRole('button', { name: '미배치 Todo 1' }));
+  fireEvent.click(screen.getByRole('button', { name: '보관함 1' }));
   expect(await screen.findByRole('button', { name: '운영체제 강의 할 일 열기' })).toBeInTheDocument();
 });
 
 it('loads the full todo library independently from the visible calendar range', async () => {
   todoLibrary = [personal('todo-future', '먼 훗날 할 일', '2035-01-01T00:00:00Z')];
   render(<DashboardPage />);
-  fireEvent.click(await screen.findByRole('button', { name: '미배치 Todo 1' }));
+  fireEvent.click(await screen.findByRole('button', { name: '보관함 1' }));
   expect(await screen.findByRole('button', { name: '먼 훗날 할 일 할 일 열기' })).toBeInTheDocument();
   expect(requests.some((request) => new URL(request.url).pathname === '/api/calendar-items/library')).toBe(true);
+});
+
+it('asks for a date before restoring an archived Todo', async () => {
+  todoLibrary = [personal('todo-archived', '보관한 과제', '2026-07-10T00:00:00Z', {
+    scheduledDate: null, inLibrary: true, userModified: true,
+  })];
+  render(<DashboardPage />);
+  fireEvent.click(await screen.findByRole('button', { name: '보관함 1' }));
+  fireEvent.contextMenu(await screen.findByRole('listitem', { name: '보관한 과제' }),
+    { clientX: 20, clientY: 30 });
+  fireEvent.click(screen.getByRole('menuitem', { name: '보관 해제' }));
+
+  const dialog = screen.getByRole('dialog', { name: '보관 해제 날짜 선택' });
+  fireEvent.change(within(dialog).getByLabelText('배치 날짜'), { target: { value: '2026-07-16' } });
+  fireEvent.click(within(dialog).getByRole('button', { name: '이 날짜로 이동' }));
+
+  await waitFor(() => expect(requests.some((request) =>
+    new URL(request.url).pathname === '/api/calendar-items/PERSONAL_TODO/todo-archived/placement'
+    && request.method === 'PATCH')).toBe(true));
+  const restoreRequest = requests.find((request) =>
+    new URL(request.url).pathname === '/api/calendar-items/PERSONAL_TODO/todo-archived/placement')!;
+  await expect(restoreRequest.clone().json()).resolves.toEqual({ scheduledDate: '2026-07-16', displayOrder: 0 });
+  await waitFor(() => expect(screen.queryByRole('dialog', { name: '보관 해제 날짜 선택' })).not.toBeInTheDocument());
 });
 
 it('keeps the saved library order after dropping one archived Todo after another', async () => {
@@ -563,7 +586,7 @@ it('keeps the saved library order after dropping one archived Todo after another
     }),
   ];
   render(<DashboardPage />);
-  fireEvent.click(await screen.findByRole('button', { name: '미배치 Todo 2' }));
+  fireEvent.click(await screen.findByRole('button', { name: '보관함 2' }));
 
   const data = new Map<string, string>();
   const dataTransfer = {
@@ -592,7 +615,7 @@ it('shows a calendar item in the library immediately after dropping it among arc
     displayOrder: 0, scheduledDate: null, inLibrary: true,
   })];
   render(<DashboardPage />);
-  fireEvent.click(await screen.findByRole('button', { name: '미배치 Todo 1' }));
+  fireEvent.click(await screen.findByRole('button', { name: '보관함 1' }));
 
   const data = new Map<string, string>();
   const dataTransfer = {
@@ -619,9 +642,9 @@ it('shows a calendar item immediately when dropping it onto the empty root libra
     effectAllowed: '', dropEffect: '',
   };
   fireEvent.dragStart(await screen.findByRole('listitem', { name: '운영체제 강의 일정' }), { dataTransfer });
-  fireEvent.drop(screen.getByRole('button', { name: '미배치 Todo 0' }), { dataTransfer });
+  fireEvent.drop(screen.getByRole('button', { name: '보관함 0' }), { dataTransfer });
 
-  fireEvent.click(await screen.findByRole('button', { name: '미배치 Todo 1' }));
+  fireEvent.click(await screen.findByRole('button', { name: '보관함 1' }));
   expect(await screen.findByRole('button', { name: '운영체제 강의 할 일 열기' })).toBeInTheDocument();
   expect(libraryCardTitles()).toEqual(['운영체제 강의']);
 });

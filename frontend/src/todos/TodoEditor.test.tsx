@@ -229,7 +229,7 @@ it('shows scheduler placement separately and submits a changed placement date', 
   expect(screen.queryByText('7월 21일 화요일 · 오전 10:00–11:30')).not.toBeInTheDocument();
   expect(screen.queryByText('⌖')).not.toBeInTheDocument();
   expect(screen.getByLabelText('이동할 날짜')).toHaveValue('2026-07-21');
-  expect(screen.getByText('날짜를 바꾸면 기존 시간 배치는 해제되고, 선택한 날짜의 미배치 Todo로 이동해요.'))
+  expect(screen.getByText('날짜를 바꾸면 기존 시간 배치는 해제되고, 선택한 날짜의 시간 미지정 Todo로 이동해요.'))
     .toBeInTheDocument();
   expect(screen.queryByLabelText('할 일 날짜')).not.toBeInTheDocument();
   expect(screen.queryByLabelText('종료 날짜')).not.toBeInTheDocument();

@@ -7,6 +7,7 @@ import { seoulDateKey } from './calendarDates';
 import { deadlineLabel } from './deadline';
 import { useCardAsDragPreview } from './dragPreview';
 import { OverflowTitle } from './OverflowTitle';
+import { visibleCourseName } from './courseLabel';
 import {
   createTodoInsertionLayout,
   createTodoTransformPreview,
@@ -270,9 +271,10 @@ export function DayTodoList(props: DayTodoListProps) {
             <button className="today-item-content" type="button" aria-label={`${item.title} 일정 열기`}
               onClick={() => props.onSelect(item)}>
               <OverflowTitle text={item.title} />
-              {(deadline || item.important) && <span
+              {(visibleCourseName(item) || deadline || item.important) && <span
                 className={`todo-card-meta${item.important && !deadline ? ' is-important-only' : ''}`}
                 data-testid="todo-card-meta">
+                {visibleCourseName(item) && <small className="course-name">{visibleCourseName(item)}</small>}
                 {deadline && <small className="deadline-status">{deadline}</small>}
                 {item.important && <ImportantBadge />}
               </span>}

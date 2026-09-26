@@ -67,13 +67,14 @@
 .week-agenda .week-day-header .week-add-todo { position:static; width:24px; height:24px; border:1px solid var(--color-border); background:#fff; }
 .week-agenda .today-drop-surface { min-height:60px; }
 .week-agenda .today-list { margin:0; gap:4px; }
-.week-agenda .today-item { grid-template-columns:18px minmax(0,1fr) 16px; min-height:46px; padding:6px 12px; border-radius:7px; border:1px solid var(--color-border); border-left:3px solid var(--item-color); background:#fff; box-shadow:none; }
+.week-agenda .today-item { grid-template-columns:18px minmax(0,1fr) 16px; min-height:44px; padding:5px 11px; border-radius:5px; border:1px solid var(--color-border); border-left:3px solid var(--item-color); background:#fff; box-shadow:none; }
 .week-agenda .today-item-content { display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:center; column-gap:10px; min-width:0; }
 .week-agenda .today-item-content>.overflow-title:first-child { grid-column:1; grid-row:1; overflow:hidden; font-size:14px; font-weight:600; line-height:1.4; white-space:nowrap; }
 .week-agenda .overflow-title { display:block; width:100%; max-width:100%; overflow:hidden; white-space:nowrap; }
 .week-agenda .overflow-title-measure { display:block; width:max-content; min-width:100%; max-width:none; white-space:nowrap; font-weight:inherit; }
-.week-agenda .today-item-content .todo-card-meta { grid-column:2; grid-row:1; justify-self:end; white-space:nowrap; }
+.week-agenda .today-item-content .todo-card-meta { grid-column:2; grid-row:1; display:flex; align-items:center; gap:8px; justify-self:end; min-width:0; white-space:nowrap; }
 .week-agenda .today-item-content .course-name,.week-agenda .today-item-content .deadline-status { font-size:12px; font-weight:400; }
+.week-agenda .today-item-content .course-name { max-width:150px; overflow:hidden; color:#9296a0; text-overflow:ellipsis; }
 .week-agenda .drag-grip { opacity:0; width:16px; font-size:16px; }
 .week-agenda .today-item:hover .drag-grip,.week-agenda .today-item:focus-within .drag-grip { opacity:.5; }
 .week-agenda .empty-day { margin:0; padding:14px; font-size:13px; color:var(--color-muted); }
@@ -112,13 +113,31 @@
 .calendar-drawer-backdrop { position:fixed; inset:0; z-index:45; display:flex; justify-content:flex-end; background:#17233c21; }
 .calendar-utility-drawer { width:min(360px,100vw); height:100%; padding:18px; overflow-y:auto; border-left:1px solid var(--color-border); background:#fff; box-shadow:-16px 0 48px #17233c24; }
 .calendar-drawer-close { display:block; margin:0 0 18px auto; border:0; background:transparent; color:var(--color-muted); font-size:12px; }
+.archive-restore-backdrop { position:fixed; inset:0; z-index:100; display:grid; place-items:center; padding:20px; background:#17233c38; }
+.archive-restore-dialog { width:min(400px,100%); padding:24px; border:1px solid var(--color-border); border-radius:10px; background:#fff; box-shadow:0 22px 60px #17233c2e; }
+.archive-restore-eyebrow { margin:0 0 5px!important; color:var(--color-burgundy)!important; font-size:10px!important; font-weight:700; letter-spacing:.14em; }
+.archive-restore-dialog h2 { margin:0 0 8px; font-size:21px; }
+.archive-restore-dialog>p:not(.archive-restore-eyebrow) { margin:0 0 18px; color:var(--color-muted); font-size:13px; }
+.archive-restore-dialog label { display:grid; gap:7px; color:var(--color-navy); font-size:12px; font-weight:600; }
+.archive-restore-dialog input { min-height:42px; padding:8px 10px; border:1px solid var(--color-border); border-radius:6px; font:inherit; }
+.archive-restore-dialog .archive-restore-error { margin:10px 0 0; color:#a02e43; font-size:12px; }
+.archive-restore-actions { display:flex; justify-content:flex-end; gap:8px; margin-top:20px; }
+.archive-restore-actions button { min-height:38px; padding:8px 13px; border:1px solid var(--color-border); border-radius:6px; background:#fff; font-weight:600; }
+.archive-restore-actions button[type='submit'] { border-color:#7b2336; background:#7b2336; color:#fff; }
 .todo-library-drawer-heading { display:flex; align-items:end; justify-content:space-between; margin-bottom:14px; }
 .todo-library-drawer-heading p { margin:0 0 4px; color:var(--color-burgundy); font-size:10px; font-weight:700; letter-spacing:.14em; }
 .todo-library-drawer-heading h2 { margin:0; font-size:20px; }
 .todo-library-drawer-heading>span { display:grid; place-items:center; min-width:26px; height:26px; border-radius:999px; background:#f5ecef; color:#713447; font-size:12px; font-weight:700; }
 .todo-library-flat .library-add-card { width:100%; margin-bottom:12px; }
 .todo-library-flat-list { gap:7px; }
-.todo-library-flat-list>li { position:relative; border-radius:8px; }
+.todo-library-flat-list>li { position:relative; border-radius:5px; }
+.todo-library-flat-list .todo-card-meta { display:flex; align-items:center; gap:7px; }
+.todo-library-flat-list .course-name { max-width:110px; overflow:hidden; color:#9296a0; text-overflow:ellipsis; white-space:nowrap; }
+.recurring-schedules { margin:0; padding:0; border:0; background:transparent; box-shadow:none; }
+.recurring-drawer-heading { margin-bottom:14px; }
+.recurring-schedules>.recurring-add-card { width:100%; margin-bottom:12px; }
+.recurring-schedules .recurring-list { display:grid; gap:7px; padding:0; }
+.recurring-schedules .recurring-card { margin:0; border-radius:5px; }
 .todo-library-empty { padding:32px 8px; text-align:center; color:var(--color-muted); font-size:13px; }
 .library-insertion-line { position:absolute; z-index:2; left:8px; right:8px; top:-4px; height:2px; border-radius:2px; background:#a86d7d; }
 .library-insertion-line.is-last { position:relative; display:block; inset:auto; height:2px; margin:2px 8px; }
@@ -141,7 +160,7 @@
 
 .today-panel .overflow-title { display:block; width:100%; max-width:100%; overflow:hidden; white-space:nowrap; }
 .today-panel .overflow-title-measure { display:block; width:max-content; min-width:100%; max-width:none; white-space:nowrap; }
-.today-panel .today-item { padding:9px 10px; border-radius:9px; }
+.today-panel .today-item { padding:9px 10px; border-radius:5px; }
 .today-panel .today-item-content { display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:center; column-gap:8px; }
 .today-panel .today-item-content > .overflow-title:first-child { grid-column:1; grid-row:1; overflow:hidden; font-size:14px; font-weight:600; line-height:1.4; white-space:nowrap; }
 .today-panel .today-item-content .todo-card-meta { grid-column:2; grid-row:1; justify-self:end; white-space:nowrap; }

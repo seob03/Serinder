@@ -6,7 +6,7 @@
 .scheduler-purpose { margin:0; padding:7px 20px; color:var(--color-muted); background:#fff; border-bottom:1px solid var(--color-border); font-size:12px; }
 .weekly-scheduler .scheduler-day-lane { background-image: linear-gradient(to bottom, transparent 0, transparent calc(var(--scheduler-slot-height) - 1px), #eff0f3 calc(var(--scheduler-slot-height) - 1px), #eff0f3 var(--scheduler-slot-height), transparent var(--scheduler-slot-height), transparent calc(var(--scheduler-hour-height) - 1px), #e2e4e9 calc(var(--scheduler-hour-height) - 1px), #e2e4e9 var(--scheduler-hour-height)); background-size: 100% var(--scheduler-hour-height); border-color: #e8e9ee; }
 .weekly-scheduler .scheduler-block, .weekly-scheduler .scheduler-drop-preview { min-height: var(--scheduler-slot-height); box-shadow: none; }
-.weekly-scheduler .scheduler-block { background: white; border-color: #e2e4e9; border-left-color: var(--item-color); border-radius: 7px; }
+.weekly-scheduler .scheduler-block { background: white; border-color: #e2e4e9; border-left-color: var(--item-color); border-radius: 5px; }
 .weekly-scheduler .scheduler-block>strong { font-size: 13px; font-weight: 600; line-height: 1.35; }
 .weekly-scheduler .scheduler-block-topline span { font-size: 10px; font-weight: 500; }
 .weekly-scheduler .scheduler-block-topline em { font-size: 10px; font-weight: 600; }
@@ -43,4 +43,65 @@
   .weekly-scheduler .scheduler-week-header .week-navigator { min-width: 0; width: 100%; }
   .weekly-scheduler .scheduler-density { margin-left: auto; }
   .weekly-scheduler .scheduler-purpose { flex: none; font-size: 11px; }
+}
+
+/* The scheduler uses the full canvas. Unplanned work lives in a compact horizontal shelf. */
+.weekly-scheduler,
+.weekly-scheduler.is-tray-collapsed {
+  display:flex;
+  flex-direction:column;
+  width:100%;
+  height:calc(100vh - 64px);
+  min-width:0;
+  overflow:hidden;
+}
+.weekly-scheduler .scheduler-unplanned-shelf {
+  position:relative;
+  z-index:5;
+  flex:none;
+  padding:10px 16px 12px;
+  border-bottom:1px solid var(--color-border);
+  background:#f8f8fa;
+}
+.weekly-scheduler .scheduler-unplanned-shelf.is-collapsed { padding-block:8px; }
+.weekly-scheduler .scheduler-shelf-toggle {
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  width:100%;
+  min-height:30px;
+  padding:0;
+  border:0;
+  background:transparent;
+  color:var(--color-navy);
+}
+.weekly-scheduler .scheduler-shelf-toggle>span { display:flex; align-items:center; gap:8px; }
+.weekly-scheduler .scheduler-shelf-toggle strong { font-size:13px; font-weight:650; }
+.weekly-scheduler .scheduler-shelf-toggle em { display:grid; place-items:center; min-width:22px; height:22px; padding:0 6px; border-radius:999px; background:#eeeef1; color:#6f7480; font-size:11px; font-style:normal; }
+.weekly-scheduler .scheduler-shelf-toggle small { color:var(--color-muted); font-size:11px; }
+.weekly-scheduler .scheduler-unplanned-list {
+  display:flex;
+  align-items:stretch;
+  gap:12px;
+  min-height:0;
+  padding:8px 0 0;
+  overflow-x:auto;
+  overflow-y:hidden;
+}
+.weekly-scheduler .scheduler-date-group { flex:none; width:244px; margin:0; }
+.weekly-scheduler .scheduler-date-group h3 { margin:0 0 5px 2px; color:#777b85; font-size:10px; font-weight:650; }
+.weekly-scheduler .scheduler-date-group>div { display:grid; gap:5px; }
+.weekly-scheduler .scheduler-unplanned-card { width:100%; min-height:44px; margin:0; padding:7px 9px; border-radius:5px; }
+.weekly-scheduler .scheduler-unplanned-card strong { font-size:12px; line-height:1.35; white-space:nowrap; }
+.weekly-scheduler .scheduler-unplanned-card span { font-size:10px; }
+.weekly-scheduler .scheduler-unplanned-card em { font-size:10px; }
+.weekly-scheduler .scheduler-unplanned-shelf.is-return-ready:hover .scheduler-return-overlay,
+.weekly-scheduler .scheduler-unplanned-shelf.is-drop-active .scheduler-return-overlay { opacity:1; }
+.weekly-scheduler .scheduler-return-overlay { border:0; background:#f4eef0eb; }
+.weekly-scheduler .scheduler-grid-section { flex:1; width:100%; height:auto; min-height:0; }
+@media(max-width:720px) {
+  .weekly-scheduler,.weekly-scheduler.is-tray-collapsed { height:calc(100dvh - 112px); }
+  .weekly-scheduler .scheduler-unplanned-shelf { padding-inline:12px; }
+  .weekly-scheduler .scheduler-unplanned-list { max-height:190px; }
+  .weekly-scheduler .scheduler-date-group { width:220px; }
 }

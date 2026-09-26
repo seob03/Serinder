@@ -1473,7 +1473,7 @@ button:disabled {
 .recurring-form-backdrop {
   position: fixed;
   inset: 0;
-  z-index: 30;
+  z-index: 90;
   display: grid;
   place-items: center;
   padding: 1rem;

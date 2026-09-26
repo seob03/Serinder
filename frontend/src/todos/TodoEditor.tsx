@@ -103,7 +103,7 @@ export function TodoEditor({
         <div className="todo-placement-copy">
           <strong>현재 위치</strong>
           <span>{placementLabel(placement)}</span>
-          <small>날짜를 바꾸면 기존 시간 배치는 해제되고, 선택한 날짜의 미배치 Todo로 이동해요.</small>
+          <small>날짜를 바꾸면 기존 시간 배치는 해제되고, 선택한 날짜의 시간 미지정 Todo로 이동해요.</small>
         </div>
         <label>이동할 날짜<input aria-label="이동할 날짜" type="date" required value={placementDate}
           onChange={(event) => setPlacementDate(event.target.value)} /></label>

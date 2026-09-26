@@ -6,6 +6,7 @@ import { ImportantBadge } from './DayTodoList';
 import { OverflowTitle } from './OverflowTitle';
 import { deadlineLabel } from './deadline';
 import { seoulDateKey } from './calendarDates';
+import { visibleCourseName } from './courseLabel';
 
 interface TodoLibraryProps {
   items: CalendarItem[];
@@ -39,17 +40,18 @@ export function TodoLibrary({ items, onCreateTodo, onSelectItem, onMove, onReord
 
   return <section className="todo-library-flat" aria-labelledby="todo-library-title">
     <div className="todo-library-drawer-heading">
-      <div><p>UNSCHEDULED</p><h2 id="todo-library-title">미배치 Todo</h2></div>
+      <div><p>ARCHIVE</p><h2 id="todo-library-title">보관함</h2></div>
       <span>{ordered.length}</span>
     </div>
-    <button className="library-add-card" type="button" aria-label="미배치 Todo 추가하기"
+    <button className="library-add-card" type="button" aria-label="보관함 Todo 추가하기"
       onClick={onCreateTodo}><span aria-hidden="true">＋</span><span>새 Todo</span></button>
     {ordered.length === 0
-      ? <p className="todo-library-empty">미배치 Todo가 없습니다.</p>
+      ? <p className="todo-library-empty">보관한 Todo가 없습니다.</p>
       : <ul className="sidebar-todo-list todo-library-flat-list" onDragOver={(event) => event.preventDefault()}>
         {ordered.map((item, index) => {
           const key = calendarItemKey(item);
           const deadline = deadlineLabel(item.endsAt, seoulDateKey(new Date().toISOString()), item.allDay);
+          const courseName = visibleCourseName(item);
           return <li key={key} draggable aria-label={item.title} data-library-card="true"
             className={draggedKey === key ? 'is-drag-source' : ''}
             style={{ '--item-color': item.color } as CSSProperties}
@@ -80,7 +82,8 @@ export function TodoLibrary({ items, onCreateTodo, onSelectItem, onMove, onReord
               <span className="library-drag-hint" aria-hidden="true">⠿</span>
               <span className="library-todo-content">
                 <OverflowTitle text={item.title} />
-                {(deadline || item.important) && <span className="todo-card-meta">
+                {(courseName || deadline || item.important) && <span className="todo-card-meta">
+                  {courseName && <small className="course-name">{courseName}</small>}
                   {deadline && <small className="deadline-status">{deadline}</small>}
                   {item.important && <ImportantBadge />}
                 </span>}

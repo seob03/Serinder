@@ -8,10 +8,11 @@ interface ItemContextMenuProps {
   y: number;
   onRequestDelete(item: CalendarItem): void;
   onArchive(item: CalendarItem): void;
+  onRestore(item: CalendarItem): void;
   onClose(): void;
 }
 
-export function ItemContextMenu({ item, x, y, onRequestDelete, onArchive, onClose }: ItemContextMenuProps) {
+export function ItemContextMenu({ item, x, y, onRequestDelete, onArchive, onRestore, onClose }: ItemContextMenuProps) {
   const ref = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -34,6 +35,10 @@ export function ItemContextMenu({ item, x, y, onRequestDelete, onArchive, onClos
     {!item.inLibrary && <button className="archive-action" role="menuitem" type="button"
       onClick={() => onArchive(item)}>
       <ArchiveIcon /> 보관
+    </button>}
+    {item.inLibrary && <button className="archive-action" role="menuitem" type="button"
+      onClick={() => onRestore(item)}>
+      <ArchiveIcon /> 보관 해제
     </button>}
     {item.type === 'PERSONAL_TODO' && <button className="delete-action" role="menuitem" type="button"
       onClick={() => onRequestDelete(item)}>

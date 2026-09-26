@@ -13,13 +13,23 @@ function todo(id: string, title: string, displayOrder: number): CalendarItem {
   };
 }
 
-it('shows one flat unscheduled list', () => {
+it('shows one flat archive list', () => {
   render(<TodoLibrary items={[todo('1', '첫 번째', 0)]} onCreateTodo={vi.fn()}
     onSelectItem={vi.fn()} onMove={vi.fn()} />);
 
-  expect(screen.getByRole('heading', { name: '미배치 Todo' })).toBeInTheDocument();
+  expect(screen.getByRole('heading', { name: '보관함' })).toBeInTheDocument();
   expect(screen.getByRole('button', { name: '첫 번째 할 일 열기' })).toBeInTheDocument();
-  expect(screen.getByRole('button', { name: '미배치 Todo 추가하기' })).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: '보관함 Todo 추가하기' })).toBeInTheDocument();
+});
+
+it('shows classified course metadata and hides unclassified labels', () => {
+  const classified = { ...todo('1', '과제', 0), courseName: '자료구조', endsAt: '2030-07-18T15:00:00Z' };
+  const unclassified = { ...todo('2', '개인 할 일', 1), courseName: '미분류•기타', endsAt: '2030-07-18T15:00:00Z' };
+  render(<TodoLibrary items={[classified, unclassified]} onCreateTodo={vi.fn()}
+    onSelectItem={vi.fn()} onMove={vi.fn()} />);
+
+  expect(screen.getByText('자료구조')).toBeInTheDocument();
+  expect(screen.queryByText('미분류•기타')).not.toBeInTheDocument();
 });
 
 it('reorders Todo cards in the flat list', () => {

@@ -15,7 +15,7 @@ it('offers archive and deletion for a personal todo and closes with Escape', () 
   const onArchive = vi.fn();
   const onClose = vi.fn();
   render(<ItemContextMenu item={item} x={30} y={40} onRequestDelete={onRequestDelete}
-    onArchive={onArchive} onClose={onClose} />);
+    onArchive={onArchive} onRestore={vi.fn()} onClose={onClose} />);
 
   fireEvent.click(screen.getByRole('menuitem', { name: '보관' }));
   expect(onArchive).toHaveBeenCalledWith(item);
@@ -30,10 +30,21 @@ it('lets an imported event be archived without offering deletion', () => {
   const onArchive = vi.fn();
   const onRequestDelete = vi.fn();
   render(<ItemContextMenu item={imported} x={30} y={40} onRequestDelete={onRequestDelete}
-    onArchive={onArchive} onClose={vi.fn()} />);
+    onArchive={onArchive} onRestore={vi.fn()} onClose={vi.fn()} />);
 
   fireEvent.click(screen.getByRole('menuitem', { name: '보관' }));
   expect(onArchive).toHaveBeenCalledWith(imported);
   expect(screen.queryByRole('menuitem', { name: '삭제' })).not.toBeInTheDocument();
   expect(onRequestDelete).not.toHaveBeenCalled();
+});
+
+it('offers restore instead of archive for a library item', () => {
+  const archived = { ...item, inLibrary: true, scheduledDate: null };
+  const onRestore = vi.fn();
+  render(<ItemContextMenu item={archived} x={30} y={40} onRequestDelete={vi.fn()}
+    onArchive={vi.fn()} onRestore={onRestore} onClose={vi.fn()} />);
+
+  fireEvent.click(screen.getByRole('menuitem', { name: '보관 해제' }));
+  expect(onRestore).toHaveBeenCalledWith(archived);
+  expect(screen.queryByRole('menuitem', { name: '보관' })).not.toBeInTheDocument();
 });
