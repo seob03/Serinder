@@ -32,9 +32,9 @@
 .mini-calendar-grid button { position:relative; display:grid; place-items:center; width:32px; height:32px; padding:0; border:0; border-radius:8px; background:transparent; color:var(--color-navy); font-size:12px; }
 .mini-calendar-grid button:hover { background:#f7f3f4; }
 .mini-calendar-grid button.outside-month { color:#b8bac2; }
-.mini-calendar-grid button[aria-pressed='true'] { background:#f3e5e9; color:#713447; font-weight:700; }
+.mini-calendar-grid button[aria-pressed='true'] { background:#fff; color:#713447; font-weight:700; box-shadow:inset 0 0 0 1px #c7a5af; }
 .mini-calendar-grid button.is-today { box-shadow:inset 0 0 0 1px #a86d7d; }
-.mini-calendar-grid button small { position:absolute; right:2px; bottom:1px; display:grid; place-items:center; min-width:12px; height:12px; padding:0 2px; border-radius:999px; background:#efe4e7; color:#713447; font-size:8px; font-weight:700; line-height:1; }
+.mini-calendar-grid button small { position:absolute; right:2px; bottom:1px; display:grid; place-items:center; min-width:12px; height:12px; padding:0 2px; border-radius:999px; background:#f0f1f3; color:#6f7480; font-size:8px; font-weight:700; line-height:1; }
 .mini-calendar-toggle { display:none; width:100%; min-height:40px; padding:9px 12px; border:1px solid var(--color-border); border-radius:9px; background:#fff; color:var(--color-navy); font-size:13px; font-weight:600; text-align:left; }
 .weekly-focus .dashboard-main { padding:0 20px 20px; overflow:auto; background:#fff; }
 .week-agenda { width:100%; min-width:0; min-height:0; margin:0; background:#fff; }
@@ -46,11 +46,13 @@
 .week-date-strip button { display:grid; justify-items:center; gap:5px; padding:7px 4px; border:1px solid var(--color-border); border-radius:10px; background:#fff; color:var(--color-muted); }
 .week-date-strip button strong { font-size:20px; font-weight:600; color:var(--color-navy); }
 .week-date-strip button span,.week-date-strip button small { font-size:12px; }
-.week-date-strip button[aria-pressed='true'] { border-color:#7b23366b; background:#f9eff2; }
+.week-date-strip button[aria-pressed='true'] { border-color:#c7a5af; background:#fff; box-shadow:inset 0 -2px 0 #8e3d52; }
+.week-date-strip button[aria-pressed='true'] strong { color:#713447; }
 .week-date-strip button.is-today strong { color:var(--color-burgundy); text-decoration:underline; text-underline-offset:5px; }
 .week-agenda .week-grid { display:flex; flex-direction:column; min-height:0; border:0; overflow:visible; gap:4px; }
 .week-agenda .week-day { display:grid; grid-template-columns:96px minmax(0,1fr); column-gap:12px; align-items:start; min-height:0; padding:10px 0; border:0; border-bottom:1px solid var(--color-border); background:transparent; scroll-margin-top:20px; }
-.week-agenda .week-day.selected-day { padding-inline:10px 8px; border-radius:9px; background:#fbf6f7; box-shadow:inset 3px 0 0 #a86d7d; }
+.week-agenda .week-day.selected-day { border-radius:0; background:transparent; box-shadow:none; }
+.week-agenda .week-day.selected-day .week-day-name,.week-agenda .week-day.selected-day .day-number { color:#713447; font-weight:700; }
 .week-agenda .week-day[data-drop-eligible='true'],.week-agenda .week-day[data-drop-hovered='true'] { outline:0!important; }
 .week-agenda .week-day-header { display:flex; flex-direction:column; align-items:flex-start; gap:6px; min-height:0; margin:0; padding:8px 12px 8px 0; }
 .week-agenda .week-day-name { font-size:12px; font-weight:500; }

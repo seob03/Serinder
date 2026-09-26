@@ -11,6 +11,12 @@ it('uses a two-column desktop workspace and a collapsible mobile mini calendar',
   expect(calendarCss).toMatch(/@media\s*\(max-width:\s*720px\)[\s\S]*\.unified-calendar-workspace\s*\{[^}]*grid-template-columns:\s*1fr/s);
 });
 
+it('uses restrained line and type cues for selected calendar dates', () => {
+  expect(calendarCss).toMatch(/\.mini-calendar-grid button\[aria-pressed='true'\]\s*\{[^}]*background:#fff;[^}]*box-shadow:inset 0 0 0 1px/s);
+  expect(calendarCss).toMatch(/\.week-date-strip button\[aria-pressed='true'\]\s*\{[^}]*background:#fff;[^}]*box-shadow:inset 0 -2px 0/s);
+  expect(calendarCss).toMatch(/\.week-agenda \.week-day\.selected-day\s*\{[^}]*background:transparent;[^}]*box-shadow:none/s);
+});
+
 it('aligns detail checkbox labels inline beside their text', () => {
   const detail = document.createElement('section');
   detail.className = 'item-detail';
