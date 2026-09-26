@@ -2049,18 +2049,18 @@ button:disabled {
   place-items: center;
   border: 0;
   border-style: none;
-  border-radius: 0;
-  background: transparent;
+  border-radius: 0.5rem;
+  background: rgba(250, 246, 247, 0.9);
   box-shadow: none;
   pointer-events: none;
 }
 
 .today-external-drop-overlay span {
   padding: 0.52rem 0.9rem;
-  border: 1px solid #ddcbd0;
+  border: 1px solid #e4d6da;
   border-radius: 999px;
-  background: #f6f2f3f2;
-  box-shadow: 0 4px 12px #17233c14;
+  background: rgba(255, 255, 255, 0.95);
+  box-shadow: 0 4px 12px rgba(123, 35, 54, 0.06);
   color: #6f3342;
   font-size: 0.78rem;
   font-weight: 800;

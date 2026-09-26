@@ -119,7 +119,7 @@ it('animates archive card transforms only while a drag is active', () => {
     .not.toContain('transform');
 });
 
-it('shows only a muted placement pill for an external Todo drop', () => {
+it('shows a softly tinted full placement surface for an external Todo drop', () => {
   document.body.innerHTML = `<article class="week-day" data-drop-eligible="true" data-drop-hovered="true">
   <div class="today-drop-surface" data-external-drop-active="true">
     <div class="today-external-drop-overlay"><span>여기에 놓기</span></div>
@@ -138,7 +138,8 @@ it('shows only a muted placement pill for an external Todo drop', () => {
   expect(overlay.pointerEvents).toBe('none');
   expect(Number(overlay.zIndex)).toBeGreaterThan(1);
   expect(parseFloat(overlay.borderTopWidth || '0')).toBe(0);
-  expect(overlay.backgroundColor).toBe('rgba(0, 0, 0, 0)');
+  expect(overlay.backgroundColor).toBe('rgba(250, 246, 247, 0.9)');
+  expect(parseFloat(overlay.borderRadius)).toBeGreaterThan(0);
   expect(pill.backgroundColor).not.toBe('rgba(0, 0, 0, 0)');
   expect(pill.borderStyle).toBe('solid');
 });
