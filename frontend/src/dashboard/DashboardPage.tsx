@@ -28,15 +28,17 @@ import { WeekNavigator } from './WeekNavigator';
 import { weekRangeLabel } from './weekRangeLabel';
 import { MiniCalendar } from './MiniCalendar';
 import { ArchiveRestoreDialog } from './ArchiveRestoreDialog';
+import { LearningProgressPanel } from './LearningProgressPanel';
 
 interface DashboardPageProps {
   onModeChange?(mode: CalendarMode): void;
   weekStart?: string;
   onWeekStartChange?(weekStart: string): void;
+  onOpenIntegrations?(): void;
 }
 
 export function DashboardPage({ onModeChange, weekStart: controlledWeekStart,
-  onWeekStartChange }: DashboardPageProps = {}) {
+  onWeekStartChange, onOpenIntegrations }: DashboardPageProps = {}) {
   const today = useMemo(() => new Date(), []);
   const todayKey = useMemo(() => seoulDateKey(today.toISOString()), [today]);
   const [month, setMonth] = useState(() => dateFromKey(`${todayKey.slice(0, 7)}-01`));
@@ -598,6 +600,7 @@ export function DashboardPage({ onModeChange, weekStart: controlledWeekStart,
               selectCalendarDate(date, true);
               if (compactCalendar) setMiniCalendarOpen(false);
             }} />
+          <LearningProgressPanel onConnect={() => onOpenIntegrations?.()} />
         </div>
         <WeekBoard weekStart={weekStart} items={items} selectedDate={selectedDate}
         scrollRequest={agendaScrollRequest}

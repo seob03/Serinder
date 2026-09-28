@@ -65,6 +65,9 @@ it('collapses the mini calendar on mobile after choosing a date', async () => {
   fireEvent.click(await screen.findByRole('button', { name: '2026년 7월 21일, 일정 없음' }));
 
   expect(toggle).toHaveAttribute('aria-expanded', 'false');
+  const panel = document.querySelector('#mini-calendar-panel')!;
+  expect(panel).toHaveAttribute('data-open', 'false');
+  expect(within(panel).getByRole('region', { name: '학습 진도' })).toBeInTheDocument();
   expect(screen.getByRole('region', { name: '2026년 7월 21일 할 일' })).toHaveClass('selected-day');
 });
 
@@ -75,6 +78,20 @@ it('renders a mini month navigator beside the weekly agenda', async () => {
   expect(screen.getByLabelText('날짜 탐색')).toBeInTheDocument();
   expect(screen.queryByRole('region', { name: '월간 달력' })).not.toBeInTheDocument();
   expect(screen.queryByRole('button', { name: '날짜 상세 접기' })).not.toBeInTheDocument();
+});
+
+it('places learning progress under the mini calendar and forwards connection requests', async () => {
+  const onOpenIntegrations = vi.fn();
+  const { container } = render(<DashboardPage onOpenIntegrations={onOpenIntegrations} />);
+
+  await screen.findByRole('region', { name: '주간 달력' });
+  const panel = container.querySelector('#mini-calendar-panel')!;
+  expect(within(panel).getByLabelText('날짜 탐색')).toBeInTheDocument();
+  expect(within(panel).getByRole('region', { name: '학습 진도' })).toBeInTheDocument();
+
+  fireEvent.click(within(panel).getByRole('button', { name: 'eCampus 연동하기' }));
+
+  expect(onOpenIntegrations).toHaveBeenCalledTimes(1);
 });
 
 it('opens a different month week and scrolls to a date chosen in the mini calendar', async () => {

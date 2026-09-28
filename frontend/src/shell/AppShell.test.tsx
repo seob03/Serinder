@@ -63,6 +63,17 @@ it('renders the selected Serinder logo asset in the rail brand mark', () => {
   expect(brand.querySelector('img')).toHaveAttribute('alt', '');
 });
 
+it('opens integration management from the learning progress preview', () => {
+  render(<AppShell userEmail="student@serinder.dev" onLogout={vi.fn()} />);
+  const integrations = screen.getByRole('button', { name: '연동 관리' });
+
+  fireEvent.click(screen.getByRole('button', { name: 'eCampus 연동하기' }));
+
+  expect(screen.getByRole('heading', { name: '연동 관리', level: 1 })).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'eCampus 일정 연결 열기' })).toBeInTheDocument();
+  expect(integrations).toHaveAttribute('aria-current', 'page');
+});
+
 it('keeps the global navigation visible without reveal or pin controls', () => {
   render(<AppShell userEmail="student@serinder.dev" onLogout={vi.fn()} />);
   const shell = document.querySelector('.serinder-shell')!;
