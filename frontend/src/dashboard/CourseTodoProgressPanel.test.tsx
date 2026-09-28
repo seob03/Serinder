@@ -25,7 +25,10 @@ it('shows completion counts for imported and personal Todos grouped by course', 
 
   render(<CourseTodoProgressPanel onConnect={vi.fn()} refreshKey={0} />);
 
-  expect(await screen.findByText('동양고전강독2')).toBeInTheDocument();
+  expect(await screen.findByRole('heading', { name: '지금 할 일' })).toBeInTheDocument();
+  expect(screen.getByText('현재 수강 가능하거나 이번 주에 마감되는 Todo')).toBeInTheDocument();
+  expect(screen.getByText('9개 중 6개 완료')).toBeInTheDocument();
+  expect(screen.getByText('동양고전강독2')).toBeInTheDocument();
   expect(screen.getByText('컴퓨터네트워크')).toBeInTheDocument();
   expect(screen.getByText('5 / 7 완료')).toBeInTheDocument();
   expect(screen.getByText('1 / 2 완료')).toBeInTheDocument();
@@ -40,7 +43,7 @@ it('offers eCampus schedule connection when there are no classified Todos', asyn
 
   render(<CourseTodoProgressPanel onConnect={onConnect} refreshKey={0} />);
 
-  expect(await screen.findByText('과목별 Todo가 아직 없어요')).toBeInTheDocument();
+  expect(await screen.findByText('지금 해야 할 Todo가 없어요')).toBeInTheDocument();
   fireEvent.click(screen.getByRole('button', { name: 'eCampus 일정 연동하기' }));
   expect(onConnect).toHaveBeenCalledTimes(1);
 });
@@ -55,7 +58,7 @@ it('reloads progress when Todo data changes', async () => {
   const { rerender } = render(
     <CourseTodoProgressPanel onConnect={vi.fn()} refreshKey={0} />,
   );
-  await screen.findByText('과목별 Todo가 아직 없어요');
+  await screen.findByText('지금 해야 할 Todo가 없어요');
 
   rerender(<CourseTodoProgressPanel onConnect={vi.fn()} refreshKey={1} />);
 
@@ -71,5 +74,5 @@ it('allows a failed request to be retried', async () => {
 
   fireEvent.click(await screen.findByRole('button', { name: '다시 불러오기' }));
 
-  expect(await screen.findByText('과목별 Todo가 아직 없어요')).toBeInTheDocument();
+  expect(await screen.findByText('지금 해야 할 Todo가 없어요')).toBeInTheDocument();
 });

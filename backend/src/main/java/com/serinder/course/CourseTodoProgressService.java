@@ -6,6 +6,10 @@ import com.serinder.event.EventStateRepository;
 import com.serinder.event.ImportedEvent;
 import com.serinder.todo.PersonalTodo;
 import com.serinder.todo.TodoRepository;
+import java.time.DayOfWeek;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneId;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -19,6 +23,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 @Service
 public class CourseTodoProgressService {
+    private static final ZoneId SEOUL = ZoneId.of("Asia/Seoul");
     private static final Set<String> UNCLASSIFIED = Set.of(
             "미분류", "미분류•기타", "미분류·기타", "미분류/기타");
 
@@ -40,6 +45,14 @@ public class CourseTodoProgressService {
 
     @Transactional(readOnly = true)
     public List<CourseTodoProgressResponse> all(UUID userId) {
+        return all(userId, Instant.now());
+    }
+
+    List<CourseTodoProgressResponse> all(UUID userId, Instant now) {
+        LocalDate today = now.atZone(SEOUL).toLocalDate();
+        LocalDate weekStartDate = today.with(DayOfWeek.MONDAY);
+        Instant weekStart = weekStartDate.atStartOfDay(SEOUL).toInstant();
+        Instant weekEnd = weekStartDate.plusDays(7).atStartOfDay(SEOUL).toInstant();
         List<Course> knownCourses = courses.findAllByUserIdOrderByNameAsc(userId);
         Map<UUID, Course> coursesById = knownCourses.stream()
                 .collect(Collectors.toMap(Course::getId, course -> course));
@@ -63,13 +76,15 @@ public class CourseTodoProgressService {
         for (ImportedEvent event : imported) {
             Course course = coursesById.get(event.getCourseId());
             if (course == null) continue;
+            boolean completed = completedEventIds.contains(event.getId());
+            if (!isRelevant(event, completed, now, weekStart, weekEnd)) continue;
             progress(progressByCourse, course.getName(), course)
-                    .add(completedEventIds.contains(event.getId()));
+                    .add(completed);
         }
 
         for (PersonalTodo todo : todos.findByUserId(userId)) {
             String subject = courseSubject(todo.getSubject());
-            if (subject == null) continue;
+            if (subject == null || !isRelevant(todo, now, weekStart, weekEnd)) continue;
             Course course = coursesByName.get(normalize(subject));
             String displayName = course == null ? subject : course.getName();
             progress(progressByCourse, displayName, course).add(todo.isCompleted());
@@ -79,6 +94,28 @@ public class CourseTodoProgressService {
                 .map(Progress::response)
                 .sorted((left, right) -> left.courseName().compareToIgnoreCase(right.courseName()))
                 .toList();
+    }
+
+    private static boolean isRelevant(
+            ImportedEvent event, boolean completed, Instant now, Instant weekStart, Instant weekEnd) {
+        Instant deadline = event.getEndsAt() == null ? event.getStartsAt() : event.getEndsAt();
+        boolean openNow = !event.getStartsAt().isAfter(now)
+                && event.getEndsAt() != null
+                && event.getEndsAt().isAfter(now);
+        return openNow
+                || isInWeek(deadline, weekStart, weekEnd)
+                || (!completed && !deadline.isAfter(now));
+    }
+
+    private static boolean isRelevant(
+            PersonalTodo todo, Instant now, Instant weekStart, Instant weekEnd) {
+        Instant deadline = todo.getEndsAt() == null ? todo.getDueAt() : todo.getEndsAt();
+        return isInWeek(todo.getDueAt(), weekStart, weekEnd)
+                || (!todo.isCompleted() && !deadline.isAfter(now));
+    }
+
+    private static boolean isInWeek(Instant instant, Instant weekStart, Instant weekEnd) {
+        return !instant.isBefore(weekStart) && instant.isBefore(weekEnd);
     }
 
     private static Progress progress(

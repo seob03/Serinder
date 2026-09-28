@@ -39,8 +39,8 @@ class CourseTodoProgressServiceTest {
     @Test
     void combinesImportedEventsAndPersonalTodosWithTheSameCourseName() {
         Course course = course("현대예술의이해");
-        ImportedEvent completedEvent = event(course, "1강", ImportedEvent.SourceStatus.ACTIVE);
-        ImportedEvent pendingEvent = event(course, "2강", ImportedEvent.SourceStatus.ACTIVE);
+        ImportedEvent completedEvent = event(course, "1강");
+        ImportedEvent pendingEvent = event(course, "2강");
         EventState completed = new EventState(
                 UUID.randomUUID(), userId, completedEvent.getId(), true, now, now);
         PersonalTodo personal = todo("복습", "  현대예술의이해  ", true);
@@ -52,7 +52,7 @@ class CourseTodoProgressServiceTest {
                 .thenReturn(List.of(completed));
         when(todos.findByUserId(userId)).thenReturn(List.of(personal));
 
-        List<CourseTodoProgressResponse> result = service.all(userId);
+        List<CourseTodoProgressResponse> result = service.all(userId, now);
 
         assertThat(result).containsExactly(new CourseTodoProgressResponse(
                 course.getId(), "현대예술의이해", 3, 2, 66.7));
@@ -69,10 +69,55 @@ class CourseTodoProgressServiceTest {
                 todo("장보기", null, false),
                 todo("정리", "미분류•기타", true)));
 
-        List<CourseTodoProgressResponse> result = service.all(userId);
+        List<CourseTodoProgressResponse> result = service.all(userId, now);
 
         assertThat(result).containsExactly(new CourseTodoProgressResponse(
                 null, "컴퓨터네트워크", 2, 1, 50.0));
+    }
+
+    @Test
+    void includesOnlyCurrentlyRelevantImportedAndPersonalTodos() {
+        Course course = course("동양고전강독2");
+        ImportedEvent openLecture = event(
+                course, "4주차 강의",
+                Instant.parse("2026-09-28T00:00:00Z"),
+                Instant.parse("2026-10-03T14:59:00Z"));
+        ImportedEvent futureLecture = event(
+                course, "7주차 강의",
+                Instant.parse("2026-10-12T00:00:00Z"),
+                Instant.parse("2026-10-17T14:59:00Z"));
+        ImportedEvent overdueLecture = event(
+                course, "3주차 강의",
+                Instant.parse("2026-09-14T00:00:00Z"),
+                Instant.parse("2026-09-19T14:59:00Z"));
+        ImportedEvent completedOldLecture = event(
+                course, "2주차 강의",
+                Instant.parse("2026-09-07T00:00:00Z"),
+                Instant.parse("2026-09-12T14:59:00Z"));
+        EventState completedOld = new EventState(
+                UUID.randomUUID(), userId, completedOldLecture.getId(), true, now, now);
+        when(courses.findAllByUserIdOrderByNameAsc(userId)).thenReturn(List.of(course));
+        when(events.findByUserIdAndSourceStatus(userId, ImportedEvent.SourceStatus.ACTIVE))
+                .thenReturn(List.of(openLecture, futureLecture, overdueLecture, completedOldLecture));
+        when(states.findByUserIdAndEventIdIn(userId, List.of(
+                openLecture.getId(), futureLecture.getId(), overdueLecture.getId(),
+                completedOldLecture.getId())))
+                .thenReturn(List.of(completedOld));
+        when(todos.findByUserId(userId)).thenReturn(List.of(
+                todo("이번 주 과제", "동양고전강독2", false,
+                        Instant.parse("2026-10-02T14:59:00Z")),
+                todo("다음 주 과제", "동양고전강독2", false,
+                        Instant.parse("2026-10-09T14:59:00Z")),
+                todo("지난 미완료 과제", "동양고전강독2", false,
+                        Instant.parse("2026-09-20T14:59:00Z")),
+                todo("지난 완료 과제", "동양고전강독2", true,
+                        Instant.parse("2026-09-20T14:59:00Z"))));
+
+        List<CourseTodoProgressResponse> result = service.all(
+                userId, Instant.parse("2026-09-30T03:00:00Z"));
+
+        assertThat(result).containsExactly(new CourseTodoProgressResponse(
+                course.getId(), "동양고전강독2", 4, 0, 0.0));
     }
 
     private Course course(String name) {
@@ -80,16 +125,26 @@ class CourseTodoProgressServiceTest {
                 UUID.randomUUID(), userId, name, name.toLowerCase(), "#2563EB", now);
     }
 
+    private ImportedEvent event(Course course, String title) {
+        return event(course, title, now, null);
+    }
+
     private ImportedEvent event(
-            Course course, String title, ImportedEvent.SourceStatus status) {
+            Course course, String title, Instant startsAt, Instant endsAt) {
         return new ImportedEvent(
                 UUID.randomUUID(), userId, course.getId(), UUID.randomUUID().toString(),
-                title, null, now, null, true, null, status, UUID.randomUUID(), now);
+                title, null, startsAt, endsAt, true, null,
+                ImportedEvent.SourceStatus.ACTIVE, UUID.randomUUID(), now);
     }
 
     private PersonalTodo todo(String title, String subject, boolean completed) {
+        return todo(title, subject, completed, now);
+    }
+
+    private PersonalTodo todo(
+            String title, String subject, boolean completed, Instant dueAt) {
         return new PersonalTodo(
-                UUID.randomUUID(), userId, title, subject, now, null, true, completed,
+                UUID.randomUUID(), userId, title, subject, dueAt, null, true, completed,
                 completed ? now : null, "#2563EB", false, 0, now);
     }
 }

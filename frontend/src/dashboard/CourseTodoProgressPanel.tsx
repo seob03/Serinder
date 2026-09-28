@@ -31,14 +31,20 @@ export function CourseTodoProgressPanel({
     setRetryRevision((current) => current + 1);
   }, []);
 
+  const totalCount = courses?.reduce((sum, course) => sum + course.totalCount, 0) ?? 0;
+  const completedCount = courses?.reduce((sum, course) => sum + course.completedCount, 0) ?? 0;
+
   return <section className="course-progress-panel" aria-labelledby="course-progress-title">
     <header className="course-progress-header">
       <div>
-        <span className="course-progress-source">TODO</span>
-        <h2 id="course-progress-title">과목별 Todo</h2>
+        <span className="course-progress-source">NOW</span>
+        <h2 id="course-progress-title">지금 할 일</h2>
+        <p className="course-progress-description">현재 수강 가능하거나 이번 주에 마감되는 Todo</p>
       </div>
       {courses && courses.length > 0
-        && <span className="course-progress-course-count">{courses.length}과목</span>}
+        && <span className="course-progress-course-count">
+          {totalCount}개 중 {completedCount}개 완료
+        </span>}
     </header>
     {failed
       ? <div className="course-progress-message" role="alert">
@@ -46,7 +52,7 @@ export function CourseTodoProgressPanel({
         <button type="button" onClick={retry}>다시 불러오기</button>
       </div>
       : courses === null
-        ? <div className="course-progress-loading" role="status">Todo 진행도 불러오는 중</div>
+        ? <div className="course-progress-loading" role="status">지금 할 일 불러오는 중</div>
         : courses.length === 0
           ? <EmptyProgress onConnect={onConnect} />
           : <ProgressList courses={courses} />}
@@ -78,8 +84,8 @@ function ProgressList({ courses }: { courses: CourseTodoProgress[] }) {
 
 function EmptyProgress({ onConnect }: { onConnect(): void }) {
   return <div className="course-progress-message">
-    <strong>과목별 Todo가 아직 없어요</strong>
-    <p>eCampus 일정을 가져오거나 개인 Todo에 과목명을 지정해 주세요.</p>
+    <strong>지금 해야 할 Todo가 없어요</strong>
+    <p>이번 주 마감 일정과 미완료 지연 항목이 여기에 표시됩니다.</p>
     <button type="button" onClick={onConnect}>eCampus 일정 연동하기</button>
   </div>;
 }

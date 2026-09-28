@@ -67,7 +67,7 @@ it('collapses the mini calendar on mobile after choosing a date', async () => {
   expect(toggle).toHaveAttribute('aria-expanded', 'false');
   const panel = document.querySelector<HTMLElement>('#mini-calendar-panel')!;
   expect(panel).toHaveAttribute('data-open', 'false');
-  expect(within(panel).getByRole('region', { name: '과목별 Todo' })).toBeInTheDocument();
+  expect(within(panel).getByRole('region', { name: '지금 할 일' })).toBeInTheDocument();
   expect(screen.getByRole('region', { name: '2026년 7월 21일 할 일' })).toHaveClass('selected-day');
 });
 
@@ -87,7 +87,7 @@ it('places course Todo progress under the mini calendar and forwards connection 
   await screen.findByRole('region', { name: '주간 달력' });
   const panel = container.querySelector<HTMLElement>('#mini-calendar-panel')!;
   expect(within(panel).getByLabelText('날짜 탐색')).toBeInTheDocument();
-  expect(within(panel).getByRole('region', { name: '과목별 Todo' })).toBeInTheDocument();
+  expect(within(panel).getByRole('region', { name: '지금 할 일' })).toBeInTheDocument();
 
   fireEvent.click(within(panel).getByRole('button', { name: 'eCampus 일정 연동하기' }));
 

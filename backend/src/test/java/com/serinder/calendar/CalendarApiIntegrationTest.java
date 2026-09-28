@@ -21,7 +21,9 @@ import com.serinder.event.ImportedEvent;
 import com.serinder.todo.PersonalTodo;
 import com.serinder.todo.TodoRepository;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.time.OffsetDateTime;
+import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
@@ -771,7 +773,8 @@ class CalendarApiIntegrationTest {
     }
 
     @Test
-    void courseTodoProgressCombinesImportedEventsAndClassifiedPersonalTodos() throws Exception {
+    void courseTodoProgressReturnsOnlyCurrentlyRelevantClassifiedTodos() throws Exception {
+        String today = LocalDate.now(ZoneId.of("Asia/Seoul")).toString();
         mvc.perform(patch("/api/events/" + eventA.getId() + "/state")
                         .with(user("a@example.com")).with(csrf())
                         .contentType(APPLICATION_JSON)
@@ -781,23 +784,23 @@ class CalendarApiIntegrationTest {
                         .contentType(APPLICATION_JSON)
                         .content("""
                                 {"title":"Review","subject":"  Algorithms  ",
-                                 "dueAt":"2026-07-21","allDay":true}
-                                """))
+                                 "dueAt":"%s","allDay":true}
+                                """.formatted(today)))
                 .andExpect(status().isCreated());
         mvc.perform(post("/api/todos").with(user("a@example.com")).with(csrf())
                         .contentType(APPLICATION_JSON)
                         .content("""
-                                {"title":"Unclassified","dueAt":"2026-07-21","allDay":true}
-                                """))
+                                {"title":"Unclassified","dueAt":"%s","allDay":true}
+                                """.formatted(today)))
                 .andExpect(status().isCreated());
 
         mvc.perform(get("/api/courses/todo-progress").with(user("a@example.com")))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$[0].courseId").value(courseA.getId().toString()))
                 .andExpect(jsonPath("$[0].courseName").value("Algorithms"))
-                .andExpect(jsonPath("$[0].totalCount").value(2))
-                .andExpect(jsonPath("$[0].completedCount").value(1))
-                .andExpect(jsonPath("$[0].completionRate").value(50.0))
+                .andExpect(jsonPath("$[0].totalCount").value(1))
+                .andExpect(jsonPath("$[0].completedCount").value(0))
+                .andExpect(jsonPath("$[0].completionRate").value(0.0))
                 .andExpect(jsonPath("$[1]").doesNotExist());
     }
 
