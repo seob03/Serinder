@@ -32,41 +32,26 @@
 .mini-calendar-grid button[aria-pressed='true'] { background:#fff; color:#713447; font-weight:700; box-shadow:inset 0 0 0 1px #c7a5af; }
 .mini-calendar-grid button.is-today { background:transparent; color:#7b2336; font-weight:700; box-shadow:none; }
 .mini-calendar-grid button small { position:absolute; right:2px; bottom:1px; display:grid; place-items:center; min-width:12px; height:12px; padding:0 2px; border-radius:999px; background:#f0f1f3; color:#6f7480; font-size:8px; font-weight:700; line-height:1; }
-.learning-progress-panel { overflow:hidden; padding:14px; border:1px solid var(--color-border); border-radius:10px; background:#fff; }
-.learning-progress-header { display:flex; align-items:start; justify-content:space-between; min-height:37px; margin-bottom:8px; }
-.learning-progress-header>div { display:grid; gap:3px; }
-.learning-progress-source { color:#9a5363; font-size:9px; font-weight:700; letter-spacing:.13em; text-transform:uppercase; }
-.learning-progress-header h2 { margin:0; color:var(--color-navy); font-size:16px; font-weight:650; }
-.learning-progress-course-count { align-self:end; margin-bottom:2px; color:#8b8f99; font-size:10px; font-weight:600; }
-.learning-progress-loading,.learning-progress-message { display:grid; place-items:center; align-content:center; min-height:174px; padding:18px; border-radius:8px; background:#fbfafb; color:#777c87; font-size:11px; text-align:center; }
-.learning-progress-message { gap:8px; }
-.learning-progress-message strong { color:var(--color-navy); font-size:12px; }
-.learning-progress-message p { margin:0; line-height:1.5; }
-.learning-progress-message button { min-height:32px; padding:6px 10px; border:1px solid #d8c2c8; border-radius:7px; background:#fff; color:#713447; font-size:11px; font-weight:700; }
-.learning-progress-list { display:grid; gap:3px; max-height:430px; overflow:auto; margin-inline:-4px; padding:0 4px 2px; scrollbar-width:thin; scrollbar-color:#d8d9de transparent; }
-.learning-progress-course { display:grid; gap:6px; padding:9px 8px; border-radius:7px; }
-.learning-progress-course:hover { background:#f8f7f8; }
-.learning-progress-course-heading { display:flex; align-items:baseline; justify-content:space-between; gap:8px; min-width:0; }
-.learning-progress-course-heading strong { overflow:hidden; color:var(--color-navy); font-size:11px; font-weight:650; text-overflow:ellipsis; white-space:nowrap; }
-.learning-progress-course-heading>span { flex:0 0 auto; color:#713447; font-size:11px; font-weight:700; }
-.learning-progress-bar { overflow:hidden; height:7px; border-radius:999px; background:#eee9eb; }
-.learning-progress-bar>span { display:block; height:100%; border-radius:inherit; background:linear-gradient(90deg,#9a5363,#7b2336); transition:width 220ms ease-out; }
-.learning-progress-comparison { display:flex; justify-content:space-between; gap:8px; color:#8b8f99; font-size:9px; font-variant-numeric:tabular-nums; }
-.learning-progress-lock-area { position:relative; min-height:174px; overflow:hidden; border-radius:8px; background:#fbfafb; }
-.learning-progress-preview { position:relative; display:grid; gap:13px; min-height:174px; padding:18px 10px; filter:blur(2px); opacity:.78; transform:scale(1.015); transform-origin:center; user-select:none; }
-.learning-progress-preview-row { display:grid; grid-template-columns:64px minmax(0,1fr); align-items:center; gap:10px; }
-.learning-progress-preview-label,.learning-progress-preview-track { display:block; height:8px; border-radius:3px; }
-.learning-progress-preview-label { background:#e4e0e2; }
-.learning-progress-preview-track { overflow:hidden; background:#f0ecee; }
-.learning-progress-preview-track>span { display:block; height:100%; border-radius:inherit; background:#8e3d52; }
-.learning-progress-preview-track>span[data-tone='rose'] { background:#c68d9b; }
-.learning-progress-preview-fade { position:absolute; right:0; bottom:0; left:0; height:54px; background:linear-gradient(180deg,rgba(255,255,255,0),#fbfafb 90%); }
-.learning-progress-lock { position:absolute; inset:0; display:grid; align-content:center; justify-items:center; padding:18px; background:rgba(255,255,255,.72); text-align:center; backdrop-filter:blur(1px); }
-.learning-progress-lock strong { color:var(--color-navy); font-size:13px; font-weight:700; line-height:1.45; }
-.learning-progress-lock p { margin:5px 0 13px; color:#747985; font-size:11px; line-height:1.5; }
-.learning-progress-lock button { min-height:34px; padding:7px 12px; border:1px solid #cfaeb7; border-radius:7px; background:#fff; color:#713447; font-size:11px; font-weight:700; box-shadow:0 3px 10px rgba(113,52,71,.08); }
-.learning-progress-lock button:hover { border-color:#b98392; background:#f8f1f3; }
-.learning-progress-lock button:focus-visible { outline:2px solid #9a5363; outline-offset:2px; }
+.course-progress-panel { overflow:hidden; padding:14px; border:1px solid var(--color-border); border-radius:10px; background:#fff; }
+.course-progress-header { display:flex; align-items:start; justify-content:space-between; min-height:37px; margin-bottom:8px; }
+.course-progress-header>div { display:grid; gap:3px; }
+.course-progress-source { color:#9a5363; font-size:9px; font-weight:700; letter-spacing:.13em; }
+.course-progress-header h2 { margin:0; color:var(--color-navy); font-size:16px; font-weight:650; }
+.course-progress-course-count { align-self:end; margin-bottom:2px; color:#8b8f99; font-size:10px; font-weight:600; }
+.course-progress-loading,.course-progress-message { display:grid; place-items:center; align-content:center; min-height:174px; padding:18px; border-radius:8px; background:#fbfafb; color:#777c87; font-size:11px; text-align:center; }
+.course-progress-message { gap:8px; }
+.course-progress-message strong { color:var(--color-navy); font-size:12px; }
+.course-progress-message p { margin:0; line-height:1.5; }
+.course-progress-message button { min-height:32px; padding:6px 10px; border:1px solid #d8c2c8; border-radius:7px; background:#fff; color:#713447; font-size:11px; font-weight:700; }
+.course-progress-list { display:grid; gap:3px; max-height:430px; overflow:auto; margin-inline:-4px; padding:0 4px 2px; scrollbar-width:thin; scrollbar-color:#d8d9de transparent; }
+.course-progress-course { display:grid; gap:6px; padding:9px 8px; border-radius:7px; }
+.course-progress-course:hover { background:#f8f7f8; }
+.course-progress-course-heading { display:flex; align-items:flex-start; justify-content:space-between; gap:8px; min-width:0; }
+.course-progress-course-heading strong { min-width:0; color:var(--color-navy); font-size:11px; font-weight:650; line-height:1.4; overflow-wrap:anywhere; }
+.course-progress-course-heading>span { flex:0 0 auto; color:#713447; font-size:11px; font-weight:700; }
+.course-progress-bar { overflow:hidden; height:7px; border-radius:999px; background:#eee9eb; }
+.course-progress-bar>span { display:block; height:100%; border-radius:inherit; background:linear-gradient(90deg,#9a5363,#7b2336); transition:width 220ms ease-out; }
+.course-progress-count { margin:0; color:#8b8f99; font-size:9px; font-variant-numeric:tabular-nums; }
 @keyframes mini-week-enter { from { background-color:transparent; } to { background-color:#f3f3f5; } }
 @media(prefers-reduced-motion:reduce) { .mini-calendar-grid [role='gridcell'].is-visible-week { animation:none; } }
 .mini-calendar-toggle { display:none; width:100%; min-height:40px; padding:9px 12px; border:1px solid var(--color-border); border-radius:9px; background:#fff; color:var(--color-navy); font-size:13px; font-weight:600; text-align:left; }

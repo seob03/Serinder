@@ -19,9 +19,6 @@ import com.serinder.ecampus.rag.EcampusRagIndexer;
 import com.serinder.ecampus.rag.EcampusSourceType;
 import com.serinder.ecampus.rag.IndexingResult;
 import com.serinder.ecampus.rag.parser.EcampusCourseLink;
-import com.serinder.ecampus.progress.EcampusLearningProgress;
-import com.serinder.ecampus.progress.EcampusLearningProgressCollector;
-import com.serinder.ecampus.progress.EcampusLearningProgressService;
 import java.net.URI;
 import java.time.Instant;
 import java.util.List;
@@ -40,8 +37,6 @@ class EcampusScheduleConnectionServiceTest {
     @Mock EcampusContentCollector contentCollector;
     @Mock EcampusCourseCatalog courseCatalog;
     @Mock CalendarSubscriptionService subscriptions;
-    @Mock EcampusLearningProgressCollector learningProgressCollector;
-    @Mock EcampusLearningProgressService learningProgress;
     @Mock EcampusHttpSession session;
 
     private EcampusScheduleConnectionService service;
@@ -50,13 +45,7 @@ class EcampusScheduleConnectionServiceTest {
     @BeforeEach
     void setUp() {
         service = new EcampusScheduleConnectionService(
-                authenticator,
-                calendarExport,
-                contentCollector,
-                courseCatalog,
-                subscriptions,
-                learningProgressCollector,
-                learningProgress);
+                authenticator, calendarExport, contentCollector, courseCatalog, subscriptions);
         userId = UUID.randomUUID();
     }
 
@@ -74,17 +63,12 @@ class EcampusScheduleConnectionServiceTest {
         when(contentCollector.discoverCourses(session)).thenReturn(courses);
         when(subscriptions.connect(userId, exported.subscriptionUrl(), exported.content()))
                 .thenReturn(subscriptionResponse(12, refreshedAt));
-        List<EcampusLearningProgress> progress = List.of(new EcampusLearningProgress(
-                "3210", "Capstone디자인(산학협력프로젝트)", 28.6, 28.6));
-        when(learningProgressCollector.collect(session)).thenReturn(progress);
 
         EcampusScheduleConnectionResponse response = service.connect(userId, "22010000", "pw");
 
-        assertThat(response).isEqualTo(new EcampusScheduleConnectionResponse(
-                12, true, refreshedAt, true, 1));
+        assertThat(response).isEqualTo(new EcampusScheduleConnectionResponse(12, true, refreshedAt));
         verify(courseCatalog).remember(userId, courses);
         verify(subscriptions).connect(userId, exported.subscriptionUrl(), exported.content());
-        verify(learningProgress).replace(userId, progress);
         verify(session).close();
     }
 
@@ -98,13 +82,7 @@ class EcampusScheduleConnectionServiceTest {
                         () -> service.connect(userId, "22010000", "pw"))
                 .isSameAs(failure);
 
-        verifyNoInteractions(
-                calendarExport,
-                contentCollector,
-                courseCatalog,
-                subscriptions,
-                learningProgressCollector,
-                learningProgress);
+        verifyNoInteractions(calendarExport, contentCollector, courseCatalog, subscriptions);
     }
 
     @Test
@@ -119,12 +97,7 @@ class EcampusScheduleConnectionServiceTest {
                 .isSameAs(failure);
 
         verify(session).close();
-        verifyNoInteractions(
-                contentCollector,
-                courseCatalog,
-                subscriptions,
-                learningProgressCollector,
-                learningProgress);
+        verifyNoInteractions(contentCollector, courseCatalog, subscriptions);
     }
 
     @Test
@@ -143,7 +116,6 @@ class EcampusScheduleConnectionServiceTest {
                 .isSameAs(failure);
 
         verify(session).close();
-        verifyNoInteractions(learningProgressCollector, learningProgress);
     }
 
     @Test
@@ -161,32 +133,9 @@ class EcampusScheduleConnectionServiceTest {
 
         EcampusScheduleConnectionResponse response = service.connect(userId, "22010000", "pw");
 
-        assertThat(response).isEqualTo(new EcampusScheduleConnectionResponse(
-                12, true, refreshedAt, true, 0));
+        assertThat(response).isEqualTo(new EcampusScheduleConnectionResponse(12, true, refreshedAt));
         verifyNoInteractions(courseCatalog);
         verify(subscriptions).connect(userId, exported.subscriptionUrl(), exported.content());
-        verify(learningProgress).replace(userId, List.of());
-        verify(session).close();
-    }
-
-    @Test
-    void learningProgressFailureDoesNotUndoConnectedSchedule() {
-        Instant refreshedAt = Instant.parse("2026-08-02T00:00:00Z");
-        EcampusCalendarExport exported = new EcampusCalendarExport(
-                new byte[] {1, 2, 3}, URI.create("https://example.test/export.ics?token=secret"));
-        when(authenticator.authenticate("22010000", "pw")).thenReturn(session);
-        when(calendarExport.download(session)).thenReturn(exported);
-        when(contentCollector.discoverCourses(session)).thenReturn(List.of());
-        when(subscriptions.connect(userId, exported.subscriptionUrl(), exported.content()))
-                .thenReturn(subscriptionResponse(12, refreshedAt));
-        when(learningProgressCollector.collect(session))
-                .thenThrow(new EcampusHttpException("ECAMPUS_LEARNING_PROGRESS_FETCH_FAILED"));
-
-        EcampusScheduleConnectionResponse response = service.connect(userId, "22010000", "pw");
-
-        assertThat(response).isEqualTo(new EcampusScheduleConnectionResponse(
-                12, true, refreshedAt, false, 0));
-        verifyNoInteractions(learningProgress);
         verify(session).close();
     }
 

@@ -22,6 +22,14 @@ export interface Course {
   color: string;
 }
 
+export interface CourseTodoProgress {
+  courseId: string | null;
+  courseName: string;
+  totalCount: number;
+  completedCount: number;
+  completionRate: number;
+}
+
 export interface CalendarItem {
   type: 'IMPORTED_EVENT' | 'PERSONAL_TODO';
   id: string;
@@ -87,6 +95,10 @@ export function uploadCalendar(file: File): Promise<ImportResult> {
 
 export function getCourses() {
   return apiRequest<Course[]>('/api/courses');
+}
+
+export function getCourseTodoProgress() {
+  return apiRequest<CourseTodoProgress[]>('/api/courses/todo-progress');
 }
 
 export function getCalendarItems(from: Date, to: Date) {

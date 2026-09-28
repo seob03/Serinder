@@ -771,6 +771,37 @@ class CalendarApiIntegrationTest {
     }
 
     @Test
+    void courseTodoProgressCombinesImportedEventsAndClassifiedPersonalTodos() throws Exception {
+        mvc.perform(patch("/api/events/" + eventA.getId() + "/state")
+                        .with(user("a@example.com")).with(csrf())
+                        .contentType(APPLICATION_JSON)
+                        .content("{\"completed\":true}"))
+                .andExpect(status().isOk());
+        mvc.perform(post("/api/todos").with(user("a@example.com")).with(csrf())
+                        .contentType(APPLICATION_JSON)
+                        .content("""
+                                {"title":"Review","subject":"  Algorithms  ",
+                                 "dueAt":"2026-07-21","allDay":true}
+                                """))
+                .andExpect(status().isCreated());
+        mvc.perform(post("/api/todos").with(user("a@example.com")).with(csrf())
+                        .contentType(APPLICATION_JSON)
+                        .content("""
+                                {"title":"Unclassified","dueAt":"2026-07-21","allDay":true}
+                                """))
+                .andExpect(status().isCreated());
+
+        mvc.perform(get("/api/courses/todo-progress").with(user("a@example.com")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].courseId").value(courseA.getId().toString()))
+                .andExpect(jsonPath("$[0].courseName").value("Algorithms"))
+                .andExpect(jsonPath("$[0].totalCount").value(2))
+                .andExpect(jsonPath("$[0].completedCount").value(1))
+                .andExpect(jsonPath("$[0].completionRate").value(50.0))
+                .andExpect(jsonPath("$[1]").doesNotExist());
+    }
+
+    @Test
     void todoAcceptsAnySixDigitHexColorAndRejectsInvalidRanges() throws Exception {
         mvc.perform(post("/api/todos").with(user("a@example.com")).with(csrf())
                         .contentType(APPLICATION_JSON)

@@ -62,14 +62,8 @@ it('connects schedules once and clears credentials after a successful connection
     password: 'secret-password',
   });
 
-  resolveSync(json({
-    scheduleCount: 24,
-    autoRefreshEnabled: true,
-    learningProgressAvailable: true,
-    learningProgressCourseCount: 6,
-  }));
+  resolveSync(json({ scheduleCount: 24, autoRefreshEnabled: true }));
   expect(await screen.findByText('일정 연결이 완료됐어요')).toBeInTheDocument();
-  expect(screen.getByText('eCampus 일정과 학습 진도 6과목을 연결했습니다.')).toBeInTheDocument();
   expect(screen.getByText('일정 24개')).toBeInTheDocument();
   expect(screen.getByText('1시간마다 자동으로 갱신됩니다.')).toBeInTheDocument();
   expect(screen.queryByText(/검색 자료/)).not.toBeInTheDocument();

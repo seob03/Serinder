@@ -20,9 +20,9 @@ it('keeps calendar navigation visible while the weekly agenda scrolls', () => {
   expect(calendarCss).toMatch(/@media\s*\(max-width:\s*720px\)[\s\S]*\.mini-calendar-panel\s*\{[^}]*position:static;/s);
 });
 
-it('softly obscures decorative learning progress while keeping its lock layer readable', () => {
-  expect(calendarCss).toMatch(/\.learning-progress-preview\s*\{[^}]*filter:blur\([^)]*\)/s);
-  expect(calendarCss).toMatch(/\.learning-progress-lock\s*\{[^}]*background:rgba\(255,255,255,[^)]+\)/s);
+it('uses a compact scrolling list for course Todo progress', () => {
+  expect(calendarCss).toMatch(/\.course-progress-list\s*\{[^}]*max-height:430px;[^}]*overflow:auto;/s);
+  expect(calendarCss).toMatch(/\.course-progress-bar>span\s*\{[^}]*background:linear-gradient/s);
 });
 
 it('uses text-only today emphasis and a soft band for the visible week', () => {
