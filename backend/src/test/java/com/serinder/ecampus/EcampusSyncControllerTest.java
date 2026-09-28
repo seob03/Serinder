@@ -1,5 +1,8 @@
 package com.serinder.ecampus;
 
+import com.serinder.ecampus.progress.EcampusLearningProgress;
+import com.serinder.ecampus.progress.EcampusLearningProgressService;
+
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
@@ -51,6 +54,7 @@ class EcampusSyncControllerTest {
 
     @Autowired MockMvc mvc;
     @Autowired JdbcTemplate jdbc;
+    @Autowired EcampusLearningProgressService learningProgress;
 
     @MockitoBean EcampusScheduleConnectionService scheduleConnections;
     @MockitoBean EcampusDocumentSyncService documentSync;
@@ -80,6 +84,8 @@ class EcampusSyncControllerTest {
                 .andExpect(jsonPath("$.scheduleCount").value(12))
                 .andExpect(jsonPath("$.autoRefreshEnabled").value(true))
                 .andExpect(jsonPath("$.lastRefreshedAt").value(refreshedAt.toString()))
+                .andExpect(jsonPath("$.learningProgressAvailable").value(false))
+                .andExpect(jsonPath("$.learningProgressCourseCount").value(0))
                 .andExpect(jsonPath("$.documentCount").doesNotExist())
                 .andExpect(content().string(Matchers.not(
                         Matchers.containsString("secret-password"))));
@@ -164,6 +170,25 @@ class EcampusSyncControllerTest {
                         .value("2026-04-07T08:18:00Z"))
                 .andExpect(jsonPath("$.notices[0].sourceUrl")
                         .value("https://ecampus.sejong.ac.kr/mod/ubboard/article.php?id=329690&bwid=161699"));
+    }
+
+    @Test
+    void listsLearningProgressForTheAuthenticatedUser() throws Exception {
+        learningProgress.replace(userId, java.util.List.of(new EcampusLearningProgress(
+                "old-course", "이전 강좌", 10, 20)));
+        learningProgress.replace(userId, java.util.List.of(new EcampusLearningProgress(
+                "31057", "동양고전강독2", 28.6, 28.6)));
+
+        mvc.perform(get("/api/ecampus/learning-progress")
+                        .with(user("student@example.com")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.available").value(true))
+                .andExpect(jsonPath("$.lastSyncedAt").isNotEmpty())
+                .andExpect(jsonPath("$.courses", Matchers.hasSize(1)))
+                .andExpect(jsonPath("$.courses[0].courseName").value("동양고전강독2"))
+                .andExpect(jsonPath("$.courses[0].myRate").value(28.6))
+                .andExpect(jsonPath("$.courses[0].highRate").value(28.6))
+                .andExpect(jsonPath("$.courses[0].achievementRate").value(100.0));
     }
 
     @Test

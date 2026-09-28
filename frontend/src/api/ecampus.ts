@@ -4,6 +4,8 @@ export interface EcampusScheduleConnectionResult {
   scheduleCount: number;
   autoRefreshEnabled: boolean;
   lastRefreshedAt?: string;
+  learningProgressAvailable?: boolean;
+  learningProgressCourseCount?: number;
 }
 
 export interface EcampusDocumentSyncResult {
@@ -30,6 +32,20 @@ export interface EcampusNotice {
 
 export interface EcampusNoticeListResult {
   notices: EcampusNotice[];
+  lastSyncedAt: string | null;
+}
+
+export interface EcampusLearningProgressCourse {
+  courseId: string;
+  courseName: string;
+  myRate: number;
+  highRate: number;
+  achievementRate: number;
+}
+
+export interface EcampusLearningProgressResult {
+  available: boolean;
+  courses: EcampusLearningProgressCourse[];
   lastSyncedAt: string | null;
 }
 
@@ -65,4 +81,8 @@ export function syncEcampusNotices(
 
 export function getEcampusNotices(): Promise<EcampusNoticeListResult> {
   return apiRequest<EcampusNoticeListResult>('/api/ecampus/notices');
+}
+
+export function getEcampusLearningProgress(): Promise<EcampusLearningProgressResult> {
+  return apiRequest<EcampusLearningProgressResult>('/api/ecampus/learning-progress');
 }

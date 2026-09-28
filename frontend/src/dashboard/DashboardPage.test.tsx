@@ -698,6 +698,9 @@ async function handleFetch(input: RequestInfo | URL, init?: RequestInit) {
   requests.push(request.clone());
   const { pathname } = new URL(request.url);
   if (pathname === '/api/auth/csrf') return json({ token: 'csrf-token' });
+  if (pathname === '/api/ecampus/learning-progress' && request.method === 'GET') {
+    return json({ available: false, courses: [], lastSyncedAt: null });
+  }
   if (pathname === '/api/calendar-imports' && request.method === 'POST') {
     return json({ created: 1, updated: 0, archived: 0, restored: 0, skipped: 0, skippedEvents: [] });
   }

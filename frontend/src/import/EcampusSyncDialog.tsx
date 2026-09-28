@@ -178,7 +178,11 @@ function SyncResult({ result }: { result: EcampusSyncResult }) {
   if (result.mode === 'schedules') {
     return <section className="ecampus-sync-result" aria-live="polite">
       <h3>일정 연결이 완료됐어요</h3>
-      <p>eCampus 일정을 세린더에 연결했습니다.</p>
+      <p>{result.data.learningProgressAvailable === true
+        ? `eCampus 일정과 학습 진도 ${result.data.learningProgressCourseCount ?? 0}과목을 연결했습니다.`
+        : result.data.learningProgressAvailable === false
+          ? '일정은 연결했지만 학습 진도를 가져오지 못했습니다. 잠시 후 연결을 다시 설정해 주세요.'
+          : 'eCampus 일정을 세린더에 연결했습니다.'}</p>
       <ul className="import-counts">
         <li>일정 {result.data.scheduleCount}개</li>
       </ul>
