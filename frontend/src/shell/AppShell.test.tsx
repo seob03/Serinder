@@ -2,6 +2,14 @@ import { fireEvent, render, screen, within } from '@testing-library/react';
 import { expect, it, vi } from 'vitest';
 import { AppShell } from './AppShell';
 
+vi.mock('../api/calendar', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../api/calendar')>();
+  return {
+    ...actual,
+    getCourseTodoProgress: vi.fn().mockResolvedValue([]),
+  };
+});
+
 it('switches between global workspaces and exposes the current location', () => {
   render(<AppShell userEmail="student@serinder.dev" onLogout={vi.fn()} />);
 
@@ -55,16 +63,29 @@ it('switches between global workspaces and exposes the current location', () => 
   expect(screen.getByText('student@serinder.dev')).toBeInTheDocument();
 });
 
-it('renders the selected Serinder logo asset in the rail brand mark', () => {
+it('renders the selected Serinder logo asset in the rail brand mark', async () => {
   render(<AppShell userEmail="student@serinder.dev" onLogout={vi.fn()} />);
+  await screen.findByRole('button', { name: 'eCampus 일정 연동하기' });
 
   const brand = screen.getByLabelText('Serinder');
   expect(brand.querySelector('img')).toHaveAttribute('src', '/serinder-logo.svg');
   expect(brand.querySelector('img')).toHaveAttribute('alt', '');
 });
 
-it('keeps the global navigation visible without reveal or pin controls', () => {
+it('opens integration management from the course Todo progress empty state', async () => {
   render(<AppShell userEmail="student@serinder.dev" onLogout={vi.fn()} />);
+  const integrations = screen.getByRole('button', { name: '연동 관리' });
+
+  fireEvent.click(await screen.findByRole('button', { name: 'eCampus 일정 연동하기' }));
+
+  expect(screen.getByRole('heading', { name: '연동 관리', level: 1 })).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'eCampus 일정 연결 열기' })).toBeInTheDocument();
+  expect(integrations).toHaveAttribute('aria-current', 'page');
+});
+
+it('keeps the global navigation visible without reveal or pin controls', async () => {
+  render(<AppShell userEmail="student@serinder.dev" onLogout={vi.fn()} />);
+  await screen.findByRole('button', { name: 'eCampus 일정 연동하기' });
   const shell = document.querySelector('.serinder-shell')!;
   const rail = document.querySelector('.app-rail')!;
 

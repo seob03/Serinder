@@ -34,6 +34,20 @@ cd backend
 ./run-java17.sh
 ```
 
+로컬 개발 중 반복 로그인을 생략하려면 `.env`에 가입한 이메일을 추가하고
+백엔드를 개발용 스크립트로 실행합니다. 이 스크립트는 `dev` 프로필과 자동
+로그인 옵션을 함께 활성화합니다. 요청이 localhost에서 들어올 때만 해당
+계정을 사용합니다.
+
+```properties
+SERINDER_DEV_AUTO_LOGIN_EMAIL=가입한 이메일
+```
+
+```bash
+cd backend
+./run-dev.sh
+```
+
 OpenAI 키 없이 실행하려면 `.env`에서 `SPRING_AI_MODEL_EMBEDDING`과
 `SPRING_AI_MODEL_CHAT`을 `none`으로 설정합니다. 이 경우 캘린더와 Todo,
 eCampus 일정 동기화는 실행할 수 있지만, 새 학습 자료의 벡터 저장은 부분

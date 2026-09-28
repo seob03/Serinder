@@ -29,7 +29,8 @@ export function AppShell({ userEmail, onLogout }: AppShellProps) {
         ? <SchedulerPage mode={calendarMode} onModeChange={setCalendarMode}
           weekStart={weekStart} onWeekStartChange={setWeekStart} />
         : <DashboardPage onModeChange={setCalendarMode}
-          weekStart={weekStart} onWeekStartChange={setWeekStart} />)}
+          weekStart={weekStart} onWeekStartChange={setWeekStart}
+          onOpenIntegrations={() => navigate('integrations')} />)}
       {activeWorkspace === 'notices' && <NoticesPage />}
       {activeWorkspace === 'agent' && <AgentPage />}
       {activeWorkspace === 'integrations' && <IntegrationsPage />}

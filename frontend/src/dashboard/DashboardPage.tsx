@@ -28,15 +28,17 @@ import { WeekNavigator } from './WeekNavigator';
 import { weekRangeLabel } from './weekRangeLabel';
 import { MiniCalendar } from './MiniCalendar';
 import { ArchiveRestoreDialog } from './ArchiveRestoreDialog';
+import { CourseTodoProgressPanel } from './CourseTodoProgressPanel';
 
 interface DashboardPageProps {
   onModeChange?(mode: CalendarMode): void;
   weekStart?: string;
   onWeekStartChange?(weekStart: string): void;
+  onOpenIntegrations?(): void;
 }
 
 export function DashboardPage({ onModeChange, weekStart: controlledWeekStart,
-  onWeekStartChange }: DashboardPageProps = {}) {
+  onWeekStartChange, onOpenIntegrations }: DashboardPageProps = {}) {
   const today = useMemo(() => new Date(), []);
   const todayKey = useMemo(() => seoulDateKey(today.toISOString()), [today]);
   const [month, setMonth] = useState(() => dateFromKey(`${todayKey.slice(0, 7)}-01`));
@@ -49,6 +51,7 @@ export function DashboardPage({ onModeChange, weekStart: controlledWeekStart,
   const [todoLibrary, setTodoLibrary] = useState<CalendarItem[]>([]);
   const [recurringSchedules, setRecurringSchedules] = useState<RecurringSchedule[]>([]);
   const [dataRevision, setDataRevision] = useState(0);
+  const [todoProgressRevision, setTodoProgressRevision] = useState(0);
   const [drawer, setDrawer] = useState<'library' | 'recurring' | null>(null);
   const [compactCalendar, setCompactCalendar] = useState(() => window.innerWidth <= 720);
   const [miniCalendarOpen, setMiniCalendarOpen] = useState(() => window.innerWidth > 720);
@@ -202,6 +205,7 @@ export function DashboardPage({ onModeChange, weekStart: controlledWeekStart,
         ? await updateImportedEvent(item.id, { completed })
         : await updateTodo(item.id, { completed });
       replaceItemPreservingPosition(updated);
+      setTodoProgressRevision((current) => current + 1);
     } catch {
       replaceItemPreservingPosition(item);
       setError('완료 상태를 저장하지 못했습니다. 다시 시도해 주세요.');
@@ -213,6 +217,7 @@ export function DashboardPage({ onModeChange, weekStart: controlledWeekStart,
     if (libraryCreating) {
       const created = await createLibraryTodo(input);
       setTodoLibrary((current) => upsert(current, created));
+      setTodoProgressRevision((current) => current + 1);
       setLibraryCreating(false);
       return;
     }
@@ -229,6 +234,7 @@ export function DashboardPage({ onModeChange, weekStart: controlledWeekStart,
     }
     setCreating(false);
     setSelectedItem(null);
+    setTodoProgressRevision((current) => current + 1);
   }
 
   async function removeTodo() {
@@ -238,6 +244,7 @@ export function DashboardPage({ onModeChange, weekStart: controlledWeekStart,
     setItems((current) => current.filter((item) => item.id !== selectedItem.id));
     setTodoLibrary((current) => current.filter((item) => item.id !== selectedItem.id));
     setSelectedItem(null);
+    setTodoProgressRevision((current) => current + 1);
   }
 
   function beginLibraryTodo() {
@@ -487,6 +494,7 @@ export function DashboardPage({ onModeChange, weekStart: controlledWeekStart,
   function reloadCalendarData() {
     invalidateCalendarCache();
     setDataRevision((current) => current + 1);
+    setTodoProgressRevision((current) => current + 1);
   }
 
   function selectItem(item: CalendarItem, renderedDate = seoulDateKey(item.startsAt)) {
@@ -598,6 +606,8 @@ export function DashboardPage({ onModeChange, weekStart: controlledWeekStart,
               selectCalendarDate(date, true);
               if (compactCalendar) setMiniCalendarOpen(false);
             }} />
+          <CourseTodoProgressPanel refreshKey={todoProgressRevision}
+            onConnect={() => onOpenIntegrations?.()} />
         </div>
         <WeekBoard weekStart={weekStart} items={items} selectedDate={selectedDate}
         scrollRequest={agendaScrollRequest}

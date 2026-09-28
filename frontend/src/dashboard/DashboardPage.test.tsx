@@ -65,6 +65,9 @@ it('collapses the mini calendar on mobile after choosing a date', async () => {
   fireEvent.click(await screen.findByRole('button', { name: '2026년 7월 21일, 일정 없음' }));
 
   expect(toggle).toHaveAttribute('aria-expanded', 'false');
+  const panel = document.querySelector<HTMLElement>('#mini-calendar-panel')!;
+  expect(panel).toHaveAttribute('data-open', 'false');
+  expect(within(panel).getByRole('region', { name: '지금 할 일' })).toBeInTheDocument();
   expect(screen.getByRole('region', { name: '2026년 7월 21일 할 일' })).toHaveClass('selected-day');
 });
 
@@ -75,6 +78,20 @@ it('renders a mini month navigator beside the weekly agenda', async () => {
   expect(screen.getByLabelText('날짜 탐색')).toBeInTheDocument();
   expect(screen.queryByRole('region', { name: '월간 달력' })).not.toBeInTheDocument();
   expect(screen.queryByRole('button', { name: '날짜 상세 접기' })).not.toBeInTheDocument();
+});
+
+it('places course Todo progress under the mini calendar and forwards connection requests', async () => {
+  const onOpenIntegrations = vi.fn();
+  const { container } = render(<DashboardPage onOpenIntegrations={onOpenIntegrations} />);
+
+  await screen.findByRole('region', { name: '주간 달력' });
+  const panel = container.querySelector<HTMLElement>('#mini-calendar-panel')!;
+  expect(within(panel).getByLabelText('날짜 탐색')).toBeInTheDocument();
+  expect(within(panel).getByRole('region', { name: '지금 할 일' })).toBeInTheDocument();
+
+  fireEvent.click(within(panel).getByRole('button', { name: 'eCampus 일정 연동하기' }));
+
+  expect(onOpenIntegrations).toHaveBeenCalledTimes(1);
 });
 
 it('opens a different month week and scrolls to a date chosen in the mini calendar', async () => {
@@ -127,6 +144,8 @@ it('keeps courses out of the sidebar and completes an imported item', async () =
   fireEvent.click(screen.getByLabelText('운영체제 강의 완료'));
 
   expect(await screen.findByText('· 1개 완료')).toBeInTheDocument();
+  await waitFor(() => expect(requests.filter((request) =>
+    new URL(request.url).pathname === '/api/courses/todo-progress').length).toBe(2));
 });
 
 it('uses a temporary unplanned Todo drawer', async () => {
@@ -681,6 +700,7 @@ async function handleFetch(input: RequestInfo | URL, init?: RequestInit) {
   requests.push(request.clone());
   const { pathname } = new URL(request.url);
   if (pathname === '/api/auth/csrf') return json({ token: 'csrf-token' });
+  if (pathname === '/api/courses/todo-progress' && request.method === 'GET') return json([]);
   if (pathname === '/api/calendar-imports' && request.method === 'POST') {
     return json({ created: 1, updated: 0, archived: 0, restored: 0, skipped: 0, skippedEvents: [] });
   }

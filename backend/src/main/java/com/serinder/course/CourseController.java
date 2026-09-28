@@ -21,16 +21,26 @@ import org.springframework.web.bind.annotation.RestController;
 @RequestMapping("/api/courses")
 class CourseController {
     private final CourseService service;
+    private final CourseTodoProgressService todoProgress;
     private final UserRepository users;
 
-    CourseController(CourseService service, UserRepository users) {
+    CourseController(
+            CourseService service,
+            CourseTodoProgressService todoProgress,
+            UserRepository users) {
         this.service = service;
+        this.todoProgress = todoProgress;
         this.users = users;
     }
 
     @GetMapping
     List<CourseResponse> all(Authentication authentication) {
         return service.all(userId(authentication));
+    }
+
+    @GetMapping("/todo-progress")
+    List<CourseTodoProgressResponse> todoProgress(Authentication authentication) {
+        return todoProgress.all(userId(authentication));
     }
 
     @PatchMapping("/{courseId}")
