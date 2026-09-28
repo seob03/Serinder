@@ -47,6 +47,9 @@ spring:
     enabled: true
 
 serinder:
+  dev:
+    auto-login: ${SERINDER_DEV_AUTO_LOGIN:false}
+    auto-login-email: ${SERINDER_DEV_AUTO_LOGIN_EMAIL:}
   calendar-subscription:
     # Local-development fallback only. Set a unique 32-byte Base64 key in production.
     encryption-key-base64: ${CALENDAR_SUBSCRIPTION_ENCRYPTION_KEY:ZGV2LW9ubHktY2hhbmdlLW1lLTMyLWJ5dGUta2V5ISE=}
