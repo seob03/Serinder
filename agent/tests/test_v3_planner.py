@@ -213,6 +213,52 @@ async def test_missing_fields_remain_missing_for_compiler_clarification():
     assert action.due_date is None
 
 
+@pytest.mark.parametrize(('value', 'expected'), [('60분', 60), ('1시간 30분', 90)])
+@pytest.mark.parametrize('wrapped', [True, False])
+async def test_model_duration_strings_are_normalized_before_strict_action_validation(value, expected, wrapped):
+    raw = {
+        'kind': 'place_schedule', 'goal_id': 'place',
+        'start': '2026-10-12T14:00:00+09:00', 'duration': value,
+    }
+    action = await planner(ChatModel({'action': raw} if wrapped else raw)).next_action(
+        {'goals': [{'id': 'place', 'kind': 'place', 'description': '일정 배치'}]},
+    )
+
+    assert action.duration == expected
+
+
+async def test_goal_schedule_duration_is_normalized_before_strict_validation():
+    result = await planner(ChatModel({'goals': [{
+        'id': 'create', 'kind': 'create', 'description': '미팅 생성',
+        'schedule': {
+            'target_intent': 'new', 'title': '테스트회사 미팅',
+            'start': '2026-10-13T12:00:00+09:00', 'duration': '60분',
+            'duration_source': 'user',
+        },
+    }]})).goals('내일 12시에 미팅', now=NOW)
+
+    assert result.goals[0].schedule.duration == 60
+
+
+async def test_revision_schedule_duration_is_normalized_before_strict_validation():
+    instance = planner(ChatModel({'goals': [{
+        'id': 'place', 'kind': 'place', 'description': '미팅 시간 변경',
+        'schedule': {
+            'target_intent': 'new', 'title': '테스트회사 미팅',
+            'start': '2026-10-13T22:00:00+09:00', 'duration': '1시간 30분',
+            'duration_source': 'user',
+        },
+    }], 'target_behavior': 'preserve'}))
+
+    result = await instance.revise(
+        '90분으로 바꿔줘', active_goal_id='place',
+        affected_goals=[{'id': 'place', 'kind': 'place', 'description': '미팅 배치'}],
+        completed_goals=[], confirmed_target=None, now=NOW,
+    )
+
+    assert result.goals[0].schedule.duration == 90
+
+
 @pytest.mark.parametrize('kind', ['read', 'compare', 'create', 'update', 'delete', 'place', 'move', 'resize', 'remove', 'unsupported'])
 async def test_only_read_and_compare_can_be_completed_by_answer(kind):
     model = ChatModel({'action': {'kind': 'answer', 'goal_id': 'goal', 'evidence': [{'ref': 'session:fact:result'}]}})
@@ -440,7 +486,10 @@ async def test_stalled_provider_times_out_and_releases_conversation_lock(monkeyp
             timeout_elapsed.set()
             failed, recovered = await asyncio.wait_for(asyncio.gather(*tasks), timeout=2)
             assert failed.status == 'error'
-            assert 'APITimeoutError' in failed.answer
+            assert '안전하게 해석하지 못했습니다' in failed.answer
+            assert 'APITimeoutError' not in failed.answer
+            assert any(event.get('reason') == 'APITimeoutError'
+                       for event in failed.metadata['events'])
             assert recovered.status == 'needs_input'
             assert recovered.metadata['missingFields'] == ['title']
             assert recovered.metadata['runId'] != failed.metadata['runId']

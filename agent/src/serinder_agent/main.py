@@ -7,6 +7,7 @@ MemorySaver를 그래프에 주입한다. 이 파일은 HTTP 수명주기와 인
 from __future__ import annotations
 
 from contextlib import asynccontextmanager
+from collections.abc import Callable
 import json
 import logging
 from pathlib import Path
@@ -26,6 +27,7 @@ from .graph_v3 import run_agent_v3
 from .models import AgentIntent, AgentMessage, AgentQueryRequest, AgentResponse, AgentThread, AgentThreadCreateRequest
 from .observability import agent_query_span, phoenix_tracing, record_agent_response, record_v4_interpretation
 from .v3.planner import create_v3_planner
+from .v3.public_response import project_public_response
 from .v4.backend_adapter import BackendAdapter
 from .v4.approval import Approval, approve
 from .v4.changes import ChangeSet, prepare_changes
@@ -44,6 +46,23 @@ from .v4.persistence import Ledger, SqliteMutationLedger, StateStore
 from .v4.presenter import PublicResponse, present_change_set, present_execution, present_interpretation
 from .v4.request_parser import InterpretationError, parse_interpretation, parse_request
 from .v4.workflows import GatherOutcome, RunTrace, WorkflowContext
+
+
+_LEGACY_PRIVATE_MARKERS = (
+    'ValidationError', 'input_value', 'errors.pydantic.dev', 'matchReasons',
+    'selectedTodo', 'displayOrder', 'folderId', 'courseId', 'score:', ' ID:',
+)
+
+
+def _safe_legacy_answer(response: AgentResponse) -> str:
+    if not any(marker in response.answer for marker in _LEGACY_PRIVATE_MARKERS):
+        return response.answer
+    return {
+        'completed': '이전 작업은 완료됐습니다. 내부 실행 정보는 표시하지 않습니다.',
+        'needs_input': '이전 입력 요청입니다. 필요한 경우 요청을 다시 입력해 주세요.',
+        'awaiting_approval': '이전 승인 요청입니다. 필요한 경우 요청을 다시 입력해 주세요.',
+        'cancelled': '이전 요청은 취소됐습니다.',
+    }.get(response.status, '이전 작업을 완료하지 못했습니다. 필요한 경우 다시 요청해 주세요.')
 
 
 def configure_agent_logging() -> None:
@@ -71,6 +90,7 @@ def create_app(
     chat_store: ChatStore | None = None,
     v3_planner=None,
     v4_model=None,
+    now_provider: Callable[[], datetime] | None = None,
 ) -> FastAPI:
     """의존성을 주입한 FastAPI 앱을 만들고 종료 시 소유 client를 닫는다."""
 
@@ -123,6 +143,7 @@ def create_app(
     app.state.v4_model = active_v4_model
     app.state.v4_state_store = v4_state_store
     app.state.v4_ledger = v4_ledger
+    app.state.now_provider = now_provider or (lambda: datetime.now(ZoneInfo("Asia/Seoul")))
     # MemorySaver는 thread_id별 상태를 프로세스 메모리에 보존한다. 서버 재시작
     # 뒤까지 영구 보존하려면 이 지점을 DB checkpointer로 교체하면 된다.
     app.state.checkpointer = MemorySaver()
@@ -219,6 +240,7 @@ def create_app(
                     resume=payload.resume,
                     interpretation_mode=active_settings.v4_interpretation_mode,
                     interpretation_telemetry=interpretation_telemetry,
+                    reference_now=app.state.now_provider(),
                 )
             else:
                 response = await run_agent_v3(
@@ -238,6 +260,7 @@ def create_app(
                     message_id=request_message_id,
                     message_sink=persist_graph_message,
                 )
+                response = project_public_response(response)
             response_metadata = {**response.metadata, "graphVersion": payload.engine}
             if payload.comparison_id is not None:
                 response_metadata["comparisonId"] = str(payload.comparison_id)
@@ -312,7 +335,35 @@ def create_app(
         _, owner_key = _request_owner(request)
         if active_chat_store.get_thread(owner_key, thread_id) is None:
             raise HTTPException(status_code=404, detail="채팅방을 찾을 수 없습니다.")
-        return active_chat_store.list_messages(owner_key, thread_id)
+        messages = active_chat_store.list_messages(owner_key, thread_id)
+        projected = []
+        for message in messages:
+            if message.role == 'tool':
+                continue
+            payload = message.payload
+            metadata = payload.get('metadata') if isinstance(payload, dict) else None
+            if (message.role == 'ai' and isinstance(payload, dict)
+                    and isinstance(metadata, dict) and metadata.get('graphVersion') == 'v3'):
+                try:
+                    public = project_public_response(AgentResponse.model_validate(payload))
+                    safe_answer = _safe_legacy_answer(public)
+                    if safe_answer != public.answer:
+                        public = public.model_copy(update={
+                            'answer': safe_answer,
+                            'pending_question': (safe_answer if public.pending_question else None),
+                        })
+                    projected.append(message.model_copy(update={
+                        'content': safe_answer,
+                        'payload': public.model_dump(by_alias=True, mode='json'),
+                    }))
+                except (TypeError, ValueError):
+                    projected.append(message.model_copy(update={
+                        'content': '이전 작업 기록을 표시할 수 없습니다.',
+                        'payload': None,
+                    }))
+                continue
+            projected.append(message)
+        return projected
 
     @app.patch("/agent/threads/{thread_id}", response_model=AgentThread)
     async def rename_agent_thread(
@@ -354,6 +405,7 @@ async def _run_agent_v4(
     resume=None,
     interpretation_mode: str = "legacy",
     interpretation_telemetry: dict | None = None,
+    reference_now: datetime | None = None,
 ) -> AgentResponse:
     """테스트 선택기로 호출한 v4의 고정 workflow slice를 실행한다."""
 
@@ -371,6 +423,7 @@ async def _run_agent_v4(
             resume,
             interpretation_mode,
             interpretation_telemetry,
+            reference_now,
         )
         if prior and not (isinstance(resume, dict) and resume.get("intentChange")):
             parser_version = prior.get("parser_version")
@@ -393,7 +446,7 @@ async def _run_agent_v4(
             "stage": "interpretation_closed", "interrupt_id": uuid.uuid4().hex,
             "response": _v4_resume_error(thread_id, "이전 요청은 새 질문으로 종료됐어요.", "STATE_SUPERSEDED"),
         })
-    now = datetime.now(ZoneInfo("Asia/Seoul"))
+    now = reference_now or datetime.now(ZoneInfo("Asia/Seoul"))
     parser_context = {"reference_now": now, "timezone": "Asia/Seoul"}
     if interpretation_mode == "atomic":
         try:
@@ -447,6 +500,7 @@ async def _resume_agent_v4(
     resume,
     interpretation_mode: str = "legacy",
     interpretation_telemetry: dict | None = None,
+    reference_now: datetime | None = None,
 ) -> AgentResponse:
     snapshot = state_store.load(owner, thread_id)
     if snapshot is None:
@@ -523,6 +577,7 @@ async def _resume_agent_v4(
             ledger,
             interpretation_mode=interpretation_mode,
             interpretation_telemetry=interpretation_telemetry,
+            reference_now=reference_now,
         )
 
     if change_set is not None and change_set.status == "needs_input":

@@ -1,8 +1,14 @@
+from datetime import datetime
+from zoneinfo import ZoneInfo
+
 from fastapi.testclient import TestClient
 
 from serinder_agent.chat_store import ChatStore
 from serinder_agent.config import Settings
 from serinder_agent.main import create_app
+
+
+REFERENCE_NOW = datetime(2026, 9, 21, 9, 0, tzinfo=ZoneInfo("Asia/Seoul"))
 
 
 class StubRunnable:
@@ -41,6 +47,7 @@ def test_explicit_v4_engine_runs_v4_and_returns_public_projection(tmp_path):
     app = create_app(
         V4Backend(), Settings(openai_api_key=None), chat_store=store,
         v3_planner=object(), v4_model=V4Model(),
+        now_provider=lambda: REFERENCE_NOW,
     )
     client = TestClient(app)
 

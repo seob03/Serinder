@@ -80,7 +80,96 @@ async def test_missing_title_resumes_without_regenerating_goals_then_approves():
 
 
 @pytest.mark.asyncio
-async def test_verified_created_todo_is_bound_to_dependent_place_goal():
+async def test_missing_schedule_title_cannot_be_invented_by_the_model():
+    class Planner:
+        async def goals(self, question, **kwargs):
+            from serinder_agent.v3.models import GoalPlan
+            return GoalPlan(goals=[{
+                'id': 'create', 'kind': 'create', 'description': '새 일정 생성',
+                'schedule': {'target_intent': 'new', 'title': None},
+            }])
+
+        async def next_action(self, context):
+            from serinder_agent.v3.models import parse_action
+            return parse_action({
+                'kind': 'create_todo', 'goal_id': 'create', 'title': '모델이 지어낸 제목',
+            })
+
+    backend = FixtureBackendClient()
+    response = await invoke(Planner(), backend, MemorySaver(), thread='missing-schedule-title')
+
+    assert response.status == 'needs_input'
+    assert response.metadata['missingFields'] == ['title']
+    assert '모델이 지어낸 제목' not in response.answer
+    assert not any(call['tool'] == 'todo_mutation' for call in backend.calls)
+
+
+@pytest.mark.asyncio
+async def test_missing_existing_schedule_query_cannot_be_invented_by_the_model():
+    class Planner:
+        async def goals(self, question, **kwargs):
+            from serinder_agent.v3.models import GoalPlan
+            return GoalPlan(goals=[{
+                'id': 'place', 'kind': 'place', 'description': '기존 일정 배치',
+                'schedule': {'target_intent': 'existing', 'query': None,
+                             'start': '2026-09-20T12:00:00+09:00', 'duration': 60},
+            }])
+
+        async def next_action(self, context):
+            from serinder_agent.v3.models import parse_action
+            return parse_action({
+                'kind': 'resolve_todo', 'goal_id': 'place', 'query': '모델이 지어낸 검색어',
+            })
+
+    backend = FixtureBackendClient()
+    response = await invoke(Planner(), backend, MemorySaver(), thread='missing-schedule-query')
+
+    assert response.status == 'needs_input'
+    assert response.metadata['missingFields'] == ['query']
+    assert not any(call['tool'] == 'todo_resolve' for call in backend.calls)
+
+
+@pytest.mark.asyncio
+async def test_existing_move_duration_is_derived_from_verified_todo_not_model_guess():
+    class Planner:
+        async def goals(self, question, **kwargs):
+            from serinder_agent.v3.models import GoalPlan
+            return GoalPlan(goals=[{
+                'id': 'move', 'kind': 'move', 'description': '기존 일정 이동',
+                'schedule': {
+                    'target_intent': 'existing', 'query': '검증 일정',
+                    'start': '2026-09-20T14:00:00+09:00',
+                    'duration': None, 'duration_source': 'existing',
+                },
+            }])
+
+        async def next_action(self, context):
+            from serinder_agent.v3.models import parse_action
+            if not context['facts']:
+                return parse_action({
+                    'kind': 'resolve_todo', 'goal_id': 'move', 'query': '모델 검색어',
+                })
+            return parse_action({
+                'kind': 'move_schedule', 'goal_id': 'move', 'duration': 30,
+                'start': '2026-09-20T09:00:00+09:00',
+            })
+
+    backend = FixtureBackendClient()
+    backend.todos = {'verified': {
+        'id': 'verified', 'type': 'PERSONAL_TODO', 'title': '검증 일정',
+        'startsAt': '2026-09-19T10:00:00+09:00',
+        'endsAt': '2026-09-19T11:00:00+09:00',
+        'scheduledDate': '2026-09-19', 'allDay': False, 'completed': False,
+    }}
+    response = await invoke(Planner(), backend, MemorySaver(), thread='existing-duration')
+
+    assert response.status == 'awaiting_approval', response.answer
+    assert response.metadata['pendingAction']['args']['start'] == '2026-09-20T14:00:00+09:00'
+    assert response.metadata['pendingAction']['args']['duration'] == 60
+
+
+@pytest.mark.asyncio
+async def test_create_and_dependent_place_share_one_bound_approval():
     class CreateThenPlacePlanner:
         async def goals(self, question, **kwargs):
             from serinder_agent.v3.models import GoalPlan
@@ -101,15 +190,289 @@ async def test_verified_created_todo_is_bound_to_dependent_place_goal():
     backend, saver = FixtureBackendClient(), MemorySaver()
     create = await invoke(CreateThenPlacePlanner(), backend, saver, thread='v3-created-target')
     assert create.status == 'awaiting_approval'
+    assert len(create.metadata['actions']) == 2
+    assert create.metadata['actions'][1]['targetFromGoal'] == 'create'
+    assert 'f071ca8d' not in create.answer
+    assert 'PERSONAL_TODO' not in create.answer
 
-    place = await invoke(
+    completed = await invoke(
         CreateThenPlacePlanner(), backend, saver, thread='v3-created-target',
         resume={'interruptId': create.metadata['interruptId'], 'approved': True},
     )
 
-    assert place.status == 'awaiting_approval', place.answer
-    assert place.metadata['pendingAction']['operation'] == 'place'
-    assert place.metadata['pendingAction']['args']['todoId'] == 'todo-created-1'
+    assert completed.status == 'completed', completed.answer
+    assert sum(event['type'] == 'awaiting_approval' for event in completed.metadata['events']) == 1
+    assert backend.todos['todo-created-1']['startsAt'] == '2026-09-09T14:00:00+09:00'
+    assert 'ID:' not in completed.answer
+    assert 'PERSONAL_TODO' not in completed.answer
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(('schedule_patch', 'field', 'replacement'), [
+    ({'duration': 72}, 'duration', '60분'),
+    ({'start': {'kind': 'relative_day', 'dayOffset': 1, 'time': '12:10'}},
+     'start', '2026-09-08T12:30:00+09:00'),
+    ({'start': {'kind': 'relative_day', 'dayOffset': 1}},
+     'start', '2026-09-08T12:30:00+09:00'),
+    ({'start': None}, 'start', '2026-09-08T12:30:00+09:00'),
+])
+async def test_invalid_dependent_schedule_is_corrected_before_create_write(
+        schedule_patch, field, replacement):
+    class Planner:
+        async def goals(self, question, **kwargs):
+            from serinder_agent.v3.models import GoalPlan
+            schedule = {
+                'target_intent': 'new', 'title': '격자 검증 미팅',
+                'start': '2026-09-08T12:00:00+09:00', 'duration': 60,
+            }
+            schedule.update(schedule_patch)
+            return GoalPlan(goals=[
+                {'id': 'create', 'kind': 'create', 'description': '미팅 생성',
+                 'schedule': schedule},
+                {'id': 'place', 'kind': 'place', 'description': '미팅 배치',
+                 'depends_on': ['create'], 'schedule': schedule},
+            ])
+
+        async def next_action(self, context):
+            from serinder_agent.v3.models import parse_action
+            if 'create' not in context['done']:
+                return parse_action({'kind': 'create_todo', 'goal_id': 'create'})
+            return parse_action({'kind': 'place_schedule', 'goal_id': 'place'})
+
+    backend, saver = FixtureBackendClient(), MemorySaver()
+    waiting = await invoke(
+        Planner(), backend, saver, thread=f'invalid-dependent-{field}',
+        question='격자 검증 미팅 일정 추가',
+    )
+
+    assert waiting.status == 'needs_input', waiting.answer
+    assert waiting.metadata['missingFields'] == [field]
+    assert not any(call['tool'] in {'todo_mutation', 'schedule_mutation'} for call in backend.calls)
+
+    approval = await invoke(Planner(), backend, saver, thread=f'invalid-dependent-{field}', resume={
+        'interruptId': waiting.metadata['interruptId'], 'fields': {field: replacement},
+    })
+    assert approval.status == 'awaiting_approval', approval.answer
+    assert len(approval.metadata['actions']) == 2
+    assert not any(call['tool'] in {'todo_mutation', 'schedule_mutation'} for call in backend.calls)
+
+    completed = await invoke(Planner(), backend, saver, thread=f'invalid-dependent-{field}', resume={
+        'interruptId': approval.metadata['interruptId'], 'approved': True,
+    })
+    assert completed.status == 'completed', completed.answer
+    created = next(todo for todo in backend.todos.values() if todo['title'] == '격자 검증 미팅')
+    assert created['startsAt'].endswith(('12:00:00+09:00', '12:30:00+09:00'))
+
+
+@pytest.mark.asyncio
+async def test_schedule_request_context_supplies_new_meeting_values_and_default_duration():
+    class Planner:
+        async def goals(self, question, **kwargs):
+            from serinder_agent.v3.models import GoalPlan
+            schedule = {
+                'target_intent': 'new', 'title': '삼성전자 미팅',
+                'start': {'kind': 'relative_day', 'dayOffset': 1, 'time': '12:00'},
+                'duration': 60, 'duration_source': 'default',
+            }
+            return GoalPlan(goals=[
+                {'id': 'create', 'kind': 'create', 'description': '새 미팅 Todo 생성',
+                 'schedule': schedule},
+                {'id': 'place', 'kind': 'place', 'description': '생성한 미팅 일정 배치',
+                 'depends_on': ['create'], 'schedule': schedule},
+            ])
+
+        async def next_action(self, context):
+            from serinder_agent.v3.models import parse_action
+            if 'create' not in context['done']:
+                return parse_action({'kind': 'create_todo', 'goal_id': 'create'})
+            return parse_action({'kind': 'place_schedule', 'goal_id': 'place'})
+
+    backend, saver = FixtureBackendClient(), MemorySaver()
+    approval = await invoke(
+        Planner(), backend, saver, thread='meeting-request-context',
+        question='내일 오후 12시에 삼성전자 미팅있어. 일정 잡아저ㅜ',
+    )
+
+    assert approval.status == 'awaiting_approval', approval.answer
+    assert approval.metadata['missingFields'] == []
+    assert len(approval.metadata['actions']) == 2
+    assert approval.metadata['actions'][0]['args']['title'] == '삼성전자 미팅'
+    assert approval.metadata['actions'][1]['args']['start'] == '2026-09-08T12:00:00+09:00'
+    assert approval.metadata['actions'][1]['args']['duration'] == 60
+    assert '검색어' not in approval.answer
+    assert '기본 1시간' in approval.answer
+
+
+@pytest.mark.asyncio
+async def test_schedule_request_context_overrides_conflicting_model_action_values():
+    class Planner:
+        async def goals(self, question, **kwargs):
+            from serinder_agent.v3.models import GoalPlan
+            schedule = {
+                'target_intent': 'new', 'title': '삼성전자 미팅',
+                'start': '2026-09-20T12:00:00+09:00',
+                'duration': 60, 'duration_source': 'default',
+            }
+            return GoalPlan(goals=[
+                {'id': 'create', 'kind': 'create', 'description': '미팅 생성',
+                 'schedule': schedule},
+                {'id': 'place', 'kind': 'place', 'description': '미팅 배치',
+                 'depends_on': ['create'], 'schedule': schedule},
+            ])
+
+        async def next_action(self, context):
+            from serinder_agent.v3.models import parse_action
+            if 'create' not in context['done']:
+                return parse_action({
+                    'kind': 'create_todo', 'goal_id': 'create', 'title': '모델이 바꾼 제목',
+                })
+            return parse_action({
+                'kind': 'place_schedule', 'goal_id': 'place',
+                'start': '2026-09-20T13:00:00+09:00', 'duration': 90,
+            })
+
+    backend, saver = FixtureBackendClient(), MemorySaver()
+    approval = await invoke(Planner(), backend, saver, thread='schedule-context-conflict')
+
+    assert approval.status == 'awaiting_approval', approval.answer
+    assert '삼성전자 미팅 Todo 생성' in approval.answer
+    assert '2026-09-20 12:00–13:00 (기본 1시간)' in approval.answer
+    assert '모델이 바꾼 제목' not in approval.answer
+    assert '13:00–14:30' not in approval.answer
+    completed = await invoke(Planner(), backend, saver, thread='schedule-context-conflict', resume={
+        'interruptId': approval.metadata['interruptId'], 'approved': True,
+    })
+    assert completed.status == 'completed', completed.answer
+    created = [item for item in backend.todos.values() if item.get('title') == '삼성전자 미팅']
+    assert len(created) == 1
+    assert created[0]['startsAt'] == '2026-09-20T12:00:00+09:00'
+    assert created[0]['endsAt'] == '2026-09-20T13:00:00+09:00'
+
+
+@pytest.mark.asyncio
+async def test_existing_schedule_context_supplies_the_resolve_query():
+    class Planner:
+        def __init__(self):
+            self.calls = 0
+
+        async def goals(self, question, **kwargs):
+            from serinder_agent.v3.models import GoalPlan
+            return GoalPlan(goals=[{
+                'id': 'place', 'kind': 'place', 'description': '기존 미팅 배치',
+                'schedule': {
+                    'target_intent': 'existing', 'query': '삼성전자 미팅',
+                    'start': {'kind': 'relative_day', 'dayOffset': 1, 'time': '12:00'},
+                    'duration': 60, 'duration_source': 'user',
+                },
+            }])
+
+        async def next_action(self, context):
+            from serinder_agent.v3.models import parse_action
+            self.calls += 1
+            if self.calls == 1:
+                return parse_action({'kind': 'resolve_todo', 'goal_id': 'place'})
+            return parse_action({'kind': 'place_schedule', 'goal_id': 'place'})
+
+    backend, saver = FixtureBackendClient(), MemorySaver()
+    backend.todos = {
+        'existing': {'id': 'existing', 'title': '삼성전자 미팅', 'type': 'PERSONAL_TODO'},
+    }
+    approval = await invoke(
+        Planner(), backend, saver, thread='existing-meeting-context',
+        question='기존 삼성전자 미팅을 내일 12시로 배치해줘',
+    )
+
+    assert approval.status == 'awaiting_approval', approval.answer
+    assert approval.metadata['pendingAction']['args']['todoId'] == 'existing'
+    assert approval.metadata['pendingAction']['args']['start'] == '2026-09-08T12:00:00+09:00'
+    assert not any(event['type'] == 'needs_input' for event in approval.metadata['events'])
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(('goal_kind', 'schedule', 'action', 'missing'), [
+    ('create', {'target_intent': 'new'}, {'kind': 'create_todo', 'goal_id': 'g1'}, 'title'),
+    ('place', {'target_intent': 'existing'}, {'kind': 'resolve_todo', 'goal_id': 'g1'}, 'query'),
+])
+async def test_schedule_context_with_a_genuinely_missing_slot_asks_for_it(
+        goal_kind, schedule, action, missing):
+    class Planner:
+        async def goals(self, question, **kwargs):
+            from serinder_agent.v3.models import GoalPlan
+            return GoalPlan(goals=[{
+                'id': 'g1', 'kind': goal_kind, 'description': '일정 요청', 'schedule': schedule,
+            }])
+
+        async def next_action(self, context):
+            from serinder_agent.v3.models import parse_action
+            return parse_action(action)
+
+    response = await invoke(Planner(), FixtureBackendClient(), MemorySaver(),
+                            thread=f'missing-schedule-{missing}')
+
+    assert response.status == 'needs_input', response.answer
+    assert response.metadata['missingFields'] == [missing]
+
+
+@pytest.mark.asyncio
+async def test_batch_preview_cannot_change_the_dependent_goal_operation():
+    class Planner:
+        async def goals(self, question, **kwargs):
+            from serinder_agent.v3.models import GoalPlan
+            return GoalPlan(goals=[
+                {'id': 'create', 'kind': 'create', 'description': 'Todo 생성'},
+                {'id': 'place', 'kind': 'place', 'description': '일정 배치', 'depends_on': ['create']},
+            ])
+
+        async def next_action(self, context):
+            from serinder_agent.v3.models import parse_action
+            if 'create' not in context['done']:
+                return parse_action({'kind': 'create_todo', 'goal_id': 'create', 'title': '보존할 Todo'})
+            return parse_action({'kind': 'delete_todo', 'goal_id': 'place'})
+
+    backend, saver = FixtureBackendClient(), MemorySaver()
+    approval = await invoke(Planner(), backend, saver, thread='v3-batch-operation-guard')
+
+    assert approval.status == 'awaiting_approval'
+    assert len(approval.metadata['actions']) == 1
+    assert approval.metadata['actions'][0]['operation'] == 'create'
+    assert not any(call['tool'] in {'todo_mutation', 'schedule_mutation'} for call in backend.calls)
+
+
+@pytest.mark.asyncio
+async def test_dependent_batch_preview_rebinds_an_invalid_target_to_the_created_todo():
+    class Planner:
+        async def goals(self, question, **kwargs):
+            from serinder_agent.v3.models import GoalPlan
+            return GoalPlan(goals=[
+                {'id': 'create', 'kind': 'create', 'description': 'Todo 생성'},
+                {'id': 'place', 'kind': 'place', 'description': '일정 배치', 'depends_on': ['create']},
+            ])
+
+        async def next_action(self, context):
+            from serinder_agent.v3.models import parse_action
+            if 'create' not in context['done']:
+                return parse_action({'kind': 'create_todo', 'goal_id': 'create', 'title': '보존할 Todo'})
+            return parse_action({
+                'kind': 'place_schedule', 'goal_id': 'place', 'target': {'ref': 'bogus'},
+                'start': '2026-09-09T14:00:00+09:00', 'duration': 60,
+            })
+
+    backend, saver = FixtureBackendClient(), MemorySaver()
+    approval = await invoke(Planner(), backend, saver, thread='v3-invalid-batch-target')
+
+    assert approval.status == 'awaiting_approval'
+    assert len(approval.metadata['actions']) == 2
+    assert approval.metadata['actions'][0]['operation'] == 'create'
+    assert approval.metadata['actions'][1]['operation'] == 'place'
+    assert backend.todos.get('todo-created-1') is None
+
+    completed = await invoke(
+        Planner(), backend, saver, thread='v3-invalid-batch-target',
+        resume={'interruptId': approval.metadata['interruptId'], 'approved': True},
+    )
+
+    assert completed.status == 'completed'
+    assert backend.todos['todo-created-1']['startsAt'] == '2026-09-09T14:00:00+09:00'
 
 
 @pytest.mark.asyncio

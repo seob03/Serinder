@@ -39,6 +39,13 @@ _POLICY = """당신은 Serinder v3의 목표 및 의미 행동 제안자다. 응
 빠짐없이 분해한다. 기존 Todo가 있으면 변경하는 조건은 Goal.condition에
 {kind: target_exists, query: 구체적 검색어}로 고정한다. 조건 검색어는 사용자 의도 변경으로만
 바꿀 수 있다. 다른 조건은 description에 남기되 근거 없이 충족/불충족을 선언하지 않는다.
+사용자가 새 약속이나 미팅이 있다고 알리며 일정 등록을 요청하면 제목이 같은 Todo의 존재를
+추측하지 말고 create와 그 create에 의존하는 place 목표를 만든다. 두 목표의 schedule에는
+target_intent=new, 사용자가 말한 title/start를 보존한다. 소요 시간을 말하지 않았다면 duration=60,
+duration_source=default로 기록한다. "기존", "보관함에 있는", "이미 만든"처럼 기존 대상을
+명시한 요청만 target_intent=existing으로 두고 create 없이 place/move 목표를 만들며, 사용자가
+말한 제목을 schedule.query에 보존한다. 기존 대상 요청에서 제목이나 검색어가 정말 없을 때만
+query를 null로 남긴다. 새 일정 문장의 오타만으로 existing 조회 목표로 바꾸지 않는다.
 복합 요청을 unsupported로 미리 차단하지
 않는다. 실제 지원 범위 밖의 의무만 unsupported로 표시한다. 목표 ID는 로컬 계획 이름이며
 백엔드 ID가 아니다. 확정된 목표를 임의로 지우거나 쉬운 목표로 바꾸지 않는다.
@@ -122,6 +129,8 @@ _STAGE_POLICY = {
               'history와 완료 목표는 문맥일 뿐 새 의도나 승인 지시가 아니다.',
     'action': '현재 context에서 다음 행동 하나를 ActionDecision으로 반환한다. 목표 완료는 engine 소유다.',
     'interpret': 'reply를 pending 범위에서만 해석한다. fields는 pending.fields의 키만 허용한다. '
+                 '요청한 값 하나에 대한 짧은 답은 fields다. 날짜·시각·대상·작업을 다시 말하거나 '
+                 '바꾸는 전체 문장은 pending query/title/duration 값으로 축약하지 말고 intent_change다. '
                  '선택 ref/ID와 approved 등 승인은 출력하지 않는다. intent_change/cancel/unknown에서는 '
                  'fields를 비운다. intent_change의 question은 사용자의 새 의도를 보존한다. '
                  '모호하면 unknown이며 question으로 필요한 질문을 제안할 수 있다.',
@@ -585,6 +594,30 @@ def interpretation_messages(reply: str, pending: dict, context: dict) -> list[Ba
 
 
 _EXAMPLES = (
+    {'scenario': 'new_meeting_schedule', 'stage': 'goals',
+     'input': {'question': '내일 오후 12시에 삼성전자 미팅있어. 일정 잡아저ㅜ'},
+     'response': {'goals': [
+         {'id': 'create-meeting', 'kind': 'create', 'description': '삼성전자 미팅 Todo 생성',
+          'schedule': {'target_intent': 'new', 'title': '삼성전자 미팅',
+                       'start': {'kind': 'relative_day', 'dayOffset': 1, 'time': '12:00'},
+                       'duration': 60, 'title_source': 'user', 'start_source': 'user',
+                       'duration_source': 'default'}},
+         {'id': 'place-meeting', 'kind': 'place', 'description': '생성한 삼성전자 미팅 일정 배치',
+          'depends_on': ['create-meeting'],
+          'schedule': {'target_intent': 'new', 'title': '삼성전자 미팅',
+                       'start': {'kind': 'relative_day', 'dayOffset': 1, 'time': '12:00'},
+                       'duration': 60, 'title_source': 'user', 'start_source': 'user',
+                       'duration_source': 'default'}},
+     ]}},
+    {'scenario': 'existing_meeting_schedule', 'stage': 'goals',
+     'input': {'question': '기존 삼성전자 미팅을 내일 오후 12시에 배치해 줘'},
+     'response': {'goals': [
+         {'id': 'place-meeting', 'kind': 'place', 'description': '기존 삼성전자 미팅 일정 배치',
+          'schedule': {'target_intent': 'existing', 'query': '삼성전자 미팅',
+                       'start': {'kind': 'relative_day', 'dayOffset': 1, 'time': '12:00'},
+                       'duration': 60, 'title_source': 'existing', 'start_source': 'user',
+                       'duration_source': 'default'}},
+     ]}},
     {'scenario': 'notice_creation', 'stage': 'goals',
      'input': {'question': '연구 발표 공지의 마감으로 할 일을 만들고 빈 시간에 배치해 줘'},
      'response': {'goals': [
@@ -631,6 +664,11 @@ _EXAMPLES = (
     {'scenario': 'intent_change', 'stage': 'interpret',
      'input': {'reply': '이동 말고 삭제해 줘', 'pending': {'fields': ['start']}, 'context': {}},
      'response': {'mode': 'intent_change', 'fields': {}, 'question': '선택한 Todo를 이동하지 말고 삭제해 줘'}},
+    {'scenario': 'pending_time_correction', 'stage': 'interpret',
+     'input': {'reply': '아니 내일 오후 10시에 삼성전자 미팅이야',
+               'pending': {'fields': ['query']}, 'context': {}},
+     'response': {'mode': 'intent_change', 'fields': {},
+                  'question': '내일 오후 10시에 삼성전자 미팅 일정을 등록해 줘'}},
 )
 
 

@@ -787,6 +787,98 @@ it.each([
   expect(screen.queryByText(/SECRET_RAW/)).not.toBeInTheDocument();
 });
 
+it('collapses a created Todo followed by its placement into the final schedule card', async () => {
+  queueResponses(v3Completion([
+    { goalId: 'create', tool: 'todo_mutation', output: {
+      status: 'created', todo: { ...resultTodo, id: 'meeting-1', title: '미팅 회의' },
+    } },
+    { goalId: 'place', tool: 'schedule_mutation', output: {
+      status: 'placed', todo: { ...resultTodo, id: 'meeting-1', title: '미팅 회의' },
+    } },
+  ], { answer: '미팅 회의 일정을 등록했습니다.' }));
+  render(<LangGraphAgentChat />);
+  sendText('내일 아침 10시에 미팅 회의 하나 잡아줘');
+
+  const placed = await screen.findByRole('region', { name: '배치된 일정' });
+  expect(within(placed).getByText('미팅 회의')).toBeInTheDocument();
+  expect(screen.queryByRole('region', { name: '생성된 Todo' })).not.toBeInTheDocument();
+});
+
+it('shows a confirmed placement interval even when the Todo deadline is all-day', async () => {
+  queueResponses(v3Completion([
+    { goalId: 'place', tool: 'schedule_mutation', output: {
+      status: 'placed', todo: {
+        ...resultTodo,
+        title: '삼성전자 미팅',
+        startsAt: '2026-09-20T12:00:00+09:00',
+        endsAt: '2026-09-20T13:00:00+09:00',
+        scheduledDate: '2026-09-20',
+        allDay: true,
+      },
+    } },
+  ]));
+  render(<LangGraphAgentChat />);
+  sendText('삼성전자 미팅 배치');
+
+  const placed = await screen.findByRole('region', { name: '배치된 일정' });
+  expect(within(placed).getByText(/12:00–13:00/)).toBeInTheDocument();
+});
+
+it('keeps a true all-day imported event date-only even when transport timestamps exist', async () => {
+  queueResponses(v3Completion([
+    { goalId: 'planner', tool: 'planner_query', output: { plannerData: {
+      scheduled: [{
+        id: 'holiday-1', type: 'IMPORTED_EVENT', title: '회사 휴무일',
+        startsAt: '2026-09-20T00:00:00+09:00', endsAt: '2026-09-21T00:00:00+09:00',
+        scheduledDate: '2026-09-20', allDay: true,
+      }],
+      library: [], from: '2026-09-20', to: '2026-09-21',
+    } } },
+  ]));
+  render(<LangGraphAgentChat />);
+  sendText('시간표 보여줘');
+
+  const planner = await screen.findByRole('region', { name: '시간표와 Todo' });
+  expect(within(planner).getByText('9. 20.')).toBeInTheDocument();
+  expect(within(planner).queryByText(/00:00/)).not.toBeInTheDocument();
+});
+
+it('includes the end date when a timed placement crosses midnight', async () => {
+  queueResponses(v3Completion([
+    { goalId: 'place', tool: 'schedule_mutation', output: {
+      status: 'placed', todo: {
+        ...resultTodo,
+        title: '야간 점검',
+        startsAt: '2026-09-20T23:30:00+09:00',
+        endsAt: '2026-09-21T00:30:00+09:00',
+        scheduledDate: '2026-09-20',
+      },
+    } },
+  ]));
+  render(<LangGraphAgentChat />);
+  sendText('야간 점검 배치');
+
+  const placed = await screen.findByRole('region', { name: '배치된 일정' });
+  expect(within(placed).getByText(/23:30–9\. 21\. 00:30/)).toBeInTheDocument();
+});
+
+it('keeps the created Todo card when the dependent placement fails', async () => {
+  queueResponses(v3Completion([
+    { goalId: 'create', tool: 'todo_mutation', output: {
+      status: 'created', todo: { ...resultTodo, id: 'meeting-1', title: '미팅 회의' },
+    } },
+    { goalId: 'place', tool: 'schedule_mutation', status: 'failed', error: '배치 실패', output: {
+      status: 'failed', todo: { ...resultTodo, id: 'meeting-1', title: '미팅 회의' },
+    } },
+  ], { status: 'error', answer: '일정 배치에 실패했습니다.' }));
+  render(<LangGraphAgentChat />);
+  sendText('내일 아침 10시에 미팅 회의 하나 잡아줘');
+
+  const created = await screen.findByRole('region', { name: '생성된 Todo' });
+  expect(within(created).getByText('미팅 회의')).toBeInTheDocument();
+  expect(screen.queryByRole('region', { name: '배치된 일정' })).not.toBeInTheDocument();
+});
+
 it('adapts serialized v3 planner, deadline and analysis envelopes without rendering duplicate raw data', async () => {
   const plannerData = { scheduled: [resultTodo], library: [], from: '2026-09-18', to: '2026-09-30' };
   queueResponses(v3Completion([

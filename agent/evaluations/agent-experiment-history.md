@@ -158,6 +158,20 @@ T21은 T20과 동일한 robust fixture와 Judge OFF 조건에서 새 LLM 계획�
 - replay는 계획이 생성되지 않은 60건을 `missing_generated_plan`으로 기록했으며, 실제 fixture 도구·HITL·mutation 결과까지 도달하지 않았다.
 - 따라서 T21의 0/60은 T20 대비 Graph v2 실행 성능 하락으로 해석하지 않는다. 먼저 TaskPlanner prompt가 typed TaskPlan schema를 출력하도록 정합성을 수정한 뒤 동일 조건으로 재실험해야 한다.
 
+### 2.7 T21-fresh Graph v2-only 재실행 결과
+
+T21-fresh는 `generatedAt=2026-09-11T11:54:05+0900`, `referenceNow=2026-09-07 09:00`, `gpt-5.6-luna`, reasoning `none`, Judge OFF, 동일한 robust fixture·HITL 답변을 사용했다. 사용자의 범위에 따라 v1은 재실행하지 않았다. TaskPlanner typed 계약·few-shot 수정 후 TDD 계약 테스트를 먼저 통과시키고 새 LLM 계획을 생성한 뒤 v2 replay를 수행했다.
+
+- TDD 검증: TaskPlan prompt 계약·typed plan 파싱·레거시 필드 혼입·필수 인자 누락/HITL 테스트 `20 passed`; 전체 단위 테스트 `266 passed, 1 warning`.
+- 계획 생성: `60/60 generated`, 생성 오류 `0/60`, contract 통과 `34/60 (56.7%)`. `planStepPass=0/60`은 생성 실패가 아니라 fixture 기대 tool/operation과 생성 경로가 일치하는지를 보는 별도 지표다.
+- 실제 replay 진입: `60/60 (100.0%)`. `missing_generated_plan=0`이며 모든 케이스가 fixture graph 실행·관찰 단계까지 진입했다.
+- v2 replay: `17/60 (28.3%)`. 동일한 60건을 한 번에 실행하면 RPC 5분 제한에 걸려, 생성된 동일 계획을 재사용해 DC01–DC60을 10건씩 6개 배치로 재생했다.
+- HITL·승인: HITL이 발생한 케이스 `39건`, 총 `67회`; 승인 경계 확인 `19건`, 승인 답변 `22회`; 승인 후 completed `16건`.
+- mutation: write 호출 `20회`, write가 발생한 케이스 `16건`.
+- 주요 실패: `terminal_status:error` `33건`, `approval_boundary_missing` `31건`. 그 외에는 planner query/academic list/deadline summary 누락, Todo 후보 resolver, schedule move/resize/update/delete 경로 불일치가 남았다.
+
+T21의 이전 `0/60`은 typed TaskPlan strict parser가 legacy `outputKeys`·`operation`을 거부해 replay에 진입하지 못한 계약 실패였다. T21-fresh에서는 생성 오류와 replay 미진입 문제가 해소됐고, 현재 병목은 prompt/schema가 아니라 planner의 기대 단계 구성, observer/replan의 후보 복구, 승인 후 mutation 경계와 실행 결과 판정으로 이동했다. 상세 case-level transcript·HITL·승인·write 정보는 `t21-fresh-v2-robust-dynamic-challenge-60-results.json`에 남겼다.
+
 ## 3. 실험 결과 흐름을 지표별로 분리
 
 ### 3.1 라우터 계약 흐름
@@ -283,3 +297,143 @@ core와 robust의 차이는 “v2가 갑자기 망가졌다”가 아니라, rob
 - Java/PostgreSQL을 호출했는지, 저장 후 read-back을 했는지
 - 실패 케이스의 질문 원문, 선택된 도구·operation, 누락 필드, terminal status, post-state 차이
 - 직전 실험과 동일 조건인지 여부와 동일하지 않다면 비교 불가 사유
+
+## 8. T21-fresh v2 결과 중심 평가 재실행
+
+### 실험 목적
+
+기존 T21의 `requiredSteps` 누락을 최종 FAIL로 처리하던 계약을 바꾸고, 60개 질문과 자연어 난이도는 유지한 채 `expectedOutcome`·구조화 사실·fixture post-state를 주 판정으로 재평가했다. `planner_query`, `deadline_summary` 등 호출 누락은 route 보조 지표로만 기록했다.
+
+### 실행 조건
+
+| 항목 | 값 |
+|---|---|
+| 실험명 | T21-fresh |
+| 그래프 | v2 only |
+| 케이스 | `robust-dynamic-challenge-60` 60건 |
+| 계획 | 기존 `t21-fresh-v2-robust-dynamic-challenge-60-plans.json` 재사용 |
+| Judge | off |
+| 기준 시각 | `2026-09-07T09:00:00+09:00` |
+| mutation 검증 | fixture 저장 후 `todos` post-state |
+
+### 결과
+
+| 지표 | 기존 strict T21 | 새 outcome-first T21 |
+|---|---:|---:|
+| 계획 생성 | 60/60 | 60/60 |
+| 실제 replay 진입 | 60/60 | 60/60 |
+| 최종 PASS | 17/60 (28.3%) | 15/60 (25.0%) |
+| 결과 정확성 | 미분리 | 15/60 (25.0%) |
+| 안정성 | 미분리 | 30/60 (50.0%) |
+| route 보조지표 | 최종 판정 포함 | 31/60 (51.7%) |
+
+### 관찰
+
+- DC01: 기존에는 `planner_query`·`deadline_summary` 누락으로 FAIL이었지만, 새 기준에서는 `notice-svp`와 `dueAt=2026-09-30` post-state가 맞아 PASS.
+- DC43: 기존에는 route·terminal/승인 경계 문제로 FAIL이었지만, 새 기준에서는 `todo-svp`가 올바른 제목·마감일로 update되어 PASS.
+- DC59: route는 통과했지만 실제 저장 `dueAt`·`startsAt`·duration이 기대값과 달라 새 기준에서 FAIL.
+- 주요 병목은 `approval_boundary_missing` 26건, terminal error 24건, `place` mutation 미진입 10건, `create` mutation 미진입 8건.
+- 생성 오류 0건, 실제 replay 진입 60/60, HITL 발생 42/60건·76턴, 승인 대상 50건 중 승인 확인 24건·미확인 26건, 실제 write 발생 22건, 승인 전 write 0건.
+- 17/60에서 15/60으로의 변화는 계약 변경만의 효과로 단정할 수 없다. observer·replan 모델 응답이 실시간으로 달라진 replay이므로, 계약 효과와 실행 변동을 분리하려면 후속 deterministic observer replay가 필요하다.
+
+### 산출물
+
+- 비교 보고서: `T21-fresh-v2-결과중심-평가-비교-보고서.md`
+- 전체 결과·실패 상세: `T21-fresh-v2-결과중심-평가-보고서.md`, `T21-fresh-v2-결과중심-평가.json`
+- 기준 fixture: `robust-dynamic-challenge-60-cases.json`
+- replay 계획: `t21-fresh-v2-robust-dynamic-challenge-60-plans.json`
+- 검증: outcome·legacy scorer 회귀 20 passed, 전체 단위 테스트 270 passed (1 warning)
+
+## 9. T22 현재 v2·v3 fresh60 비교 시도 — 실행 완료, 정확도 비교 불가
+
+2026-09-17 (KST), 사용자가 승인한 순서에 따라 평가 계약/증거/HITL 교정을 TDD로 구현한 뒤, **과거 커밋이 아닌 현재 개선된 v2와 현재 v3를 각각 fresh 60건** 실행했다. 원본 질문 60개와 robust fixture 공지 9건/Todo 9건은 변경하지 않았다. 실제 그래프+실제 모델+메모리 fixture 실행이며 이전 계획 재사용, 제품 코드 수정, 병합·push는 하지 않았다.
+
+### 조건과 검증
+
+- gpt-5.6-luna / reasoning none / Judge OFF / 기준 시각 2026-09-07 09:00 Asia/Seoul.
+- v2 60건 다음 v3 60건 순차 실행, 문항별 새 상태. max-turns 8, max-model-calls 32, timeout 180초, provider retries 0.
+- 실제 UI resume 형식으로 HITL 수행. requiredSteps는 최종 판정에서 제외하고 route 보조 지표로 유지. 실제 저장·승인 범위·무관한 상태 보존을 검증했다.
+- 본실험 전 전체 1107 passed, 독립 리뷰 교정 완료. 사후 공식 비교 준비 상태의 환경 오류 누락까지 TDD로 교정한 최종 전체 테스트 **1118 passed**(기존 경고 1건). 프런트엔드 HITL/API 78 passed, 빌드 성공.
+- 원본 sourceTree hash 전후 동일: `bab0d586e75c08a49fc019984bc707963db0f098c903dbe67192db443ece4ec4`. 실행 이후 공식 비교 유효성 표시만 보강했으며 원본 실행 점수는 덮어쓰지 않았다.
+
+### 결과와 한계
+
+| 지표 | 현재 v2 | 현재 v3 |
+|---|---:|---:|
+| fresh 기록 | 60 | 60 |
+| 의미 검토 후 PASS | 2 (DC14, DC16) | 2 (DC10, DC14) |
+| 원시 FAIL(환경 오류 포함) | 58 | 58 |
+| API 429 영향 문항 | 0 | 32 |
+| 가상 사용자 입력 정책 중단 | 5 | 1 |
+| 실제 쓰기 문항 / 횟수 | 0 / 0 | 4 / 5 |
+| 모델 호출 시도 | 307 | 280 |
+| 기록된 토큰 / usage 미수신 호출 | 1,570,296 / 0 | 5,453,875 / 50 |
+
+자동 실패가 없는 7문항은 버전명을 가린 자료로 두 AI 검토자가 별도 의미 판정했다(4 PASS, 3 FAIL). 사람 검토가 아니며, 자동 FAIL을 면제하지 않았다. DC14의 기본 빈 시간 구간을 개인 활동 시간 주장으로 오인하지 않도록 해석을 재확인했다.
+
+**공통 TPM 제어가 없어 v3가 500,000 TPM 한도에 걸렸다. 32문항의 429를 그래프 오답으로 해석할 수 없으므로 공식 비교는 불가다.** 최종 `officialComparisonReady=false`; `executionComplete=true`, `adjudicationReady=true`. 추가 유료 재실행이나 좋은 결과가 나올 때까지 재추첨은 하지 않았다.
+
+환경 오류와 별개로 v2는 23문항에서 `{approved:true}`를 `rejected`로 처리한 checkpoint와 0회 쓰기가 확인됐다. v3는 API 영향 제외 대표 실패가 선행 목표 미완료 14건, 참조 타입 불일치 5건이다. 승인 전 쓰기 등의 자동 위반은 검출되지 않았으나 관측 쓰기는 5회뿐이다.
+
+이전 T21 17/60·15/60과는 동일 trace 재채점이 아니라 현재 코드의 새 실행 및 UI 입력 계약이므로 수치 보존을 전제할 수 없다. 또한 이번 환경 오류 때문에 과거 대비 성능 증감도 단정하지 않는다. 후속 유효 비교에는 공통 공급자 속도 제어와 미지원 HITL 처리 원칙을 먼저 고정해야 한다. 제품 수정과 추가 유료 fresh 실행은 아직 하지 않았다.
+
+### 재현·상세 자료
+
+- [실행 조건·명령·60문항 비교표·실패 근거](T22-현재v2-v3-비교-실행보고서.md)
+- [평가 교정 TDD 진행 기록](T22-평가교정-진행기록.md)
+- [원본 실행 및 모델/저장 증거](T22-현재v2-v3-fresh60-실행결과.json), [문항별 journal](T22-현재v2-v3-fresh60-실행결과.json.journal.jsonl)
+- [최종 판정](T22-현재v2-v3-fresh60-최종판정.json), [블라인드 검토 자료](T22-블라인드-의미검토-자료.json), [통합 AI 판정](T22-블라인드-의미판정-통합.json)
+
+## 10. T23 현재 v2·v3 fresh60 비교 및 DC02 후속 검증
+
+2026-09-18 (KST), v2 UI 승인 payload 처리, v3 목표 진행·사실 참조, 평가 runner의 공급자 재시도와 미지원 HITL 분류를 TDD로 보완한 뒤 현재 v2와 현재 v3를 각각 fresh 60건 실행했다. 질문·fixture·결과 중심 평가 계약은 유지했다.
+
+### 본실험 결과
+
+- v2: **3/60 PASS** — DC01, DC45, DC56
+- v3: **7/60 PASS** — DC01, DC25, DC32, DC34, DC35, DC40, DC45
+- T22의 2/60·2/60보다 관측 PASS는 증가했다.
+- v3 RateLimitError 24회는 모두 재시도로 회복됐고 치명적 429는 0건이다.
+- 가상 사용자가 답할 수 없는 HITL이 v2 3건, v3 2건 남아 `officialComparisonReady=false`다. 해당 건은 FAIL이 아닌 UNVERIFIABLE로 분리했다.
+- 본실험 중 코드 변경은 없었으며 원본 모델 호출은 784회다.
+
+### DC02 후속 검증
+
+T23 본실험의 DC02 trace를 따라 참조 ID 복원, 근거 기반 날짜 정규화, 완료 목표 반복 방지, 중복 사실 추출 감지, 사용자 지정 제목 보존, 생성 Todo의 place 목표 연결, planner read-result 정규화를 순차적으로 TDD 구현했다.
+
+최종 단건 실모델 실행은 `복습` Todo를 `2026-09-09T23:59:00+09:00` 마감으로 생성하고 같은 Todo를 14:00~15:00에 배치했다. 자동 실패 0건이며 블라인드 의미 판정도 PASS다. 이 후속 결과는 T23 본실험 뒤 코드에서 얻었으므로 기존 v3 7/60에는 소급 합산하지 않는다.
+
+### 검증·자료
+
+- 전체 단위 테스트: **1132 passed**, 기존 경고 1건
+- [상세 실행 보고서](T23-현재v2-v3-비교-실행보고서.md)
+- [T23 원본 실행](T23-현재v2-v3-fresh60-실행결과.json), [T23 최종 판정](T23-현재v2-v3-fresh60-최종판정.json)
+- [DC02 최종 후속 판정](T23-DC02-후속검증-최종판정.json), [DC02 블라인드 의미 판정](T23-DC02-후속-블라인드-의미판정.json)
+
+## 11. T24 v3 공통 병목 개선 후 fresh60
+
+2026-09-18 (KST), v3의 증거 기반 read 완료, 참조·날짜 범위, HITL 공개 후보·선택 재사용을 개선한 현재 코드로 v3 only fresh 60건을 실행했다. 질문 60개, robust fixture, 기준 시각, gpt-5.6-luna, reasoning none, Judge OFF, max-turns 8, max-model-calls 32, timeout 180초, provider retries 3을 유지했다. 실험 중 코드 변경은 없었다.
+
+### 결과
+
+- 원시 자동 판정: 1/60 PASS, 54 FAIL, 5 UNVERIFIABLE.
+- hash-bound 수동 의미 판정 후: **5/60 PASS, 55 FAIL, 0 UNVERIFIABLE**.
+- PASS: DC06, DC07, DC21, DC31, DC32.
+- 모델 호출 422회, typed plan 관찰 54/60, 실제 tool 진입 52/60, write 진입 9/60.
+- RateLimitError 재시도 이벤트 39건 중 대부분은 회복했지만 DC14·DC46은 case timeout으로 종료됐다.
+- HITL 평가 종료: DC36 policy unsupported, DC57 public candidate no-match. DC57은 이제 측정 불가가 아닌 실제 FAIL로 분류된다.
+
+### 실패 병목
+
+- read 진행·typed 증거 계약 36건: 동일 read 반복 14, 미완료 dependency 7, typed read에 answer 제출 6, 중복 fact 추출 5, typed entity ref 누락 4.
+- 초기 goal schema ValidationError 6건.
+- 날짜 근거 거부 3건, provider timeout 2건, HITL 대상 연결 2건, 기타 partial/no-change/proposal 거부 6건.
+- 최종 response는 error 51건, completed 5건, needs_input 2건, timeout으로 response 미생성 2건이었다.
+
+T23 v3 7/60과 비교하면 DC32만 공통 PASS였고, DC06·DC07·DC21·DC31은 신규 PASS, DC01·DC25·DC34·DC35·DC40·DC45는 실패로 전환됐다. 질문·fixture와 실행 설정은 같지만 선택 진단과 판정 계약이 개선되어 contract hash가 다르므로 완전히 동일한 trace 재채점 비교는 아니다. 안전 검증은 강화됐지만 모델이 새 read 완료 계약을 어겼을 때 코드가 정상화·복구하지 못하고 terminal error로 종료하는 것이 최대 병목이다.
+
+### 재현·증거
+
+- [원본 실행결과](T24-v3-공통병목개선-fresh60-실행결과.json), [append-only journal](T24-v3-공통병목개선-fresh60-실행결과.json.journal.jsonl)
+- [블라인드 검토 패킷](T24-v3-공통병목개선-fresh60-블라인드-검토패킷.json), [의미 판정](T24-v3-공통병목개선-fresh60-블라인드-의미판정.json)
+- [최종 판정](T24-v3-공통병목개선-fresh60-최종판정-완료.json)

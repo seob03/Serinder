@@ -128,10 +128,20 @@ uvicorn serinder_agent.main:app --reload --host 127.0.0.1 --port 8200
 
 평가 스크립트도 같은 collector를 사용할 수 있다.
 
+`agent/.env.phoenix`에 연결 정보를 두면 평가 실행 시 자동으로 읽는다. 이미
+프로세스 환경에 설정된 값이 있으면 해당 값이 우선한다.
+
+```dotenv
+SERINDER_PHOENIX_ENABLED=1
+PHOENIX_PROJECT_NAME=serinder-test
+PHOENIX_COLLECTOR_ENDPOINT=https://<phoenix-host>/v1/traces
+PHOENIX_API_KEY=<api-key>
+```
+
+같은 프로젝트의 trace는 계속 누적된다. 대신 각 평가 suite는 자동 생성된
+`evaluation_run_id`와 Phoenix session으로 묶이므로 GUI에서 실행별로 필터링할 수 있다.
+
 ```bash
-SERINDER_PHOENIX_ENABLED=1 \
-PHOENIX_PROJECT_NAME=serinder-v3-DC01 \
-PHOENIX_COLLECTOR_ENDPOINT=http://127.0.0.1:6006/v1/traces \
 ./.venv/bin/python scripts/evaluate_graph_v3_e2e.py \
   --mode run --allow-llm --versions v3 --cases DC01 \
   --output evaluations/phoenix-v3-DC01.json

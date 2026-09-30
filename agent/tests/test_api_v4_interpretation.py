@@ -1,5 +1,7 @@
 from copy import deepcopy
 from contextlib import nullcontext
+from datetime import datetime
+from zoneinfo import ZoneInfo
 
 from fastapi.testclient import TestClient
 
@@ -7,6 +9,9 @@ from serinder_agent.chat_store import ChatStore
 from serinder_agent.config import Settings
 from serinder_agent.main import create_app
 import serinder_agent.main as main_module
+
+
+REFERENCE_NOW = datetime(2026, 9, 21, 9, 0, tzinfo=ZoneInfo("Asia/Seoul"))
 
 
 class NoBusinessBackend:
@@ -37,6 +42,7 @@ def _app(tmp_path, *outputs, backend=None):
     app = create_app(
         backend, Settings(openai_api_key=None, v4_interpretation_mode="atomic"),
         chat_store=store, v3_planner=object(), v4_model=SequenceModel(*outputs),
+        now_provider=lambda: REFERENCE_NOW,
     )
     return TestClient(app), backend, store
 

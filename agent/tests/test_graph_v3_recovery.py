@@ -90,9 +90,7 @@ async def test_create_success_then_place_failure_is_partial_and_never_recreates(
     ])
     backend, saver = Backend(), MemorySaver()
     first = await invoke(planner, backend, saver)
-    second = await invoke(planner, backend, saver, resume={'interruptId': first.metadata['interruptId'], 'approved': True})
-    assert second.status == 'awaiting_approval'
-    token = second.metadata['interruptId']
+    token = first.metadata['interruptId']
     final = await invoke(planner, backend, saver, resume={'interruptId': token, 'approved': True})
     assert final.status == 'error'
     assert final.metadata['executionStatus'] in ('partial', 'unknown')

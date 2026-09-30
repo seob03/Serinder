@@ -65,6 +65,18 @@ class ReadCompletion(StrictModel):
         return self
 
 
+class ScheduleRequest(StrictModel):
+    """User-owned values shared by create and schedule goals."""
+
+    target_intent: Literal['new', 'existing']
+    title: StrictStr | None = Field(default=None, min_length=1)
+    query: StrictStr | None = Field(default=None, min_length=1)
+    start: Union[StrictStr, DateSpec] | None = None
+    duration: StrictInt | None = Field(default=None, ge=30, le=1440)
+    title_source: Literal['user', 'existing'] | None = None
+    start_source: Literal['user', 'existing'] | None = None
+    duration_source: Literal['user', 'existing', 'default'] | None = None
+
 class Goal(StrictModel):
     id: StrictStr = Field(min_length=1)
     description: StrictStr = Field(min_length=1)
@@ -72,6 +84,7 @@ class Goal(StrictModel):
     depends_on: list[StrictStr] = Field(default_factory=list)
     condition: TargetExists | None = Field(default=None, frozen=True)
     completion: ReadCompletion | None = Field(default=None, frozen=True)
+    schedule: ScheduleRequest | None = None
 
     @model_validator(mode='after')
     def conditional_target_mutation(self):
@@ -79,6 +92,10 @@ class Goal(StrictModel):
             raise ValueError('target_exists requires a mutation of an existing Todo')
         if self.completion and self.kind != 'read':
             raise ValueError('read completion is allowed only on read goals')
+        if self.schedule and self.kind not in {'create', 'place', 'move', 'resize'}:
+            raise ValueError('schedule context is allowed only on scheduling goals')
+        if self.schedule and self.schedule.target_intent == 'existing' and self.kind == 'create':
+            raise ValueError('existing schedule target cannot create a Todo')
         return self
 
 

@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 from copy import deepcopy
+from datetime import datetime
+from zoneinfo import ZoneInfo
 
 import pytest
 from fastapi.testclient import TestClient
@@ -9,6 +11,9 @@ from serinder_agent.chat_store import ChatStore
 from serinder_agent.backend_client import BackendError
 from serinder_agent.config import Settings
 from serinder_agent.main import create_app
+
+
+REFERENCE_NOW = datetime(2026, 9, 21, 9, 0, tzinfo=ZoneInfo("Asia/Seoul"))
 
 
 class StructuredRunnable:
@@ -179,6 +184,7 @@ def test_v4_scheduled_todo_waits_for_approval_executes_once_and_replays_safely(t
         chat_store=store,
         v3_planner=object(),
         v4_model=model,
+        now_provider=lambda: REFERENCE_NOW,
     )
 
     with TestClient(app) as client:
@@ -324,6 +330,7 @@ def test_v4_update_resolves_target_then_waits_for_approval(tmp_path):
         chat_store=store,
         v3_planner=object(),
         v4_model=model,
+        now_provider=lambda: REFERENCE_NOW,
     )
 
     with TestClient(app) as client:
@@ -400,6 +407,7 @@ def test_v4_deadline_update_ignores_stale_timetable_placement_on_readback(tmp_pa
         chat_store=store,
         v3_planner=object(),
         v4_model=model,
+        now_provider=lambda: REFERENCE_NOW,
     )
 
     with TestClient(app) as client:
@@ -461,6 +469,7 @@ def test_v4_date_only_schedule_move_places_todo_without_inventing_time(tmp_path)
         chat_store=store,
         v3_planner=object(),
         v4_model=model,
+        now_provider=lambda: REFERENCE_NOW,
     )
 
     with TestClient(app) as client:
