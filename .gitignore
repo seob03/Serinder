@@ -1,31 +1,42 @@
+# Local tooling and workspace
 .superpowers/
 .worktrees/
+.context/
 .idea/
 .vscode/
 .DS_Store
 AGENTS.md
+
+# Dependencies and build outputs
 node_modules/
 dist/
 build/
 target/
 .gradle/
 *.iml
-.env
-.env.*
-.env.example
 coverage/
 playwright-report/
 test-results/
 blob-report/
+
+# Environment and runtime data
+.env
+.env.*
 *.log
 logs/
-docs/
 .data/
 data/
 postgres_data/
-docs
-docs/포트폴리오/
+
+# Internal documentation
+docs/
+
+# Generated evaluation artifacts; keep only reusable test inputs and contracts.
 agent/evaluations/*
+!agent/evaluations/dynamic-challenge-60-cases.json
+!agent/evaluations/dynamic-challenge-60-hitl-replies.json
+!agent/evaluations/dynamic-plan-60-cases.json
+!agent/evaluations/robust-dynamic-challenge-60-cases.json
+!agent/evaluations/robust-dynamic-challenge-60-hitl-replies.json
 !agent/evaluations/v3-비교-60문항-평가계약.json
 !agent/evaluations/v4-interpretation-cases.json
-.context/
