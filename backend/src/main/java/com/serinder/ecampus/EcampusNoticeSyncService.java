@@ -5,6 +5,7 @@ import com.serinder.ecampus.rag.EcampusContentCollector;
 import com.serinder.ecampus.rag.EcampusRagIndexer;
 import com.serinder.ecampus.rag.IndexingResult;
 import java.util.UUID;
+import java.util.function.Consumer;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
@@ -30,8 +31,19 @@ public class EcampusNoticeSyncService {
             UUID userId,
             String studentId,
             String password) {
+        return sync(userId, studentId, password, ignored -> {});
+    }
+
+    public EcampusNoticeSyncResponse sync(
+            UUID userId,
+            String studentId,
+            String password,
+            Consumer<EcampusSyncStep> progress) {
+        progress.accept(EcampusSyncStep.AUTHENTICATING);
         try (EcampusHttpSession session = authenticator.authenticate(studentId, password)) {
+            progress.accept(EcampusSyncStep.COLLECTING_NOTICES);
             ContentCollectionResult collected = contentCollector.collectNotices(session);
+            progress.accept(EcampusSyncStep.INDEXING_NOTICES);
             IndexingResult indexed = ragIndexer.index(userId, collected.documents());
             boolean partial = !collected.failures().isEmpty() || indexed.partial();
             log.atLevel(partial ? org.slf4j.event.Level.WARN : org.slf4j.event.Level.INFO)

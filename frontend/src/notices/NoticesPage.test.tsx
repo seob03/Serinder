@@ -113,8 +113,22 @@ it('refreshes only notices and reloads the list immediately', async () => {
     if (path === '/api/auth/csrf') {
       return json({ token: 'csrf-token' });
     }
-    if (path === '/api/ecampus/notices/sync') {
-      return json({ noticeCount: 2, partial: false });
+    if (path === '/api/ecampus/notices/sync-jobs') {
+      return json({
+        jobId: 'notice-job',
+        type: 'NOTICES',
+        status: 'COMPLETED',
+        step: 'INDEXING_NOTICES',
+        completedSteps: 3,
+        totalSteps: 3,
+        elapsedSeconds: 2,
+        scheduleCount: null,
+        autoRefreshEnabled: null,
+        lastRefreshedAt: null,
+        noticeCount: 2,
+        partial: false,
+        errorCode: null,
+      });
     }
     if (path === '/api/ecampus/notices') {
       noticeRequests += 1;

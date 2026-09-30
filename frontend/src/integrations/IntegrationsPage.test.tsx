@@ -1,7 +1,7 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, expect, it, vi } from 'vitest';
 import { getCalendarSubscription } from '../api/calendar';
-import { connectEcampusSchedules } from '../api/ecampus';
+import { startEcampusScheduleJob } from '../api/ecampus';
 import { IntegrationsPage } from './IntegrationsPage';
 
 vi.mock('../api/calendar', () => ({
@@ -9,7 +9,9 @@ vi.mock('../api/calendar', () => ({
 }));
 
 vi.mock('../api/ecampus', () => ({
-  connectEcampusSchedules: vi.fn(),
+  startEcampusScheduleJob: vi.fn(),
+  startEcampusNoticeJob: vi.fn(),
+  getEcampusSyncJob: vi.fn(),
   syncEcampusDocuments: vi.fn(),
 }));
 
@@ -23,10 +25,21 @@ beforeEach(() => {
     maskedUrl: 'https://ecampus.sejong.ac.kr/calendar/export_execute.php?authtoken=****',
     lastRefreshedAt: '2026-08-02T10:00:00+09:00',
   });
-  vi.mocked(connectEcampusSchedules).mockReset();
-  vi.mocked(connectEcampusSchedules).mockResolvedValue({
+  vi.mocked(startEcampusScheduleJob).mockReset();
+  vi.mocked(startEcampusScheduleJob).mockResolvedValue({
+    jobId: 'schedule-job',
+    type: 'SCHEDULES',
+    status: 'COMPLETED',
+    step: 'IMPORTING_SCHEDULES',
+    completedSteps: 4,
+    totalSteps: 4,
+    elapsedSeconds: 2,
     scheduleCount: 9,
     autoRefreshEnabled: true,
+    lastRefreshedAt: null,
+    noticeCount: null,
+    partial: null,
+    errorCode: null,
   });
 });
 

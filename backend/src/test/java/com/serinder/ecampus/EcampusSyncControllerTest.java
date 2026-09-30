@@ -55,6 +55,7 @@ class EcampusSyncControllerTest {
     @MockitoBean EcampusScheduleConnectionService scheduleConnections;
     @MockitoBean EcampusDocumentSyncService documentSync;
     @MockitoBean EcampusNoticeSyncService noticeSync;
+    @MockitoBean EcampusSyncJobService syncJobs;
 
     private UUID userId;
 
@@ -85,6 +86,76 @@ class EcampusSyncControllerTest {
                         Matchers.containsString("secret-password"))));
 
         verify(scheduleConnections).connect(userId, "22010000", "secret-password");
+    }
+
+    @Test
+    void startsAndReadsAScheduleConnectionJob() throws Exception {
+        UUID jobId = UUID.randomUUID();
+        EcampusSyncJobResponse running = new EcampusSyncJobResponse(
+                jobId,
+                EcampusSyncJobType.SCHEDULES,
+                EcampusSyncJobStatus.RUNNING,
+                EcampusSyncStep.FETCHING_CALENDAR,
+                1,
+                4,
+                3,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null);
+        when(syncJobs.startSchedules(userId, "22010000", "secret-password"))
+                .thenReturn(running);
+        when(syncJobs.get(userId, jobId)).thenReturn(running);
+
+        mvc.perform(authenticatedPost("/api/ecampus/schedules/connect-jobs"))
+                .andExpect(status().isAccepted())
+                .andExpect(jsonPath("$.jobId").value(jobId.toString()))
+                .andExpect(jsonPath("$.type").value("SCHEDULES"))
+                .andExpect(jsonPath("$.status").value("RUNNING"))
+                .andExpect(jsonPath("$.step").value("FETCHING_CALENDAR"))
+                .andExpect(jsonPath("$.completedSteps").value(1))
+                .andExpect(jsonPath("$.totalSteps").value(4))
+                .andExpect(content().string(Matchers.not(
+                        Matchers.containsString("secret-password"))));
+
+        mvc.perform(get("/api/ecampus/sync-jobs/{jobId}", jobId)
+                        .with(user("student@example.com")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.jobId").value(jobId.toString()));
+
+        verify(syncJobs).startSchedules(userId, "22010000", "secret-password");
+        verify(syncJobs).get(userId, jobId);
+    }
+
+    @Test
+    void startsANoticeSyncJob() throws Exception {
+        UUID jobId = UUID.randomUUID();
+        EcampusSyncJobResponse queued = new EcampusSyncJobResponse(
+                jobId,
+                EcampusSyncJobType.NOTICES,
+                EcampusSyncJobStatus.QUEUED,
+                EcampusSyncStep.AUTHENTICATING,
+                0,
+                3,
+                0,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null);
+        when(syncJobs.startNotices(userId, "22010000", "secret-password"))
+                .thenReturn(queued);
+
+        mvc.perform(authenticatedPost("/api/ecampus/notices/sync-jobs"))
+                .andExpect(status().isAccepted())
+                .andExpect(jsonPath("$.type").value("NOTICES"))
+                .andExpect(jsonPath("$.status").value("QUEUED"))
+                .andExpect(jsonPath("$.totalSteps").value(3));
+
+        verify(syncJobs).startNotices(userId, "22010000", "secret-password");
     }
 
     @Test
@@ -184,8 +255,10 @@ class EcampusSyncControllerTest {
 
         for (String route : new String[] {
                 "/api/ecampus/schedules/connect",
+                "/api/ecampus/schedules/connect-jobs",
                 "/api/ecampus/documents/sync",
-                "/api/ecampus/notices/sync"
+                "/api/ecampus/notices/sync",
+                "/api/ecampus/notices/sync-jobs"
         }) {
             mvc.perform(post(route)
                             .with(csrf())

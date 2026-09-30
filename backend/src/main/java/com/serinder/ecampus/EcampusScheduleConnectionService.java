@@ -7,6 +7,7 @@ import com.serinder.ecampus.rag.EcampusCourseDiscoveryException;
 import com.serinder.ecampus.rag.parser.EcampusCourseLink;
 import java.util.List;
 import java.util.UUID;
+import java.util.function.Consumer;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
@@ -36,8 +37,19 @@ public class EcampusScheduleConnectionService {
 
     public EcampusScheduleConnectionResponse connect(
             UUID userId, String studentId, String password) {
+        return connect(userId, studentId, password, ignored -> {});
+    }
+
+    public EcampusScheduleConnectionResponse connect(
+            UUID userId,
+            String studentId,
+            String password,
+            Consumer<EcampusSyncStep> progress) {
+        progress.accept(EcampusSyncStep.AUTHENTICATING);
         try (EcampusHttpSession session = authenticator.authenticate(studentId, password)) {
+            progress.accept(EcampusSyncStep.FETCHING_CALENDAR);
             EcampusCalendarExport exported = calendarExport.download(session);
+            progress.accept(EcampusSyncStep.DISCOVERING_COURSES);
             try {
                 List<EcampusCourseLink> courses = contentCollector.discoverCourses(session);
                 courseCatalog.remember(userId, courses);
@@ -46,6 +58,7 @@ public class EcampusScheduleConnectionService {
                         "ecampus-schedule stage=course-discovery result=fallback reason={}",
                         exception.getCode());
             }
+            progress.accept(EcampusSyncStep.IMPORTING_SCHEDULES);
             CalendarSubscriptionResponse connected = subscriptions.connect(
                     userId, exported.subscriptionUrl(), exported.content());
             return new EcampusScheduleConnectionResponse(

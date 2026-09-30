@@ -6,6 +6,32 @@ export interface EcampusScheduleConnectionResult {
   lastRefreshedAt?: string;
 }
 
+export type EcampusSyncJobType = 'SCHEDULES' | 'NOTICES';
+export type EcampusSyncJobStatus = 'QUEUED' | 'RUNNING' | 'COMPLETED' | 'FAILED';
+export type EcampusSyncStep =
+  | 'AUTHENTICATING'
+  | 'FETCHING_CALENDAR'
+  | 'DISCOVERING_COURSES'
+  | 'IMPORTING_SCHEDULES'
+  | 'COLLECTING_NOTICES'
+  | 'INDEXING_NOTICES';
+
+export interface EcampusSyncJob {
+  jobId: string;
+  type: EcampusSyncJobType;
+  status: EcampusSyncJobStatus;
+  step: EcampusSyncStep;
+  completedSteps: number;
+  totalSteps: number;
+  elapsedSeconds: number;
+  scheduleCount: number | null;
+  autoRefreshEnabled: boolean | null;
+  lastRefreshedAt: string | null;
+  noticeCount: number | null;
+  partial: boolean | null;
+  errorCode: string | null;
+}
+
 export interface EcampusDocumentSyncResult {
   documentCount: number;
   partial: boolean;
@@ -38,6 +64,35 @@ export function connectEcampusSchedules(
   password: string,
 ): Promise<EcampusScheduleConnectionResult> {
   return apiRequest<EcampusScheduleConnectionResult>('/api/ecampus/schedules/connect', {
+    method: 'POST',
+    body: JSON.stringify({ studentId, password }),
+  });
+}
+
+export function startEcampusScheduleJob(
+  studentId: string,
+  password: string,
+): Promise<EcampusSyncJob> {
+  return startEcampusSyncJob('/api/ecampus/schedules/connect-jobs', studentId, password);
+}
+
+export function startEcampusNoticeJob(
+  studentId: string,
+  password: string,
+): Promise<EcampusSyncJob> {
+  return startEcampusSyncJob('/api/ecampus/notices/sync-jobs', studentId, password);
+}
+
+export function getEcampusSyncJob(jobId: string): Promise<EcampusSyncJob> {
+  return apiRequest<EcampusSyncJob>(`/api/ecampus/sync-jobs/${encodeURIComponent(jobId)}`);
+}
+
+function startEcampusSyncJob(
+  path: string,
+  studentId: string,
+  password: string,
+): Promise<EcampusSyncJob> {
+  return apiRequest<EcampusSyncJob>(path, {
     method: 'POST',
     body: JSON.stringify({ studentId, password }),
   });

@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { EcampusSyncDialog } from './EcampusSyncDialog';
 
@@ -24,16 +24,31 @@ function renderDialog(overrides = {}) {
   return props;
 }
 
-it('connects schedules once and clears credentials after a successful connection', async () => {
-  let resolveSync!: (response: Response) => void;
+it('shows schedule progress and clears credentials after completion', async () => {
   fetchMock.mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) => {
     const request = new Request(input, init);
-    if (new URL(request.url).pathname === '/api/auth/csrf') {
-      return json({ token: 'csrf-token' });
+    const { pathname } = new URL(request.url);
+    if (pathname === '/api/auth/csrf') return json({ token: 'csrf-token' });
+    if (pathname === '/api/ecampus/schedules/connect-jobs') {
+      return json(syncJob({
+        type: 'SCHEDULES',
+        step: 'FETCHING_CALENDAR',
+        completedSteps: 1,
+        totalSteps: 4,
+      }), 202);
     }
-    return new Promise<Response>((resolve) => {
-      resolveSync = resolve;
-    });
+    if (pathname === '/api/ecampus/sync-jobs/schedule-job') {
+      return json(syncJob({
+        type: 'SCHEDULES',
+        status: 'COMPLETED',
+        step: 'IMPORTING_SCHEDULES',
+        completedSteps: 4,
+        totalSteps: 4,
+        scheduleCount: 24,
+        autoRefreshEnabled: true,
+      }));
+    }
+    throw new Error(`Unexpected ${pathname}`);
   });
   const props = renderDialog();
   const studentId = screen.getByLabelText('세종대학교 학번');
@@ -47,14 +62,18 @@ it('connects schedules once and clears credentials after a successful connection
   fireEvent.change(password, { target: { value: 'secret-password' } });
   fireEvent.click(screen.getByRole('button', { name: 'eCampus 일정 연결' }));
 
-  const loading = await screen.findByRole('button', { name: '가져오는 중…' });
-  expect(loading).toBeDisabled();
-  fireEvent.click(loading);
+  expect(await screen.findByRole('heading', { name: 'eCampus 일정 연결 중' }))
+    .toBeInTheDocument();
+  expect(screen.getByText('eCampus 일정을 가져오고 있어요')).toBeInTheDocument();
+  expect(screen.getByText('2 / 4단계')).toBeInTheDocument();
+  expect(screen.getByRole('progressbar')).toHaveAttribute('aria-valuenow', '1');
+  expect(screen.getByText('포털 로그인')).toBeInTheDocument();
+  expect(screen.getByText('Serinder에 일정 반영')).toBeInTheDocument();
   expect(fetchMock.mock.calls.filter(([input]) =>
-    new URL(String(input)).pathname === '/api/ecampus/schedules/connect')).toHaveLength(1);
+    new URL(String(input)).pathname === '/api/ecampus/schedules/connect-jobs')).toHaveLength(1);
 
   const syncCall = fetchMock.mock.calls.find(([input]) =>
-    new URL(String(input)).pathname === '/api/ecampus/schedules/connect');
+    new URL(String(input)).pathname === '/api/ecampus/schedules/connect-jobs');
   expect(syncCall).toBeDefined();
   const request = new Request(syncCall![0], syncCall![1]);
   await expect(request.clone().json()).resolves.toEqual({
@@ -62,8 +81,17 @@ it('connects schedules once and clears credentials after a successful connection
     password: 'secret-password',
   });
 
-  resolveSync(json({ scheduleCount: 24, autoRefreshEnabled: true }));
-  expect(await screen.findByText('일정 연결이 완료됐어요')).toBeInTheDocument();
+  const completedPanel = (await screen.findByRole('heading', {
+    name: '일정 연결이 완료됐어요',
+  })).closest('section');
+  expect(completedPanel).toHaveClass(
+    'ecampus-sync-progress',
+    'ecampus-sync-progress--complete',
+  );
+  expect(within(completedPanel!).getByText('완료')).toBeInTheDocument();
+  expect(within(completedPanel!).getByRole('progressbar'))
+    .toHaveAttribute('aria-valuenow', '4');
+  expect(completedPanel?.querySelectorAll('.sync-step--complete')).toHaveLength(4);
   expect(screen.getByText('일정 24개')).toBeInTheDocument();
   expect(screen.getByText('1시간마다 자동으로 갱신됩니다.')).toBeInTheDocument();
   expect(screen.queryByText(/검색 자료/)).not.toBeInTheDocument();
@@ -98,13 +126,33 @@ it('imports documents without showing schedule results', async () => {
   expect(props.onSynced).toHaveBeenCalledTimes(1);
 });
 
-it('refreshes notices without showing other document results', async () => {
+it('shows notice progress before completing the refresh', async () => {
   fetchMock.mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) => {
     const request = new Request(input, init);
-    if (new URL(request.url).pathname === '/api/auth/csrf') {
-      return json({ token: 'csrf-token' });
+    const { pathname } = new URL(request.url);
+    if (pathname === '/api/auth/csrf') return json({ token: 'csrf-token' });
+    if (pathname === '/api/ecampus/notices/sync-jobs') {
+      return json(syncJob({
+        jobId: 'notice-job',
+        type: 'NOTICES',
+        step: 'COLLECTING_NOTICES',
+        completedSteps: 1,
+        totalSteps: 3,
+      }), 202);
     }
-    return json({ noticeCount: 3, partial: false });
+    if (pathname === '/api/ecampus/sync-jobs/notice-job') {
+      return json(syncJob({
+        jobId: 'notice-job',
+        type: 'NOTICES',
+        status: 'COMPLETED',
+        step: 'INDEXING_NOTICES',
+        completedSteps: 3,
+        totalSteps: 3,
+        noticeCount: 3,
+        partial: false,
+      }));
+    }
+    throw new Error(`Unexpected ${pathname}`);
   });
   const props = renderDialog({ mode: 'notices' as const });
 
@@ -116,11 +164,25 @@ it('refreshes notices without showing other document results', async () => {
   });
   fireEvent.click(screen.getByRole('button', { name: '공지 새로고침' }));
 
-  expect(await screen.findByText('공지를 새로 가져왔어요')).toBeInTheDocument();
+  expect(await screen.findByRole('heading', { name: '공지 새로고침 중' }))
+    .toBeInTheDocument();
+  expect(screen.getByText('최신 공지를 모으고 있어요')).toBeInTheDocument();
+  expect(screen.getByText('2 / 3단계')).toBeInTheDocument();
+  const completedPanel = (await screen.findByRole('heading', {
+    name: '공지를 새로 가져왔어요',
+  })).closest('section');
+  expect(completedPanel).toHaveClass(
+    'ecampus-sync-progress',
+    'ecampus-sync-progress--complete',
+  );
+  expect(within(completedPanel!).getByText('완료')).toBeInTheDocument();
+  expect(within(completedPanel!).getByRole('progressbar'))
+    .toHaveAttribute('aria-valuenow', '3');
+  expect(completedPanel?.querySelectorAll('.sync-step--complete')).toHaveLength(3);
   expect(screen.getByText('공지 3개')).toBeInTheDocument();
   expect(screen.queryByText(/검색 자료 \d+개/)).not.toBeInTheDocument();
   expect(fetchMock.mock.calls.filter(([input]) =>
-    new URL(String(input)).pathname === '/api/ecampus/notices/sync')).toHaveLength(1);
+    new URL(String(input)).pathname === '/api/ecampus/notices/sync-jobs')).toHaveLength(1);
   expect(props.onSynced).toHaveBeenCalledWith('notices');
 });
 
@@ -237,7 +299,7 @@ it('ignores a schedule completion after closing and reopening in documents mode'
     const request = new Request(input, init);
     const { pathname } = new URL(request.url);
     if (pathname === '/api/auth/csrf') return json({ token: 'csrf-token' });
-    if (pathname === '/api/ecampus/schedules/connect') {
+    if (pathname === '/api/ecampus/schedules/connect-jobs') {
       return new Promise<Response>((resolve) => { resolveSchedule = resolve; });
     }
     throw new Error(`Unexpected ${pathname}`);
@@ -254,7 +316,7 @@ it('ignores a schedule completion after closing and reopening in documents mode'
     target: { value: 'schedule-password' },
   });
   fireEvent.click(screen.getByRole('button', { name: 'eCampus 일정 연결' }));
-  await screen.findByRole('button', { name: '가져오는 중…' });
+  await screen.findByRole('heading', { name: 'eCampus 일정 연결 중' });
 
   rerender(<EcampusSyncDialog {...props} open={false} mode="schedules" />);
   rerender(<EcampusSyncDialog {...props} open mode="documents" />);
@@ -284,7 +346,7 @@ it('invalidates an already-settled request before its close callback runs', asyn
     const request = new Request(input, init);
     const { pathname } = new URL(request.url);
     if (pathname === '/api/auth/csrf') return json({ token: 'csrf-token' });
-    if (pathname === '/api/ecampus/schedules/connect') {
+    if (pathname === '/api/ecampus/schedules/connect-jobs') {
       return new Promise<Response>((resolve) => { resolveSchedule = resolve; });
     }
     throw new Error(`Unexpected ${pathname}`);
@@ -297,7 +359,7 @@ it('invalidates an already-settled request before its close callback runs', asyn
     target: { value: 'schedule-password' },
   });
   fireEvent.click(screen.getByRole('button', { name: 'eCampus 일정 연결' }));
-  await screen.findByRole('button', { name: '가져오는 중…' });
+  await screen.findByRole('heading', { name: 'eCampus 일정 연결 중' });
 
   resolveSchedule(json({ scheduleCount: 24, autoRefreshEnabled: true }));
   fireEvent.click(screen.getByRole('button', { name: 'eCampus 일정 연결 창 닫기' }));
@@ -306,8 +368,7 @@ it('invalidates an already-settled request before its close callback runs', asyn
   expect(props.onClose).toHaveBeenCalledTimes(1);
   expect(props.onSynced).not.toHaveBeenCalled();
   expect(screen.queryByText('일정 연결이 완료됐어요')).not.toBeInTheDocument();
-  expect(screen.getByLabelText('세종대학교 학번')).toHaveValue('22010000');
-  expect(screen.getByLabelText('세종대학교 비밀번호')).toHaveValue('schedule-password');
+  expect(screen.getByRole('heading', { name: 'eCampus 일정 연결 중' })).toBeInTheDocument();
 });
 
 it('invalidates an already-settled request during a direct mode rerender', async () => {
@@ -316,7 +377,7 @@ it('invalidates an already-settled request during a direct mode rerender', async
     const request = new Request(input, init);
     const { pathname } = new URL(request.url);
     if (pathname === '/api/auth/csrf') return json({ token: 'csrf-token' });
-    if (pathname === '/api/ecampus/schedules/connect') {
+    if (pathname === '/api/ecampus/schedules/connect-jobs') {
       return new Promise<Response>((resolve) => { resolveSchedule = resolve; });
     }
     throw new Error(`Unexpected ${pathname}`);
@@ -332,7 +393,7 @@ it('invalidates an already-settled request during a direct mode rerender', async
     target: { value: 'schedule-password' },
   });
   fireEvent.click(screen.getByRole('button', { name: 'eCampus 일정 연결' }));
-  await screen.findByRole('button', { name: '가져오는 중…' });
+  await screen.findByRole('heading', { name: 'eCampus 일정 연결 중' });
 
   resolveSchedule(json({ scheduleCount: 24, autoRefreshEnabled: true }));
   rerender(<EcampusSyncDialog {...props} open mode="documents" />);
@@ -347,7 +408,15 @@ it('resets a completed schedule result when its mode changes while open', async 
   fetchMock.mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) => {
     const request = new Request(input, init);
     if (new URL(request.url).pathname === '/api/auth/csrf') return json({ token: 'csrf-token' });
-    return json({ scheduleCount: 24, autoRefreshEnabled: true });
+    return json(syncJob({
+      type: 'SCHEDULES',
+      status: 'COMPLETED',
+      step: 'IMPORTING_SCHEDULES',
+      completedSteps: 4,
+      totalSteps: 4,
+      scheduleCount: 24,
+      autoRefreshEnabled: true,
+    }), 202);
   });
   const props = { onClose: vi.fn(), onSynced: vi.fn() };
   const { rerender } = render(
@@ -397,4 +466,23 @@ function json(body: unknown, status = 200) {
     status,
     headers: { 'Content-Type': 'application/json' },
   });
+}
+
+function syncJob(overrides: Record<string, unknown> = {}) {
+  return {
+    jobId: 'schedule-job',
+    type: 'SCHEDULES',
+    status: 'RUNNING',
+    step: 'AUTHENTICATING',
+    completedSteps: 0,
+    totalSteps: 4,
+    elapsedSeconds: 1,
+    scheduleCount: null,
+    autoRefreshEnabled: null,
+    lastRefreshedAt: null,
+    noticeCount: null,
+    partial: null,
+    errorCode: null,
+    ...overrides,
+  };
 }

@@ -21,6 +21,7 @@ import com.serinder.ecampus.rag.IndexingResult;
 import com.serinder.ecampus.rag.parser.EcampusCourseLink;
 import java.net.URI;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
@@ -70,6 +71,27 @@ class EcampusScheduleConnectionServiceTest {
         verify(courseCatalog).remember(userId, courses);
         verify(subscriptions).connect(userId, exported.subscriptionUrl(), exported.content());
         verify(session).close();
+    }
+
+    @Test
+    void reportsEachScheduleConnectionStepInOrder() {
+        Instant refreshedAt = Instant.parse("2026-08-02T00:00:00Z");
+        EcampusCalendarExport exported = new EcampusCalendarExport(
+                new byte[] {1, 2, 3}, URI.create("https://example.test/export.ics?token=secret"));
+        when(authenticator.authenticate("22010000", "pw")).thenReturn(session);
+        when(calendarExport.download(session)).thenReturn(exported);
+        when(contentCollector.discoverCourses(session)).thenReturn(List.of());
+        when(subscriptions.connect(userId, exported.subscriptionUrl(), exported.content()))
+                .thenReturn(subscriptionResponse(12, refreshedAt));
+        List<EcampusSyncStep> steps = new ArrayList<>();
+
+        service.connect(userId, "22010000", "pw", steps::add);
+
+        assertThat(steps).containsExactly(
+                EcampusSyncStep.AUTHENTICATING,
+                EcampusSyncStep.FETCHING_CALENDAR,
+                EcampusSyncStep.DISCOVERING_COURSES,
+                EcampusSyncStep.IMPORTING_SCHEDULES);
     }
 
     @Test
@@ -302,6 +324,24 @@ class EcampusNoticeSyncServiceTest {
         verify(contentCollector).collectNotices(session);
         verify(ragIndexer).index(userId, List.of(notice));
         verify(session).close();
+    }
+
+    @Test
+    void reportsEachNoticeSyncStepInOrder() {
+        CollectedDocument notice = notice("article:1");
+        when(authenticator.authenticate("22010000", "pw")).thenReturn(session);
+        when(contentCollector.collectNotices(session))
+                .thenReturn(new ContentCollectionResult(List.of(notice), List.of()));
+        when(ragIndexer.index(userId, List.of(notice)))
+                .thenReturn(new IndexingResult(0, 1, 0));
+        List<EcampusSyncStep> steps = new ArrayList<>();
+
+        service.sync(userId, "22010000", "pw", steps::add);
+
+        assertThat(steps).containsExactly(
+                EcampusSyncStep.AUTHENTICATING,
+                EcampusSyncStep.COLLECTING_NOTICES,
+                EcampusSyncStep.INDEXING_NOTICES);
     }
 
     @Test
