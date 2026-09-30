@@ -26,6 +26,9 @@ from .v3.executor import execute_read, ingest_result
 from .v3.facts import FactStore
 from .v3.journal import MutationJournal, payload_fingerprint
 from .v3.hitl import interpret_reply
+from .v3.input_values import (
+    InputValueError, normalize_fields, public_input_feedback, validate_schedule_grid,
+)
 from .v3.models import Goal, GoalPlan, parse_action, ready_goals
 from .v3.selection import project_candidate, reusable_confirmation
 from .v3.progression import verified_read_evidence
@@ -58,9 +61,12 @@ def _stop(run, message, status='failed'):
     run['pending'] = None
 
 
-def _pending(run, kind, *, fields=None, candidates=None, before=None, payload=None):
+def _pending(run, kind, *, fields=None, candidates=None, before=None, payload=None, batch=None,
+             prefetch=None, schedule_goal_id=None):
     run['pending'] = {'id': uuid.uuid4().hex, 'runId': run['id'], 'actionId': run['action_id'],
-        'kind': kind, 'fields': fields or [], 'candidates': candidates or [], 'before': before, 'payload': payload}
+        'kind': kind, 'fields': fields or [], 'candidates': candidates or [], 'before': before,
+        'payload': payload, 'batch': batch or [], 'prefetch': prefetch,
+        'scheduleGoalId': schedule_goal_id}
     _event(run, 'awaiting_approval' if kind == 'approval' else 'needs_input', interruptId=run['pending']['id'], pendingKind=kind)
 
 
@@ -230,12 +236,162 @@ def _allowed_reference_refs(run, goal_id):
 
 
 def _compile(run, action, store):
-    return compile_action(
+    compiled = compile_action(
         action, store, now=datetime.fromisoformat(run['now']), action_id=run['action_id'],
         allowed_sources=_allowed_read_sources(run, action.goal_id),
         allowed_refs=_allowed_reference_refs(run, action.goal_id),
         invalidated_refs=set(run.get('invalidated_refs', [])),
     )
+    if compiled.step and compiled.step.tool.value == 'schedule_mutation':
+        validate_schedule_grid(
+            start=compiled.step.args.get('start'), duration=compiled.step.args.get('duration'),
+        )
+    return compiled
+
+
+def _apply_schedule_context(action, goal):
+    context = goal.get('schedule') or {}
+    if not context:
+        return action
+    raw = action.model_dump()
+    if action.kind == 'create_todo' and context.get('target_intent') == 'new':
+        raw['title'] = context.get('title')
+    elif action.kind == 'resolve_todo' and context.get('target_intent') == 'existing':
+        raw['query'] = context.get('query')
+    elif action.kind in {'place_schedule', 'move_schedule'}:
+        raw['start'] = deepcopy(context.get('start'))
+        raw['duration'] = (None if context.get('duration_source') == 'existing'
+                           else context.get('duration'))
+    elif action.kind == 'resize_schedule':
+        raw['duration'] = context.get('duration')
+    return parse_action(raw)
+
+
+def _schedule_input_issues(schedule):
+    """Return user-owned schedule slots that must be corrected before writes."""
+    if not isinstance(schedule, dict):
+        return []
+    issues = []
+    duration = schedule.get('duration')
+    if duration is not None:
+        try:
+            validate_schedule_grid(duration=duration)
+        except (InputValueError, TypeError):
+            issues.append('duration')
+    start = schedule.get('start')
+    if isinstance(start, dict):
+        start = start.get('time')
+        if start is None:
+            issues.append('start')
+        if isinstance(start, str):
+            start = f'2000-01-01T{start}:00+09:00' if len(start) == 5 else f'2000-01-01T{start}+09:00'
+    if start is not None:
+        try:
+            validate_schedule_grid(start=start)
+        except (InputValueError, TypeError):
+            issues.append('start')
+    return issues
+
+
+def _missing_schedule_fields(goal):
+    schedule = goal.get('schedule')
+    if not isinstance(schedule, dict):
+        return []
+    if goal.get('kind') in {'place', 'move'}:
+        fields = ['start'] if schedule.get('start') is None else []
+        if (schedule.get('duration') is None
+                and schedule.get('duration_source') != 'existing'):
+            fields.append('duration')
+        return fields
+    if goal.get('kind') == 'resize' and schedule.get('duration') is None:
+        return ['duration']
+    return []
+
+
+def _existing_duration(action, goal, run, store):
+    """Bind duration preservation to the verified selected Todo, never model text."""
+    context = goal.get('schedule') or {}
+    if (action.kind not in {'place_schedule', 'move_schedule'}
+            or context.get('duration_source') != 'existing' or action.duration is not None):
+        return action
+    selected = run.get('selected_facts', {}).get(action.goal_id, {}).get('todo')
+    if not selected:
+        return action
+    todo = store.resolve(selected, kind='todo')
+    try:
+        starts_at = datetime.fromisoformat(str(todo.get('startsAt')).replace('Z', '+00:00'))
+        ends_at = datetime.fromisoformat(str(todo.get('endsAt')).replace('Z', '+00:00'))
+        minutes = int((ends_at - starts_at).total_seconds() // 60)
+        validate_schedule_grid(duration=minutes)
+    except (TypeError, ValueError, InputValueError):
+        return action
+    return parse_action({**action.model_dump(), 'duration': minutes})
+
+
+def _public_approval_action(payload, *, goal_id=None, target_from_goal=None, duration_source=None):
+    action = {'tool': payload['tool'], 'operation': payload['operation'], 'args': deepcopy(payload['args'])}
+    if duration_source or payload.get('durationSource'):
+        action['durationSource'] = duration_source or payload['durationSource']
+    if goal_id:
+        action['goalId'] = goal_id
+    if target_from_goal:
+        action['targetFromGoal'] = target_from_goal
+        action['args'].pop('todoId', None)
+        action['args'].pop('itemId', None)
+    return action
+
+
+def _approval_value(key, value):
+    if key == 'completed':
+        return '완료' if value else '미완료'
+    return str(value)
+
+
+def _approval_line(action, *, fallback_title=None, before=None):
+    args, operation = action.get('args', {}), action.get('operation')
+    previous = before if isinstance(before, dict) else {}
+    title = previous.get('title') or args.get('title') or fallback_title or 'Todo'
+    if operation == 'create':
+        return f'{title} Todo 생성'
+    if operation == 'update':
+        labels = {'title': '제목', 'subject': '과목', 'dueDate': '마감', 'completed': '완료 상태'}
+        previous_keys = {'dueDate': 'dueAt'}
+        changes = []
+        for key in ('title', 'subject', 'dueDate', 'completed'):
+            if key not in args:
+                continue
+            old = previous.get(previous_keys.get(key, key))
+            new = args[key]
+            if old is None:
+                changes.append(f'{labels[key]} {_approval_value(key, new)}')
+            else:
+                changes.append(
+                    f'{labels[key]} {_approval_value(key, old)} → {_approval_value(key, new)}'
+                )
+        suffix = ': ' + ', '.join(changes) if changes else ''
+        return f'{title} Todo 수정{suffix}'
+    if operation == 'delete':
+        return f'{title} {OPERATION_LABELS[operation]}'
+    if operation == 'remove':
+        return f'{title} {OPERATION_LABELS[operation]}'
+    if operation in {'place', 'move', 'resize'}:
+        if operation == 'resize' and args.get('duration') is not None:
+            return f'{title} 일정 시간 변경: {args["duration"]}분'
+        if operation == 'move' and args.get('date') and not args.get('start'):
+            return f'{title} 일정 이동: {args["date"]}'
+        start = args.get('start')
+        if isinstance(start, str):
+            try:
+                point = datetime.fromisoformat(start.replace('Z', '+00:00'))
+                duration = args.get('duration') or 60
+                end = point + timedelta(minutes=duration)
+                label = {'place': '배치', 'move': '이동', 'resize': '시간 변경'}[operation]
+                suffix = (' (기본 1시간)'
+                          if action.get('durationSource') == 'default' and duration == 60 else '')
+                return f'{title} 일정 {label}: {point:%Y-%m-%d %H:%M}–{end:%H:%M}{suffix}'
+            except ValueError:
+                pass
+    return f'{title} {OPERATION_LABELS.get(operation, "변경")}'
 
 
 def _validate_references(value, invalidated):
@@ -279,10 +435,10 @@ def build_graph_v3(client, cookie, *, planner, checkpointer=None, journal=None, 
             except Exception as exc:
                 error_type = type(exc).__name__
                 _event(run, 'goal_plan_failed', attempt=attempt + 1, reason=error_type)
-                _stop(run, f'목표 생성 실패: {error_type}')
+                _stop(run, '요청을 안전하게 해석하지 못했습니다. 표현을 바꿔 다시 요청해 주세요.')
                 break
         else:
-            _stop(run, f'목표 생성 실패: {error_type}')
+            _stop(run, '요청을 안전하게 해석하지 못했습니다. 표현을 바꿔 다시 요청해 주세요.')
         return {'run': run}
 
     async def advance(state):
@@ -303,6 +459,15 @@ def build_graph_v3(client, cookie, *, planner, checkpointer=None, journal=None, 
                 action = await planner.next_action(deepcopy(run))
                 action = parse_action(action.model_dump() if hasattr(action, 'model_dump') else action)
                 goal = _goal(run, action.goal_id)
+                if action.kind in {'place_schedule', 'move_schedule', 'resize_schedule'}:
+                    invalid_fields = _schedule_input_issues(goal.get('schedule'))
+                    if invalid_fields:
+                        run['action'] = action.model_dump(mode='json')
+                        run['action_id'] = f"{action.goal_id}:{KINDS[action.kind][1]}"
+                        _pending(run, 'fields', fields=invalid_fields,
+                                 schedule_goal_id=action.goal_id)
+                        return {'run': run}
+                action = _apply_schedule_context(action, goal)
                 if action.goal_id in run['done']:
                     ready = ready_goals(run['goals'], run['done'], run['failed_goals'])
                     choices = ', '.join(
@@ -471,6 +636,8 @@ def build_graph_v3(client, cookie, *, planner, checkpointer=None, journal=None, 
                             run['action'] = {'kind': 'resolve_todo', 'goal_id': action.goal_id, 'query': None}
                             _pending(run, 'fields', fields=['query'])
                             return {'run': run}
+                action = _existing_duration(action, _goal(run, action.goal_id), run, store)
+                run['action'] = action.model_dump(mode='json')
                 _validate_references(action.model_dump(), set(run['invalidated_refs']))
                 compiled = _compile(run, action, store)
                 if compiled.missing:
@@ -482,7 +649,104 @@ def build_graph_v3(client, cookie, *, planner, checkpointer=None, journal=None, 
                     validate_mutation_condition(run, action)
                     before = await prepare_mutation(client, cookie, compiled.step)
                     payload = {'tool': compiled.step.tool.value, 'operation': compiled.step.operation.value, 'args': compiled.step.args, 'before': before}
-                    _pending(run, 'approval', before=before, payload=payload)
+                    grant = run.get('batch_approval')
+                    if grant and grant.get('goalId') == action.goal_id:
+                        expected = grant['action']
+                        actual_args = {key: value for key, value in compiled.step.args.items()
+                                       if key not in {'todoId', 'itemId'}}
+                        selected_ref = run.get('selected_facts', {}).get(action.goal_id, {}).get('todo')
+                        selected_entry = run.get('facts', {}).get(selected_ref, {})
+                        expected_source = f"{grant['targetFromGoal']}:{KINDS['create_todo'][1]}"
+                        if (compiled.step.tool.value == expected['tool']
+                                and compiled.step.operation.value == expected['operation']
+                                and actual_args == expected['args']
+                                and selected_entry.get('source') == expected_source):
+                            run['approved'] = {'payload': payload, 'before': before, 'batch': []}
+                            run.pop('batch_approval', None)
+                            _event(run, 'batch_approval_reused', goalId=action.goal_id, payload=payload)
+                        else:
+                            run.pop('batch_approval', None)
+                            _pending(run, 'approval', before=before, payload=payload)
+                    else:
+                        batch, prefetched = [], None
+                        if action.kind == 'create_todo':
+                            dependents = [goal for goal in run['goals']
+                                if goal.get('kind') in {'place', 'move', 'resize', 'remove'}
+                                and goal.get('depends_on') == [action.goal_id]
+                                and goal['id'] not in run['done']]
+                            if len(dependents) == 1:
+                                has_schedule_context = isinstance(dependents[0].get('schedule'), dict)
+                                required_fields = list(dict.fromkeys(
+                                    _schedule_input_issues(dependents[0].get('schedule'))
+                                    + _missing_schedule_fields(dependents[0])
+                                ))
+                                if required_fields:
+                                    _pending(run, 'fields', fields=required_fields,
+                                             schedule_goal_id=dependents[0]['id'])
+                                    return {'run': run}
+                                preview_run = deepcopy(run)
+                                preview_store = FactStore(preview_run['id'], preview_run['facts'])
+                                pending_todo = {
+                                    'id': '__pending_created_todo__', 'type': 'PERSONAL_TODO',
+                                    'title': compiled.step.args['title'], 'dueAt': compiled.step.args.get('dueDate'),
+                                    'allDay': compiled.step.args.get('allDay', True), 'completed': False,
+                                    'inLibrary': True,
+                                }
+                                preview_ref = preview_store.add('todo', pending_todo, run['action_id'], confirmed=True)
+                                preview_run['done'].append(action.goal_id)
+                                _propagate_verified_todo(preview_run, preview_store, action.goal_id, preview_ref)
+                                preview_run['facts'] = preview_store.snapshot()
+                                preview_run['llm_calls'] += 1
+                                proposed = await planner.next_action(deepcopy(preview_run))
+                                proposed = parse_action(
+                                    proposed.model_dump() if hasattr(proposed, 'model_dump') else proposed
+                                )
+                                proposed = _apply_schedule_context(proposed, dependents[0])
+                                run['llm_calls'] = preview_run['llm_calls']
+                                valid_mutation = bool(
+                                    proposed and proposed.kind in MUTATION_GOALS
+                                    and MUTATION_GOALS[proposed.kind] == dependents[0]['kind']
+                                )
+                                if (has_schedule_context
+                                        and (proposed.goal_id != dependents[0]['id'] or not valid_mutation)):
+                                    raise ValueError('dependent schedule proposal is invalid')
+                                if proposed and proposed.goal_id == dependents[0]['id'] and (
+                                        proposed.kind not in MUTATION_GOALS or valid_mutation):
+                                    prefetched = proposed.model_dump(mode='json')
+                                if proposed and proposed.goal_id == dependents[0]['id'] and valid_mutation:
+                                    try:
+                                        selected = preview_run['selection'].get(proposed.goal_id)
+                                        if selected and hasattr(proposed, 'target'):
+                                            raw = proposed.model_dump()
+                                            raw['target'] = {'ref': selected}
+                                            proposed = parse_action(raw)
+                                        preview_run['action_id'] = f"{proposed.goal_id}:{KINDS[proposed.kind][1]}"
+                                        preview_compiled = _compile(preview_run, proposed, preview_store)
+                                        if preview_compiled.mutation and not preview_compiled.missing:
+                                            preview_payload = {'tool': preview_compiled.step.tool.value,
+                                                'operation': preview_compiled.step.operation.value,
+                                                'args': {key: value for key, value in preview_compiled.step.args.items()
+                                                         if key not in {'todoId', 'itemId'}}}
+                                            preview_schedule = dependents[0].get('schedule') or {}
+                                            if preview_schedule.get('duration_source'):
+                                                preview_payload['durationSource'] = preview_schedule['duration_source']
+                                            batch = [{'goalId': proposed.goal_id, 'targetFromGoal': action.goal_id,
+                                                'action': proposed.model_dump(mode='json'), 'approval': preview_payload}]
+                                    except InputValueError as exc:
+                                        invalid_fields = _schedule_input_issues(
+                                            dependents[0].get('schedule')
+                                        ) or ['start', 'duration']
+                                        run['feedback'] = str(exc)
+                                        _pending(run, 'fields', fields=invalid_fields,
+                                                 schedule_goal_id=dependents[0]['id'])
+                                        return {'run': run}
+                                    except Exception:
+                                        if has_schedule_context:
+                                            raise ValueError('dependent schedule proposal could not be compiled')
+                                        prefetched = None
+                                        batch = []
+                        _pending(run, 'approval', before=before, payload=payload, batch=batch,
+                                 prefetch=prefetched)
                 else:
                     signature = payload_fingerprint(run['action'])
                     if signature in run['seen']:
@@ -551,6 +815,12 @@ def build_graph_v3(client, cookie, *, planner, checkpointer=None, journal=None, 
                 if reply.get('approved') is not True:
                     raise ValueError('explicit approval required')
                 run['approved'] = deepcopy(pending)
+                if pending.get('batch'):
+                    grant = pending['batch'][0]
+                    run['batch_approval'] = {
+                        'goalId': grant['goalId'], 'targetFromGoal': grant['targetFromGoal'],
+                        'action': grant['approval'], 'plannedAction': grant['action'],
+                    }
                 run['pending'] = None
                 run['no_progress'] = 0
                 _event(run, 'approved', interruptId=pending['id'], payload=pending['payload'])
@@ -600,7 +870,28 @@ def build_graph_v3(client, cookie, *, planner, checkpointer=None, journal=None, 
                     raise ValueError('entity inputs require candidate selection, not raw IDs')
                 if any(value is None or isinstance(value, str) and not value.strip() for value in fields.values()):
                     raise ValueError('요청한 값을 비워 둘 수 없습니다.')
+                fields = normalize_fields(fields)
+                if pending.get('scheduleGoalId'):
+                    schedule_goal = _goal(run, pending['scheduleGoalId'])
+                    schedule = deepcopy(schedule_goal.get('schedule') or {})
+                    schedule.update(deepcopy(fields))
+                    if 'start' in fields:
+                        schedule['start_source'] = 'user'
+                    if 'duration' in fields:
+                        schedule['duration_source'] = 'user'
+                    validate_schedule_grid(
+                        start=schedule.get('start'), duration=schedule.get('duration'),
+                    )
+                    schedule_goal['schedule'] = schedule
+                    GoalPlan.model_validate({'goals': run['goals']})
+                    run['action'] = None
+                    run['pending'] = None
+                    run['no_progress'] = 0
+                    _event(run, 'schedule_slots_confirmed', goalId=schedule_goal['id'], fields=fields)
+                    return {'run': run}
                 raw = {**run['action'], **fields}
+                if raw.get('kind') in {'place_schedule', 'move_schedule', 'resize_schedule'}:
+                    validate_schedule_grid(start=raw.get('start'), duration=raw.get('duration'))
                 updated = parse_action(raw)
                 _validate_references(updated.model_dump(), set(run['invalidated_refs']))
                 _compile(run, updated, store)
@@ -614,7 +905,8 @@ def build_graph_v3(client, cookie, *, planner, checkpointer=None, journal=None, 
             run['feedback'] = str(exc)
             _event(run, 'input_rejected', reason=str(exc))
             if run['no_progress'] >= 2:
-                _stop(run, '필요한 입력을 확인하지 못했습니다: ' + str(exc))
+                public_error = public_input_feedback(pending.get('fields', []), str(exc))
+                _stop(run, '필요한 입력을 확인하지 못했습니다. ' + (public_error or '다시 입력해 주세요.'))
             else:
                 run['pending']['id'] = uuid.uuid4().hex
         return {'run': run}
@@ -672,6 +964,7 @@ def build_graph_v3(client, cookie, *, planner, checkpointer=None, journal=None, 
         run['pending'] = None
         run['no_progress'] = 0
         run.pop('approved', None)
+        run.pop('batch_approval', None)
         run['seen'] = []
         if len(affected) > 1:
             _event(run, 'dependent_goals_invalidated', goalIds=sorted(affected - {active_id}))
@@ -715,9 +1008,20 @@ def build_graph_v3(client, cookie, *, planner, checkpointer=None, journal=None, 
             run['facts'] = store.snapshot()
             run['outputs'][run['action_id']] = output
             run['results'].append({'goalId': action.goal_id, 'tool': compiled.step.tool.value, 'output': output})
-            run['summaries'].append('저장 확인: ' + visible_summary(output))
             run['done'].append(action.goal_id)
-            run['action'] = None
+            grant = run.get('batch_approval')
+            if grant and grant.get('targetFromGoal') == action.goal_id and todo_ref:
+                planned = deepcopy(grant['plannedAction'])
+                planned['target'] = {'ref': todo_ref}
+                run['action'] = planned
+                run['action_id'] = f"{grant['goalId']}:{grant['action']['operation']}"
+            elif approved.get('prefetch'):
+                run['action'] = approved['prefetch']
+                prefetched = parse_action(run['action'])
+                run['action_id'] = (f"{prefetched.goal_id}:{KINDS[prefetched.kind][1]}"
+                                    if prefetched.kind in MUTATION_GOALS else uuid.uuid4().hex)
+            else:
+                run['action'] = None
         elif result['status'] == 'stale':
             affected = [ref for ref, fact in run['facts'].items() if fact['kind'] in ('todo', 'planner', 'slot', 'slots')]
             run['invalidated_refs'] = list(set(run['invalidated_refs'] + affected))
@@ -759,12 +1063,28 @@ def _waiting_response(run, thread_id, *, rejection=None):
         'missingFields': pending['fields'], 'events': run['events'], 'facts': run['facts'], 'stepResults': run['outputs']}
     if pending['kind'] == 'approval':
         meta['pendingAction'] = pending['payload']
+        goal_id = str(pending.get('actionId') or '').split(':', 1)[0] or None
+        primary_goal = _goal(run, goal_id) if goal_id else {}
+        duration_source = (primary_goal.get('schedule') or {}).get('duration_source')
+        actions = [_public_approval_action(
+            pending['payload'], goal_id=goal_id, duration_source=duration_source,
+        )]
+        actions.extend(_public_approval_action(item['approval'], goal_id=item['goalId'],
+            target_from_goal=item['targetFromGoal']) for item in pending.get('batch', []))
+        meta['actions'] = actions
         before = pending.get('before') or {}
-        operation = pending['payload']['operation']
-        answer = '다음 변경을 승인하시겠어요?\n작업: ' + OPERATION_LABELS[operation] + '\n'
-        if before.get('target'):
-            answer += '대상: ' + visible_summary(before['target']) + '\n'
-        answer += visible_summary(pending['payload']['args'])
+        title = pending['payload']['args'].get('title') or (before.get('target') or {}).get('title')
+        before_target = (before.get('target') or {}) if isinstance(before, dict) else {}
+        lines = [
+            _approval_line(
+                action,
+                fallback_title=title,
+                before=before_target if index == 0 else None,
+            )
+            for index, action in enumerate(actions)
+        ]
+        answer = ('다음 변경을 한 번에 승인하시겠어요?' if len(lines) > 1
+                  else '다음 변경을 승인하시겠어요?') + '\n' + '\n'.join(lines)
         status = 'awaiting_approval'
     elif pending['kind'] == 'selection':
         meta['selectionType'] = 'todo' if all(c['value'].get('type') in ('TODO', 'PERSONAL_TODO') for c in pending['candidates']) else 'notice'
@@ -780,8 +1100,9 @@ def _waiting_response(run, thread_id, *, rejection=None):
         meta['inputSchema'] = {'type': 'fields', 'fields': [{'name': key, 'label': FIELD_LABELS.get(key, key), 'type': 'number' if key == 'duration' else 'text', 'required': True} for key in pending['fields']]}
         answer = '다음 정보가 필요합니다: ' + ', '.join(FIELD_LABELS.get(key, key) for key in pending['fields'])
         status = 'needs_input'
-    if run.get('feedback'):
-        answer += '\n' + run['feedback']
+    public_feedback = public_input_feedback(pending.get('fields', []), run.get('feedback'))
+    if public_feedback:
+        answer += '\n' + public_feedback
     if rejection:
         meta['inputRejected'] = True
         answer = rejection + '\n\n' + answer

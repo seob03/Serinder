@@ -59,6 +59,20 @@ def test_goals_require_concrete_obligations_and_unique_ids():
 
     with pytest.raises(ValidationError):
         GoalPlan.model_validate({'goals': [{'id': 'g1', 'description': '처리', 'kind': 'create'}] * 2})
+
+
+@pytest.mark.parametrize('schedule', [
+    {'target_intent': 'new', 'title': None},
+    {'target_intent': 'existing', 'query': None},
+])
+def test_schedule_context_can_preserve_target_intent_while_a_slot_is_missing(schedule):
+    from serinder_agent.v3.models import GoalPlan
+
+    plan = GoalPlan.model_validate({'goals': [{
+        'id': 'schedule', 'description': '일정 등록', 'kind': 'place', 'schedule': schedule,
+    }]})
+
+    assert plan.goals[0].schedule.target_intent == schedule['target_intent']
 def test_goal_dependencies_must_reference_existing_acyclic_goals():
     from serinder_agent.v3.models import GoalPlan
     import pytest

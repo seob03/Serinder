@@ -686,8 +686,20 @@ function formatCandidateLocation(candidate: AgentTodoCandidate): string {
 
 function AgentResult({ response }: { response: AgentResponse }) {
   if (isResultRecord(response.data) && Array.isArray(response.data.results)) {
+    const scheduledIds = new Set(response.data.results.flatMap((result) => {
+      if (!isResultRecord(result) || result.tool !== 'schedule_mutation' || !isResultRecord(result.output)
+        || result.error || (result.status !== undefined && result.status !== 'succeeded')
+        || !['placed', 'moved', 'resized'].includes(String(result.output.status))) return [];
+      const item = isResultRecord(result.output.todo) ? result.output.todo : result.output.schedule;
+      return isResultRecord(item) && ['string', 'number'].includes(typeof item.id) ? [String(item.id)] : [];
+    }));
+    const results = response.data.results.filter((result) => {
+      if (!isResultRecord(result) || result.tool !== 'todo_mutation' || !isResultRecord(result.output)
+        || result.output.status !== 'created' || !isResultRecord(result.output.todo)) return true;
+      return !scheduledIds.has(String(result.output.todo.id));
+    });
     return <div className="agent-composite-results">
-      {response.data.results.map((result, index) => <V3ToolResult key={index} result={result} />)}
+      {results.map((result, index) => <V3ToolResult key={index} result={result} />)}
     </div>;
   }
   return null;
@@ -907,9 +919,18 @@ function formatFreeSlot(slot: AgentFreeSlot): string {
 function formatPlannerItem(item: AgentPlannerItem): string {
   const date = item.scheduledDate || item.startsAt;
   if (!date) return item.courseName || '날짜 정보 없음';
-  if (item.allDay) return formatDateOnly(date) + (item.courseName ? ' · ' + item.courseName : '');
+  const confirmedTodoPlacement = item.type === 'PERSONAL_TODO' && Boolean(
+    item.scheduledDate && item.startsAt && item.endsAt,
+  );
+  if (item.allDay && !confirmedTodoPlacement) {
+    return formatDateOnly(date) + (item.courseName ? ' · ' + item.courseName : '');
+  }
   const start = formatTime(item.startsAt);
-  const end = formatTime(item.endsAt);
+  const endTime = formatTime(item.endsAt);
+  const end = endTime && item.startsAt && item.endsAt
+    && formatDateOnly(item.startsAt) !== formatDateOnly(item.endsAt)
+    ? `${formatDateOnly(item.endsAt)} ${endTime}`
+    : endTime;
   const time = start ? start + (end ? '–' + end : '') : '';
   return formatDateOnly(date) + (time ? ' · ' + time : '') + (item.courseName ? ' · ' + item.courseName : '');
 }

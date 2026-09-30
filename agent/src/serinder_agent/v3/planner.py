@@ -5,6 +5,7 @@ from datetime import datetime
 
 from ..config import Settings
 from .models import Action, ActionDecision, Goal, GoalPlan, GoalRevision, parse_action
+from .input_values import normalize_model_input
 from .prompts import (
     HITLInterpretation, action_decision_schema, action_messages, context_data, goal_messages,
     interpretation_messages, revision_messages,
@@ -47,12 +48,14 @@ class V3Planner:
         if result is None:
             raise parsing_error or ValueError('structured model returned no parsed value')
         try:
-            return schema.model_validate(result)
+            return schema.model_validate(normalize_model_input(result))
         except ValueError:
             # Some providers unwrap a single-field dynamic response schema and
             # return the discriminated action itself. Re-apply only that known
             # wrapper; all action fields still pass through the same schema.
-            raw = result.model_dump() if hasattr(result, 'model_dump') else result
+            raw = normalize_model_input(
+                result.model_dump() if hasattr(result, 'model_dump') else result
+            )
             if (set(schema.model_fields) == {'action'} and isinstance(raw, dict)
                     and {'kind', 'goal_id'} <= set(raw)):
                 return schema.model_validate({'action': raw})

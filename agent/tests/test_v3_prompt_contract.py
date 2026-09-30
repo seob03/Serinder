@@ -78,7 +78,8 @@ def test_all_fewshots_parse_via_production_schema_and_only_use_context_reference
     module = prompt_module()
     examples = module.few_shots()
     assert {'notice_creation', 'selection_resume', 'slot_resume', 'earliest_slot', 'missing_info',
-            'conflicting_notice', 'intent_change', 'partial_success', 'unsupported'} <= {e['scenario'] for e in examples}
+            'conflicting_notice', 'intent_change', 'pending_time_correction', 'new_meeting_schedule',
+            'existing_meeting_schedule', 'partial_success', 'unsupported'} <= {e['scenario'] for e in examples}
     for example in examples:
         response = example['response']
         if example['stage'] == 'goals':
@@ -97,6 +98,23 @@ def test_all_fewshots_parse_via_production_schema_and_only_use_context_reference
         else:
             result = module.HITLInterpretation.model_validate(response)
             assert set(result.fields) <= set(example['input']['pending']['fields'])
+
+
+def test_schedule_goal_examples_distinguish_new_and_existing_targets():
+    examples = {example['scenario']: example for example in prompt_module().few_shots()
+                if example['stage'] == 'goals'}
+
+    new_goals = GoalPlan.model_validate(examples['new_meeting_schedule']['response']).goals
+    existing_goals = GoalPlan.model_validate(examples['existing_meeting_schedule']['response']).goals
+
+    assert [goal.kind for goal in new_goals] == ['create', 'place']
+    assert new_goals[1].depends_on == [new_goals[0].id]
+    assert all(goal.schedule.target_intent == 'new' for goal in new_goals)
+    assert all(goal.schedule.duration == 60 for goal in new_goals)
+    assert new_goals[1].schedule.duration_source == 'default'
+    assert [goal.kind for goal in existing_goals] == ['place']
+    assert existing_goals[0].schedule.target_intent == 'existing'
+    assert existing_goals[0].schedule.query == '삼성전자 미팅'
 
 
 def test_notice_and_partial_success_examples_preserve_provenance_and_finished_writes():

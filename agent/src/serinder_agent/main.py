@@ -22,6 +22,24 @@ from .chat_store import ChatStore, owner_key_from_cookie
 from .graph_v3 import run_agent_v3
 from .models import AgentMessage, AgentQueryRequest, AgentResponse, AgentThread, AgentThreadCreateRequest
 from .v3.planner import create_v3_planner
+from .v3.public_response import project_public_response
+
+
+_LEGACY_PRIVATE_MARKERS = (
+    'ValidationError', 'input_value', 'errors.pydantic.dev', 'matchReasons',
+    'selectedTodo', 'displayOrder', 'folderId', 'courseId', 'score:', ' ID:',
+)
+
+
+def _safe_legacy_answer(response: AgentResponse) -> str:
+    if not any(marker in response.answer for marker in _LEGACY_PRIVATE_MARKERS):
+        return response.answer
+    return {
+        'completed': '이전 작업은 완료됐습니다. 내부 실행 정보는 표시하지 않습니다.',
+        'needs_input': '이전 입력 요청입니다. 필요한 경우 요청을 다시 입력해 주세요.',
+        'awaiting_approval': '이전 승인 요청입니다. 필요한 경우 요청을 다시 입력해 주세요.',
+        'cancelled': '이전 요청은 취소됐습니다.',
+    }.get(response.status, '이전 작업을 완료하지 못했습니다. 필요한 경우 다시 요청해 주세요.')
 
 
 def configure_agent_logging() -> None:
@@ -162,6 +180,7 @@ def create_app(
             message_id=request_message_id,
             message_sink=persist_graph_message,
         )
+        response = project_public_response(response)
         # An interrupt or an exceptional graph run has no final AIMessage. Keep
         # the visible Agent response in the same message stream in that case;
         # INSERT OR IGNORE also enriches a graph AIMessage with full response JSON.
@@ -207,7 +226,35 @@ def create_app(
         _, owner_key = _request_owner(request)
         if active_chat_store.get_thread(owner_key, thread_id) is None:
             raise HTTPException(status_code=404, detail="채팅방을 찾을 수 없습니다.")
-        return active_chat_store.list_messages(owner_key, thread_id)
+        messages = active_chat_store.list_messages(owner_key, thread_id)
+        projected = []
+        for message in messages:
+            if message.role == 'tool':
+                continue
+            payload = message.payload
+            metadata = payload.get('metadata') if isinstance(payload, dict) else None
+            if (message.role == 'ai' and isinstance(payload, dict)
+                    and isinstance(metadata, dict) and metadata.get('graphVersion') == 'v3'):
+                try:
+                    public = project_public_response(AgentResponse.model_validate(payload))
+                    safe_answer = _safe_legacy_answer(public)
+                    if safe_answer != public.answer:
+                        public = public.model_copy(update={
+                            'answer': safe_answer,
+                            'pending_question': (safe_answer if public.pending_question else None),
+                        })
+                    projected.append(message.model_copy(update={
+                        'content': safe_answer,
+                        'payload': public.model_dump(by_alias=True, mode='json'),
+                    }))
+                except (TypeError, ValueError):
+                    projected.append(message.model_copy(update={
+                        'content': '이전 작업 기록을 표시할 수 없습니다.',
+                        'payload': None,
+                    }))
+                continue
+            projected.append(message)
+        return projected
 
     @app.patch("/agent/threads/{thread_id}", response_model=AgentThread)
     async def rename_agent_thread(

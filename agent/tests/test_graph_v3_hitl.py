@@ -7,6 +7,154 @@ from test_graph_v3_execution import ScriptedPlanner, FixtureBackendClient, invok
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(('reply', 'expected'), [('60분', 60), ('1시간', 60), ('1시간 30분', 90)])
+async def test_duration_text_fills_the_pending_slot_without_a_model_call(reply, expected):
+    class Planner(ScriptedPlanner):
+        async def interpret(self, reply, pending, context):
+            pytest.fail('unambiguous duration input must not require a model call')
+
+    planner = Planner('place', [{'kind': 'place_schedule', 'goal_id': 'g1'}])
+    backend, saver = FixtureBackendClient(), MemorySaver()
+    first = await invoke(planner, backend, saver, thread=f'duration-{expected}-{reply}')
+    assert first.metadata['missingFields'] == ['query']
+    first = await invoke(planner, backend, saver, thread=f'duration-{expected}-{reply}', resume={
+        'interruptId': first.metadata['interruptId'], 'fields': {'query': '운영체제'},
+    })
+    if first.metadata.get('pendingKind') == 'selection':
+        first = await invoke(planner, backend, saver, thread=f'duration-{expected}-{reply}', resume={
+            'interruptId': first.metadata['interruptId'], 'selection': 1,
+        })
+    assert first.metadata['missingFields'] == ['start', 'duration']
+    second = await invoke(planner, backend, saver, thread=f'duration-{expected}-{reply}', resume={
+        'interruptId': first.metadata['interruptId'],
+        'fields': {'start': '2026-09-20T12:00:00+09:00'},
+    })
+    assert second.metadata['missingFields'] == ['duration']
+    approval = await invoke(planner, backend, saver, thread=f'duration-{expected}-{reply}', resume={
+        'interruptId': second.metadata['interruptId'], 'text': reply,
+    })
+
+    assert approval.status == 'awaiting_approval', approval.answer
+    assert approval.metadata['pendingAction']['args']['duration'] == expected
+
+
+@pytest.mark.asyncio
+async def test_full_sentence_time_correction_is_not_used_as_a_pending_search_query():
+    class Planner(ScriptedPlanner):
+        revised_question = None
+
+        async def interpret(self, reply, pending, context):
+            return {'mode': 'fields', 'fields': {'query': '삼성전자 미팅'}}
+
+        async def revise(self, question, **context):
+            self.revised_question = question
+            return await super().revise(question, **context)
+
+    planner = Planner('place', [{'kind': 'place_schedule', 'goal_id': 'g1'}])
+    backend, saver = FixtureBackendClient(), MemorySaver()
+    first = await invoke(planner, backend, saver, thread='full-sentence-correction')
+    response = await invoke(planner, backend, saver, thread='full-sentence-correction', resume={
+        'interruptId': first.metadata['interruptId'],
+        'text': '아니 내일 오후 10시에 삼성전자 미팅이야',
+    })
+
+    assert planner.revised_question == '아니 내일 오후 10시에 삼성전자 미팅이야'
+    assert not any(event['type'] == 'search_changed' for event in response.metadata['events'])
+
+
+@pytest.mark.asyncio
+async def test_time_correction_replaces_a_batched_approval_before_any_write():
+    class Planner:
+        @staticmethod
+        def schedule(hour):
+            return {
+                'target_intent': 'new', 'title': '삼성전자 미팅',
+                'start': f'2026-09-20T{hour:02d}:00:00+09:00',
+                'duration': 60, 'duration_source': 'default',
+            }
+
+        async def goals(self, question, **kwargs):
+            from serinder_agent.v3.models import GoalPlan
+            schedule = self.schedule(12)
+            return GoalPlan(goals=[
+                {'id': 'create', 'kind': 'create', 'description': '삼성전자 미팅 생성',
+                 'schedule': schedule},
+                {'id': 'place', 'kind': 'place', 'description': '삼성전자 미팅 배치',
+                 'depends_on': ['create'], 'schedule': schedule},
+            ])
+
+        async def next_action(self, context):
+            from serinder_agent.v3.models import parse_action
+            if 'create' not in context['done']:
+                return parse_action({'kind': 'create_todo', 'goal_id': 'create'})
+            return parse_action({'kind': 'place_schedule', 'goal_id': 'place'})
+
+        async def revise(self, question, **context):
+            schedule = self.schedule(22)
+            return {'goals': [
+                {'id': 'create', 'kind': 'create', 'description': '삼성전자 미팅 생성',
+                 'schedule': schedule},
+                {'id': 'place', 'kind': 'place', 'description': '삼성전자 미팅 배치',
+                 'depends_on': ['create'], 'schedule': schedule},
+            ], 'target_behavior': 'reselect'}
+
+        async def interpret(self, text, pending, context):
+            return {'mode': 'intent_change'}
+
+    planner, backend, saver = Planner(), FixtureBackendClient(), MemorySaver()
+    first = await invoke(
+        planner, backend, saver, thread='batched-time-correction',
+        question='내일 오후 12시에 삼성전자 미팅 있어. 일정 잡아줘',
+    )
+    assert first.status == 'awaiting_approval', first.answer
+    assert '12:00–13:00' in first.answer
+
+    revised = await invoke(planner, backend, saver, thread='batched-time-correction', resume={
+        'interruptId': first.metadata['interruptId'],
+        'text': '아니 내일 오후 10시에 삼성전자 미팅이야',
+    })
+    assert revised.status == 'awaiting_approval', revised.answer
+    assert revised.metadata['interruptId'] != first.metadata['interruptId']
+    assert '22:00–23:00' in revised.answer
+    assert '12:00–13:00' not in revised.answer
+    assert not any(call['tool'] in {'todo_mutation', 'schedule_mutation'} for call in backend.calls)
+
+    completed = await invoke(planner, backend, saver, thread='batched-time-correction', resume={
+        'interruptId': revised.metadata['interruptId'], 'approved': True,
+    })
+    assert completed.status == 'completed', (completed.answer, backend.calls, completed.metadata['events'])
+    created = [item for item in backend.todos.values() if item.get('title') == '삼성전자 미팅']
+    assert len(created) == 1
+    assert created[0]['startsAt'] == '2026-09-20T22:00:00+09:00'
+    assert not any(call.get('args', {}).get('start') == '2026-09-20T12:00:00+09:00'
+                   for call in backend.calls)
+
+
+@pytest.mark.asyncio
+async def test_invalid_duration_never_exposes_pydantic_details_in_waiting_response():
+    planner = ScriptedPlanner('place', [{'kind': 'place_schedule', 'goal_id': 'g1'}])
+    backend, saver = FixtureBackendClient(), MemorySaver()
+    first = await invoke(planner, backend, saver, thread='duration-public-error')
+    response = await invoke(planner, backend, saver, thread='duration-public-error', resume={
+        'interruptId': first.metadata['interruptId'], 'fields': {'query': '운영체제'},
+    })
+    if response.metadata.get('pendingKind') == 'selection':
+        response = await invoke(planner, backend, saver, thread='duration-public-error', resume={
+            'interruptId': response.metadata['interruptId'], 'selection': 1,
+        })
+    invalid = await invoke(planner, backend, saver, thread='duration-public-error', resume={
+        'interruptId': response.metadata['interruptId'],
+        'fields': {'start': '2026-09-20T12:00:00+09:00', 'duration': '한참'},
+    })
+
+    assert invalid.status == 'needs_input', invalid.answer
+    assert '30분 또는 1시간' in invalid.answer
+    assert 'ValidationError' not in invalid.answer
+    assert 'input_value' not in invalid.answer
+    assert 'errors.pydantic.dev' not in invalid.answer
+
+
+@pytest.mark.asyncio
 async def test_selected_todo_survives_time_clarification():
     planner = ScriptedPlanner('move', [
         {'kind': 'resolve_todo', 'goal_id': 'g1', 'query': '과제'},
@@ -378,6 +526,29 @@ async def test_approval_names_destructive_operation_before_dispatch(operation, k
     else:
         assert target in backend.todos
         assert backend.todos[target]['startsAt'] is None
+
+
+@pytest.mark.parametrize(('action', 'before', 'expected'), [
+    (
+        {'operation': 'resize', 'args': {'duration': 90}},
+        {'title': '팀 회의'},
+        '팀 회의 일정 시간 변경: 90분',
+    ),
+    (
+        {'operation': 'move', 'args': {'date': '2026-09-10'}},
+        {'title': '팀 회의'},
+        '팀 회의 일정 이동: 2026-09-10',
+    ),
+    (
+        {'operation': 'update', 'args': {'title': '새 제목', 'completed': True}},
+        {'title': '기존 제목', 'completed': False},
+        '기존 제목 Todo 수정: 제목 기존 제목 → 새 제목, 완료 상태 미완료 → 완료',
+    ),
+])
+def test_approval_line_names_the_exact_change(action, before, expected):
+    from serinder_agent.graph_v3 import _approval_line
+
+    assert _approval_line(action, before=before) == expected
 
 
 @pytest.mark.asyncio

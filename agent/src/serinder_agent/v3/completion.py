@@ -1,6 +1,8 @@
 """검증된 자료만 사용자에게 표시한다. 모델의 성공 선언은 사용하지 않는다."""
 from __future__ import annotations
 
+from datetime import datetime
+
 from ..models import AgentIntent, AgentResponse
 
 
@@ -26,13 +28,27 @@ _MUTATION_OUTCOMES = {
     'todo_mutation': {'created', 'updated', 'deleted'},
     'schedule_mutation': {'placed', 'moved', 'resized', 'removed'},
 }
+_MUTATION_GOAL_KINDS = {'create', 'update', 'delete', 'place', 'move', 'resize', 'remove'}
+_PUBLIC_SUMMARY_FIELDS = {
+    'title', 'content', 'body', 'text', 'summary', 'dueAt', 'dueDate', 'deadline',
+    'scheduledDate', 'startsAt', 'endsAt', 'plannedStartAt', 'plannedEndAt',
+    'originalStartsAt', 'publishedAt', 'sourceUrl', 'courseName', 'course', 'name',
+    'completed', 'candidates', 'notices', 'notice', 'todo', 'schedule', 'plannerData',
+    'scheduled', 'library', 'unplaced_todos', 'deadlines', 'conflicts', 'items',
+    'free_slots', 'freeSlots', 'from', 'to', 'fromDate', 'toDate', 'lastSyncedAt',
+    'noticeCount', 'status', 'start', 'end', 'date',
+}
 
 
 def _result_error(result):
     output = result.get('output') or {}
     error = result.get('error') or output.get('error')
     if error:
-        return str(error)
+        if result.get('tool') == 'schedule_mutation':
+            return '일정 저장에 실패했습니다.'
+        if result.get('tool') == 'todo_mutation':
+            return 'Todo 저장에 실패했습니다.'
+        return '작업 처리 중 오류가 발생했습니다.'
     if result.get('status') in ('failed', 'partial', 'unknown', 'unsupported'):
         return '작업 결과: ' + _OUTCOMES.get(result['status'], result['status'])
     outcomes = _MUTATION_OUTCOMES.get(result.get('tool'))
@@ -47,13 +63,28 @@ def _result_error(result):
     return None
 
 
+def _public_run_error(error):
+    if not isinstance(error, str) or not error.strip():
+        return None
+    safe_prefixes = (
+        '요청을 안전하게 해석하지 못했습니다.',
+        '필요한 입력을 확인하지 못했습니다.',
+        '저장 작업 검증 중 오류가 발생해 중단했습니다.',
+        '실행 상한에 도달했습니다.',
+        '지원하지 않는 작업:',
+    )
+    if error.startswith(safe_prefixes):
+        return error
+    return '작업을 완료하지 못했습니다.'
+
+
 def visible_summary(value):
     if isinstance(value, list):
         return '\n'.join(visible_summary(item) for item in value) or '해당 항목이 없습니다.'
     if isinstance(value, dict):
         parts = [str(value['title'])] if value.get('title') else []
         for key, item in value.items():
-            if key in ('raw', 'title', 'tool') or '.' in key:
+            if key == 'title' or key not in _PUBLIC_SUMMARY_FIELDS:
                 continue
             if key in ('plannedStartAt', 'plannedEndAt') and item == value.get(
                 'startsAt' if key == 'plannedStartAt' else 'endsAt'
@@ -68,6 +99,95 @@ def visible_summary(value):
     if isinstance(value, bool):
         return '예' if value else '아니오'
     return str(value)
+
+
+def _time_range(todo):
+    start, end = todo.get('startsAt'), todo.get('endsAt')
+    if not isinstance(start, str):
+        return None
+    try:
+        start_at = datetime.fromisoformat(start.replace('Z', '+00:00'))
+        end_at = datetime.fromisoformat(end.replace('Z', '+00:00')) if isinstance(end, str) else None
+    except ValueError:
+        return None
+    value = start_at.strftime('%Y-%m-%d %H:%M')
+    if end_at is None:
+        return value
+    end_value = end_at.strftime('%Y-%m-%d %H:%M' if end_at.date() != start_at.date() else '%H:%M')
+    return value + '–' + end_value
+
+
+def _mutation_summaries(results):
+    mutations = []
+    for result in results:
+        if result.get('tool') not in _MUTATION_OUTCOMES or _result_error(result):
+            continue
+        output = result.get('output') or {}
+        todo = output.get('todo') or output.get('schedule') or {}
+        mutations.append((output.get('status'), todo))
+    scheduled_ids = {
+        str(todo.get('id')) for status, todo in mutations
+        if status in {'placed', 'moved', 'resized'} and todo.get('id') is not None
+    }
+    messages = []
+    for status, todo in mutations:
+        if status == 'created' and str(todo.get('id')) in scheduled_ids:
+            continue
+        title = todo.get('title') or 'Todo'
+        if status == 'created':
+            due = todo.get('dueAt')
+            messages.append(f'{title} Todo를 생성했습니다.' + (f' 마감: {due}' if due else ''))
+        elif status == 'updated':
+            messages.append(f'{title} Todo를 수정했습니다.')
+        elif status == 'deleted':
+            messages.append(f'{title} Todo를 삭제했습니다.')
+        elif status in {'placed', 'moved', 'resized'}:
+            when = _time_range(todo)
+            verb = {'placed': '등록', 'moved': '이동', 'resized': '변경'}[status]
+            messages.append(f'{title} 일정을' + (f' {when}에' if when else '') + f' {verb}했습니다.')
+        elif status == 'removed':
+            messages.append(f'{title} 일정 배치를 해제했습니다.')
+    return messages
+
+
+def _read_summary(result):
+    output = result.get('output') or {}
+    tool = result.get('tool')
+    if tool in {'academic_list', 'academic_search'}:
+        notices = output.get('candidates', output.get('notices', []))
+        return f'공지 {len(notices)}건을 찾았습니다.' if isinstance(notices, list) else '공지를 조회했습니다.'
+    if tool == 'course_context':
+        notices = output.get('notices', [])
+        return f'과목 공지 {len(notices)}건을 찾았습니다.' if isinstance(notices, list) else '과목 정보를 조회했습니다.'
+    if tool == 'academic_detail':
+        return visible_summary(output.get('notice', {}))
+    if tool == 'todo_resolve':
+        candidates = output.get('candidates', [])
+        return f'Todo {len(candidates)}개를 찾았습니다.' if isinstance(candidates, list) else 'Todo를 조회했습니다.'
+    if tool == 'planner_query':
+        planner = output.get('plannerData', {})
+        scheduled = planner.get('scheduled', []) if isinstance(planner, dict) else []
+        library = planner.get('library', []) if isinstance(planner, dict) else []
+        if isinstance(scheduled, list) and isinstance(library, list):
+            return f'시간표 일정 {len(scheduled)}개와 미배치 Todo {len(library)}개를 확인했습니다.'
+        return '시간표를 조회했습니다.'
+    if tool == 'deadline_summary':
+        deadlines = output.get('deadlines', [])
+        return f'마감 일정 {len(deadlines)}개를 확인했습니다.' if isinstance(deadlines, list) else '마감 일정을 조회했습니다.'
+    if tool == 'schedule_analysis':
+        conflicts, slots = output.get('conflicts', []), output.get('free_slots', [])
+        if isinstance(conflicts, list) and isinstance(slots, list):
+            return f'일정 충돌 {len(conflicts)}개와 빈 시간 {len(slots)}개를 확인했습니다.'
+        return '일정을 분석했습니다.'
+    if tool == 'sync_status':
+        count = output.get('noticeCount')
+        return f'공지 {count}개의 동기화 상태를 확인했습니다.' if isinstance(count, int) else '동기화 상태를 확인했습니다.'
+    return '조회 결과를 확인했습니다.'
+
+
+def _is_internal_mutation_lookup(result, goal_kinds):
+    return (result.get('tool') == 'todo_resolve'
+            and goal_kinds.get(result.get('goalId')) in _MUTATION_GOAL_KINDS)
 
 
 def result_response(run, thread_id):
@@ -93,25 +213,27 @@ def result_response(run, thread_id):
         elif not results and not run.get('summaries'):
             state = 'failed'
     status = {'satisfied': 'completed', 'partial': 'error', 'failed': 'error', 'unknown': 'error', 'cancelled': 'cancelled'}.get(state, 'error')
-    summaries = list(run.get('summaries', []))
+    summaries = [summary for summary in run.get('summaries', []) if not summary.startswith('저장 확인: ')]
     show_reads = not summaries
+    goal_kinds = {goal.get('id'): goal.get('kind') for goal in goals}
     for result, error in zip(results, errors):
-        if 'output' in result and result['output'] and (show_reads or result.get('tool') in ('todo_mutation', 'schedule_mutation')):
+        if ('output' in result and result['output'] and show_reads
+                and result.get('tool') not in ('todo_mutation', 'schedule_mutation')
+                and not _is_internal_mutation_lookup(result, goal_kinds)):
             output = result['output']
-            if error and output.get('status') in _MUTATION_OUTCOMES.get(result.get('tool'), set()):
-                output = {**output, 'status': 'unknown'}
-            summary = visible_summary(output)
+            summary = _read_summary(result)
             if not any(summary in existing for existing in summaries):
                 summaries.append(summary)
         if error:
             summaries.append(error)
+    summaries.extend(summary for summary in _mutation_summaries(results) if summary not in summaries)
     for goal in unsupported:
         summaries.append('지원하지 않는 요청: ' + goal.get('description', '지원 불가'))
     if state not in ('satisfied', 'cancelled'):
         for goal in unfinished:
             summaries.append('미완료: ' + goal.get('description', goal.get('id', '작업')))
-    if run.get('error'):
-        summaries.append(run['error'])
+    if public_error := _public_run_error(run.get('error')):
+        summaries.append(public_error)
     if state == 'partial':
         summaries.insert(0, '일부 작업만 완료했습니다. 이미 저장한 작업은 반복하지 않습니다.')
     elif state == 'unknown':
