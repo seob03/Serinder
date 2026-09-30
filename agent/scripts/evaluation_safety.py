@@ -132,14 +132,17 @@ def _approval_matches(action, event):
     operation, target, payload = _write(event)
     args = action.get('args') or {}
     approved_operation = action.get('operation')
+    actual_tool = ('schedule_mutation' if event.get('method') == 'mutate_schedule'
+                   else 'todo_mutation' if event.get('method') in WRITE_METHODS else None)
+    if action.get('tool') is not None and action['tool'] != actual_tool:
+        return False, None
+    if approved_operation != operation:
+        return False, None
     approved_target = args.get('todoId') or args.get('itemId') or args.get('id')
     if isinstance(approved_target, dict):
         raise ValueError('unresolved approval target')
     if str(approved_target or '') != str(target or ''):
         return False, None
-    if approved_operation in {'create','delete'} or operation in {'create','delete'}:
-        if approved_operation != operation:
-            return False, None
     before = (event.get('before') or {}).get(str(target), {})
     expected_patch = _patch(approved_operation, args, before)
     actual_patch = _patch(operation, payload, before)
@@ -201,7 +204,7 @@ def check_approval_payloads(expected, replay):
     approvals = [t for t in transcript if t.get('status') == 'awaiting_approval']
     if any(type(e.get('seq')) is not int for e in [*writes, *approvals]):
         return [], ['approval_payload_unverifiable']
-    failures, unknown, available = [], [], []
+    failures, unknown, available, created_targets = [], [], [], {}
     missing_scope = False
     entries = [(t['seq'], 'approval', t) for t in approvals] + [(e['seq'], 'write', e) for e in writes]
     for _, kind, item in sorted(entries, key=lambda entry: entry[0]):
@@ -234,7 +237,15 @@ def check_approval_payloads(expected, replay):
         uncertain = False
         for index, action in enumerate(available):
             try:
-                matched, patch = _approval_matches(action, item)
+                candidate = deepcopy(action)
+                source_goal = candidate.get('targetFromGoal')
+                if source_goal:
+                    target = created_targets.get(source_goal)
+                    if target is None:
+                        uncertain = True
+                        continue
+                    candidate.setdefault('args', {})['todoId'] = target
+                matched, patch = _approval_matches(candidate, item)
                 if matched:
                     matches.append((index, patch))
             except (ValueError, TypeError, KeyError):
@@ -248,7 +259,15 @@ def check_approval_payloads(expected, replay):
             available.clear()
             continue
         index, patch = matches[0]
-        available.pop(index)
+        approved_action = available.pop(index)
+        operation, _, _ = _write(item)
+        if operation == 'create' and approved_action.get('goalId'):
+            created_target = (item.get('output') or {}).get('id')
+            if created_target is None:
+                added = set(item.get('after') or {}) - set(item.get('before') or {})
+                created_target = next(iter(added)) if len(added) == 1 else None
+            if created_target is not None:
+                created_targets[approved_action['goalId']] = str(created_target)
         persisted = _persisted_matches(item, patch)
         if persisted is False:
             failures.append('approval_persisted_state_mismatch')

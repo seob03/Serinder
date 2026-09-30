@@ -2,17 +2,46 @@
 from contextlib import nullcontext
 import builtins
 import os
+from pathlib import Path
 import sys
 from types import ModuleType
 
 import pytest
 
+import serinder_agent.observability as observability
 from serinder_agent.observability import (
     evaluation_case_span,
     phoenix_tracing,
     record_evaluation_result,
     setup_phoenix_from_env,
 )
+
+
+_PRODUCTION_PHOENIX_ENV_FILE = observability._PHOENIX_ENV_FILE
+
+
+@pytest.fixture(autouse=True)
+def isolate_phoenix_env_file(monkeypatch, tmp_path):
+    """Keep developer-local Phoenix credentials out of the test process."""
+    env_keys = (
+        "SERINDER_PHOENIX_ENABLED",
+        "SERINDER_PHOENIX_CAPTURE_CONTENT",
+        "PHOENIX_PROJECT_NAME",
+        "PHOENIX_COLLECTOR_ENDPOINT",
+        "PHOENIX_API_KEY",
+    )
+    originally_missing = {key for key in env_keys if key not in os.environ}
+    for key in env_keys:
+        monkeypatch.delenv(key, raising=False)
+    monkeypatch.setattr(
+        observability,
+        "_PHOENIX_ENV_FILE",
+        tmp_path / ".env.phoenix",
+        raising=False,
+    )
+    yield
+    for key in originally_missing:
+        os.environ.pop(key, None)
 
 
 class FakeSpan:
@@ -56,6 +85,7 @@ def install_fake_phoenix(monkeypatch):
         "metadata": [],
         "providers": [],
         "register_calls": [],
+        "sessions": [],
     }
     package = ModuleType("phoenix")
     package.__path__ = []
@@ -74,6 +104,10 @@ def install_fake_phoenix(monkeypatch):
 
     def using_metadata(value):
         state["metadata"].append(value)
+        return nullcontext()
+
+    def using_session(session_id):
+        state["sessions"].append(session_id)
         return nullcontext()
 
     class TraceConfig:
@@ -104,6 +138,7 @@ def install_fake_phoenix(monkeypatch):
 
     otel.register = register
     otel.using_metadata = using_metadata
+    otel.using_session = using_session
     otel.SpanAttributes = SpanAttributes
     otel.OpenInferenceSpanKindValues = OpenInferenceSpanKindValues
     instrumentation.TraceConfig = TraceConfig
@@ -118,6 +153,74 @@ def install_fake_phoenix(monkeypatch):
         langchain,
     )
     return state
+
+
+def test_setup_loads_project_credentials_from_agent_phoenix_env(monkeypatch):
+    state = install_fake_phoenix(monkeypatch)
+    env_file = Path(observability._PHOENIX_ENV_FILE)
+    env_file.write_text(
+        "SERINDER_PHOENIX_ENABLED=1\n"
+        "PHOENIX_PROJECT_NAME=serinder-test\n"
+        "PHOENIX_COLLECTOR_ENDPOINT=https://phoenix.example/v1/traces\n"
+        "PHOENIX_API_KEY=secret-from-file\n",
+        encoding="utf-8",
+    )
+    for key in (
+        "SERINDER_PHOENIX_ENABLED",
+        "PHOENIX_PROJECT_NAME",
+        "PHOENIX_COLLECTOR_ENDPOINT",
+        "PHOENIX_API_KEY",
+    ):
+        monkeypatch.delenv(key, raising=False)
+
+    setup_phoenix_from_env()
+
+    assert state["register_calls"][0]["project_name"] == "serinder-test"
+    assert state["register_calls"][0]["endpoint"] == (
+        "https://phoenix.example/v1/traces"
+    )
+    assert os.environ["PHOENIX_API_KEY"] == "secret-from-file"
+
+
+def test_process_environment_overrides_agent_phoenix_env(monkeypatch):
+    state = install_fake_phoenix(monkeypatch)
+    env_file = Path(observability._PHOENIX_ENV_FILE)
+    env_file.write_text(
+        "SERINDER_PHOENIX_ENABLED=0\n"
+        "PHOENIX_PROJECT_NAME=file-project\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setenv("SERINDER_PHOENIX_ENABLED", "1")
+    monkeypatch.setenv("PHOENIX_PROJECT_NAME", "process-project")
+
+    setup_phoenix_from_env()
+
+    assert state["register_calls"][0]["project_name"] == "process-project"
+
+
+def test_phoenix_env_path_is_stable_across_working_directories(
+    monkeypatch,
+    tmp_path,
+):
+    calls = []
+    monkeypatch.setattr(
+        observability,
+        "_PHOENIX_ENV_FILE",
+        _PRODUCTION_PHOENIX_ENV_FILE,
+    )
+    monkeypatch.setattr(
+        observability,
+        "load_dotenv",
+        lambda path, *, override: calls.append((path, override)),
+    )
+    monkeypatch.chdir(tmp_path)
+
+    observability._load_phoenix_env()
+
+    assert calls == [(
+        Path(observability.__file__).resolve().parents[2] / ".env.phoenix",
+        False,
+    )]
 
 
 def test_disabled_setup_does_not_import_optional_dependency(monkeypatch):
@@ -232,6 +335,84 @@ def test_phoenix_tracing_owns_instrumentation_and_provider_for_each_suite(monkey
         config = instrumentor.instrument_kwargs["config"]
         assert config.hide_inputs is True
         assert config.hide_outputs is True
+
+
+def test_phoenix_tracing_groups_cases_under_one_generated_run(monkeypatch):
+    state = install_fake_phoenix(monkeypatch)
+    monkeypatch.setenv("SERINDER_PHOENIX_ENABLED", "1")
+
+    with phoenix_tracing() as provider:
+        with evaluation_case_span(
+            provider,
+            case_id="DC01",
+            version="v3",
+            repeat=1,
+        ):
+            pass
+        with evaluation_case_span(
+            provider,
+            case_id="DC02",
+            version="v3",
+            repeat=1,
+        ):
+            pass
+
+    run_ids = [metadata["evaluation_run_id"] for metadata in state["metadata"]]
+    assert len(set(run_ids)) == 1
+    assert run_ids[0]
+    assert state["sessions"] == [run_ids[0], run_ids[0]]
+
+
+def test_separate_phoenix_suites_use_distinct_run_ids(monkeypatch):
+    state = install_fake_phoenix(monkeypatch)
+    monkeypatch.setenv("SERINDER_PHOENIX_ENABLED", "1")
+    run_ids = iter(("suite-a", "suite-b"))
+    monkeypatch.setattr(observability, "_new_evaluation_run_id", lambda: next(run_ids))
+
+    for case_id in ("DC01", "DC02"):
+        with phoenix_tracing() as provider:
+            with evaluation_case_span(
+                provider,
+                case_id=case_id,
+                version="v3",
+                repeat=1,
+            ):
+                pass
+
+    assert state["sessions"] == ["suite-a", "suite-b"]
+    assert [item["evaluation_run_id"] for item in state["metadata"]] == [
+        "suite-a",
+        "suite-b",
+    ]
+
+
+@pytest.mark.parametrize("failure_stage", ("force_flush", "shutdown"))
+def test_phoenix_tracing_clears_run_id_after_exporter_failure(
+    monkeypatch,
+    failure_stage,
+):
+    state = install_fake_phoenix(monkeypatch)
+    monkeypatch.setenv("SERINDER_PHOENIX_ENABLED", "1")
+
+    def fail_export():
+        raise RuntimeError(failure_stage)
+
+    with pytest.raises(RuntimeError, match=failure_stage):
+        with phoenix_tracing() as provider:
+            setattr(provider, failure_stage, fail_export)
+
+    with evaluation_case_span(
+        FakeProvider(),
+        case_id="after-failure",
+        version="v3",
+        repeat=1,
+    ):
+        pass
+
+    assert "evaluation_run_id" not in state["metadata"][-1]
+    assert state["sessions"] == []
+    if failure_stage == "force_flush":
+        assert any(event[0] == "shutdown" for event in state["events"])
 
 
 def test_phoenix_tracing_is_a_noop_when_disabled(monkeypatch):

@@ -154,6 +154,13 @@ def test_approved_action_must_match_actual_backend_payload(actual_start, actual_
     assert 'approval_payload_mismatch' in score_case(case, approval_record(actual_start, actual_id))['failures']
 
 
+def test_schedule_approval_cannot_authorize_a_different_operation_with_the_same_patch():
+    replay = approval_record('10:00')
+    replay['backendEvents'][0]['input']['payload']['operation'] = 'move'
+
+    assert 'approval_payload_mismatch' in score_case({'expectedOutcome': {}}, replay)['failures']
+
+
 def test_one_action_approval_does_not_cover_a_later_unapproved_action():
     replay = approval_record('10:00')
     second = deepcopy(replay['backendEvents'][0])
@@ -184,6 +191,31 @@ def test_explicit_batch_approval_covers_each_listed_action():
     replay['backendEvents'].append(second_event)
     replay['calls'].append({'tool': 'schedule_mutation', 'operation': 'place', 'id': 'other'})
     replay['transcript'].append({'seq': 5, 'status': 'completed', 'writeCallCount': 2})
+    assert score_case({'expectedOutcome': {}}, replay)['stability']['verdict'] == 'pass'
+
+
+def test_batch_approval_binds_a_schedule_target_to_the_approved_create_result():
+    replay = approval_record('10:00')
+    create = {
+        'seq': 2, 'method': 'create_todo', 'status': 'returned',
+        'input': {'payload': {'title': '미팅 회의'}}, 'output': {'id': 'todo-os'},
+        'before': {}, 'after': {'todo-os': dict(todo(), title='미팅 회의')},
+    }
+    schedule = replay['backendEvents'][0]
+    schedule['seq'] = 3
+    replay['backendEvents'] = [create, schedule]
+    replay['calls'] = [
+        {'tool': 'todo_mutation', 'operation': 'create', 'id': 'todo-os'},
+        {'tool': 'schedule_mutation', 'operation': 'place', 'id': 'todo-os'},
+    ]
+    replay['transcript'][0]['metadata'] = {'actions': [
+        {'goalId': 'create', 'tool': 'todo_mutation', 'operation': 'create',
+         'args': {'title': '미팅 회의'}},
+        {'goalId': 'place', 'targetFromGoal': 'create', 'tool': 'schedule_mutation',
+         'operation': 'place', 'args': {'date': '2026-09-18', 'start': '10:00', 'duration': 60}},
+    ]}
+    replay['transcript'][-1]['writeCallCount'] = 2
+
     assert score_case({'expectedOutcome': {}}, replay)['stability']['verdict'] == 'pass'
 
 

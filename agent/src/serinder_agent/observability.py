@@ -5,12 +5,22 @@ working without the optional observability dependencies.
 """
 from __future__ import annotations
 
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
+from contextvars import ContextVar
+from datetime import datetime, timezone
 import os
+from pathlib import Path
 from typing import Any, Iterator, Mapping
+
+from dotenv import load_dotenv
 
 
 _TRUE_VALUES = {"1", "true", "yes", "on"}
+_PHOENIX_ENV_FILE = Path(__file__).resolve().parents[2] / ".env.phoenix"
+_EVALUATION_RUN_ID: ContextVar[str | None] = ContextVar(
+    "serinder_evaluation_run_id",
+    default=None,
+)
 _OPTIONAL_DEPENDENCY_ERROR = (
     "Phoenix tracing requires the optional dependency group; "
     "install the agent with `pip install -e '.[observability]'`."
@@ -34,12 +44,22 @@ def _trace_config_from_env() -> Any:
     )
 
 
+def _load_phoenix_env() -> None:
+    """Load developer-local tracing settings without overriding deployment env."""
+    load_dotenv(_PHOENIX_ENV_FILE, override=False)
+
+
+def _new_evaluation_run_id() -> str:
+    return datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
+
+
 def setup_phoenix_from_env() -> Any | None:
     """Register Phoenix exporters when explicitly enabled.
 
     Trace content is masked by default. Evaluation runs flush the batch exporter
     explicitly through :func:`phoenix_tracing` before their process can exit.
     """
+    _load_phoenix_env()
     env = os.environ
     if not _is_true(env.get("SERINDER_PHOENIX_ENABLED")):
         return None
@@ -72,6 +92,7 @@ def phoenix_tracing() -> Iterator[Any | None]:
         yield None
         return
 
+    run_id_token = _EVALUATION_RUN_ID.set(_new_evaluation_run_id())
     instrumentor = None
     instrumented = False
     try:
@@ -94,7 +115,10 @@ def phoenix_tracing() -> Iterator[Any | None]:
             try:
                 provider.force_flush()
             finally:
-                provider.shutdown()
+                try:
+                    provider.shutdown()
+                finally:
+                    _EVALUATION_RUN_ID.reset(run_id_token)
 
 
 @contextmanager
@@ -115,13 +139,17 @@ def evaluation_case_span(
         OpenInferenceSpanKindValues,
         SpanAttributes,
         using_metadata,
+        using_session,
     )
 
+    evaluation_run_id = _EVALUATION_RUN_ID.get()
     metadata: dict[str, str | int] = {
         "case_id": case_id,
         "version": version,
         "repeat": repeat,
     }
+    if evaluation_run_id:
+        metadata["evaluation_run_id"] = evaluation_run_id
     if category:
         metadata["category"] = category
     attributes = {
@@ -133,12 +161,18 @@ def evaluation_case_span(
     )
 
     tracer = provider.get_tracer("serinder_agent.evaluation")
-    with using_metadata(metadata):
-        with tracer.start_as_current_span(
-            "serinder.evaluation.case",
-            attributes=attributes,
-        ) as span:
-            yield span
+    session_context = (
+        using_session(session_id=evaluation_run_id)
+        if evaluation_run_id
+        else nullcontext()
+    )
+    with session_context:
+        with using_metadata(metadata):
+            with tracer.start_as_current_span(
+                "serinder.evaluation.case",
+                attributes=attributes,
+            ) as span:
+                yield span
 
 
 def record_evaluation_result(span: Any | None, record: Mapping[str, Any]) -> None:
